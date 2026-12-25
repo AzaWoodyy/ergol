@@ -1,0 +1,24 @@
+/// Which endpoints of the server need a break, and until when. The server allows some ten calls a minute for each one.
+namespace rocketchat.limits
+
+/// A break never lasts longer: the server counts by the minute, and its clock may differ from ours.
+priv const MOST_MS: u64 = 60_000
+/// The break after a refusal that does not say how long.
+priv const UNTOLD_MS: u64 = 10_000
+
+pub struct Limits { priv rests: Map<str, u64> = [] }
+
+pub fn Limits.new() -> Limits { Limits {} }
+
+/// How many milliseconds from `now` until `endpoint` may be called. 0 means now.
+pub fn Limits.wait(l: Limits, endpoint: str, now: u64) -> u64 { (l.rests.lookup(endpoint) ?? 0).saturating_sub(now) }
+
+/// Remembers what an answer of `endpoint` says about the next call. `reset` is in Unix milliseconds.
+pub fn Limits.note(mut l: Limits, endpoint: str, status: u16, left: Option<u64>, reset: Option<u64>, now: u64) {
+    let refused = status == 429
+    if !refused && left != .Some(0) { return }
+    let told = if reset is .Some(at) { at.saturating_sub(now) } else { UNTOLD_MS }
+    // One second more, so that a call right at the turn is not refused.
+    let rest = std.num.clamp(told + 1000, 1000, MOST_MS)
+    l.rests.insert(endpoint.clone(), now + rest)
+}

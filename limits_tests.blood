@@ -1,0 +1,31 @@
+namespace rocketchat.limits
+
+test "an endpoint rests until the server's reset, the others do not" {
+    let l = Limits {}
+    l.note("chat.sendMessage", 429, .Some(0), .Some(31_000), 1_000)
+    assert l.wait("chat.sendMessage", 1_000) == 31_000
+    assert l.wait("chat.sendMessage", 40_000) == 0
+    assert l.wait("me", 1_000) == 0
+}
+
+test "the last call allowed starts the break before the server refuses one" {
+    let l = Limits {}
+    l.note("me", 200, .Some(0), .Some(5_000), 1_000)
+    assert l.wait("me", 1_000) == 5_000
+    l.note("rooms.get", 200, .Some(3), .Some(5_000), 1_000)
+    assert l.wait("rooms.get", 1_000) == 0
+}
+
+test "a clock that is off never blocks an endpoint for long" {
+    let l = Limits {}
+    l.note("me", 429, .Some(0), .Some(9_000_000), 1_000)
+    assert l.wait("me", 1_000) == 60_000
+    l.note("rooms.get", 429, .None, .Some(0), 1_000)
+    assert l.wait("rooms.get", 1_000) == 1_000
+}
+
+test "a refusal that says nothing still starts a break" {
+    let l = Limits {}
+    l.note("me", 429, .None, .None, 1_000)
+    assert l.wait("me", 1_000) == 11_000
+}

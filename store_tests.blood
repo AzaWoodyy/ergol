@@ -1,0 +1,178 @@
+namespace rocketchat.store
+
+priv fn msg(id: str, at: i64, room: str = "a", thread: str = "") -> rocketchat.model.Message {
+    rocketchat.model.Message { id: id.clone(), room: room.clone(), author: rocketchat.model.Person { id: "u2", username: "bob", name: "Bob" }, text: id.clone(), at, thread: thread.clone(), in_room: thread.is_empty() }
+}
+
+priv fn seat(room: str, unread: u64 = 0, kind: rocketchat.model.RoomKind = .Channel, favorite: bool = false) -> rocketchat.wire.Seat {
+    rocketchat.wire.Seat { room: room.clone(), kind, name: room.clone(), unread, favorite, seen_at: 50 }
+}
+
+/// Alice is signed in, knows rooms a and b, and has a open with the messages at 100 and 200.
+priv fn ready() -> Store {
+    let s = Store.new("http://localhost:3300")
+    s.hear(.Me { person: rocketchat.model.Person { id: "u1", username: "alice", name: "Alice" } }, 0)
+    s.hear(.Live, 0)
+    s.hear(.Rooms { seats: [seat("a", 2), seat("b")], places: [rocketchat.wire.Place { room: "a", last_at: 200 }, rocketchat.wire.Place { room: "b", last_at: 100 }] }, 0)
+    s.ask(.OpenRoom { room: "a" }, 0, "")
+    s.hear(.Page { room: "a", messages: [msg("m1", 100_000), msg("m2", 200_000)], more: true }, 0)
+    s.jobs = []
+    s.orders = []
+    s
+}
+
+priv fn ids(t: rocketchat.model.Timeline) -> str {
+    let all = ""
+    for m in t.messages { all = if all.is_empty() { m.id.clone() } else { "$all ${m.id}" } }
+    all
+}
+
+test "opening an unread room loads it, follows it and marks it read" {
+    let s = Store.new("")
+    s.hear(.Live, 0)
+    s.hear(.Rooms { seats: [seat("a", 2)], places: [] }, 0)
+    s.jobs = []
+    s.ask(.OpenRoom { room: "a" }, 0, "")
+    assert s.jobs == [Job.Page { room: "a", kind: .Channel, before: 0 }, Job.Read { room: "a" }]
+    assert s.orders == [Order.Watch { rooms: ["a"] }]
+    assert s.screen.rooms[0].unread == 0
+    assert s.screen.read_to == 50
+    assert s.screen.timeline.loading
+}
+
+test "favourites come first, then channels, groups and direct messages, the latest on top" {
+    let s = Store.new("")
+    let places: Vec<rocketchat.wire.Place> = [rocketchat.wire.Place { room: "old", last_at: 1 }, rocketchat.wire.Place { room: "new", last_at: 2 }]
+    s.hear(.Rooms { seats: [seat("dm", 0, .Direct), seat("group", 0, .Private), seat("old"), seat("new"), seat("star", 0, .Direct, true)], places }, 0)
+    assert s.screen.rooms.map({ r => r.id.clone() }) == ["star", "new", "old", "group", "dm"]
+}
+
+test "a sent message shows at once and the server's copy replaces it" {
+    let s = ready()
+    s.ask(.Send { room: "a", thread: "", text: " hello " }, 5, "mine")
+    assert ids(s.screen.timeline) == "m1 m2 mine"
+    assert s.screen.timeline.messages[2].delivery == .Sending
+    assert s.jobs == [Job.Send { room: "a", thread: "", id: "mine", text: "hello" }]
+    s.hear(.Message { message: msg("mine", 300_000) }, 0)
+    assert ids(s.screen.timeline) == "m1 m2 mine"
+    assert s.screen.timeline.messages[2].delivery == .Sent
+}
+
+test "a failed message can be sent again or dropped" {
+    let s = ready()
+    s.ask(.Send { room: "a", thread: "", text: "hello" }, 5, "mine")
+    let job = s.jobs[0].clone()
+    s.hear(.Refused { job: job.clone(), why: "no" }, 0)
+    assert s.screen.timeline.messages[2].delivery == .Failed
+    s.jobs = []
+    s.ask(.Retry { room: "a", message: "mine" }, 5, "")
+    assert s.jobs == [job.clone()]
+    assert s.screen.timeline.messages[2].delivery == .Sending
+    s.hear(.Refused { job, why: "no" }, 0)
+    s.ask(.Discard { room: "a", message: "mine" }, 5, "")
+    assert ids(s.screen.timeline) == "m1 m2"
+}
+
+test "a message that fails while another room is open is still there on the way back" {
+    let s = ready()
+    s.ask(.Send { room: "a", thread: "", text: "hello" }, 5, "mine")
+    s.ask(.OpenRoom { room: "b" }, 0, "")
+    s.hear(.Refused { job: .Send { room: "a", thread: "", id: "mine", text: "hello" }, why: "no" }, 0)
+    s.ask(.OpenRoom { room: "a" }, 0, "")
+    assert ids(s.screen.timeline) == "m1 m2 mine"
+    assert s.screen.timeline.messages[2].delivery == .Failed
+}
+
+test "older messages go on top and what came meanwhile stays below" {
+    let s = ready()
+    s.ask(.LoadOlder { room: "a" }, 0, "")
+    s.ask(.LoadOlder { room: "a" }, 0, "")
+    assert s.jobs == [Job.Page { room: "a", kind: .Channel, before: 100_000 }]
+    s.hear(.Message { message: msg("m3", 300_000) }, 0)
+    s.hear(.Page { room: "a", messages: [msg("m0", 50_000)], more: false }, 0)
+    assert ids(s.screen.timeline) == "m0 m1 m2 m3"
+    s.jobs = []
+    s.ask(.LoadOlder { room: "a" }, 0, "")
+    assert s.jobs.is_empty()
+}
+
+test "a message heard while its room loads is not lost" {
+    let s = ready()
+    s.ask(.OpenRoom { room: "b" }, 0, "")
+    s.hear(.Message { message: msg("n2", 400_000, "b") }, 0)
+    s.hear(.Page { room: "b", messages: [msg("n1", 300_000, "b")], more: false }, 0)
+    assert ids(s.screen.timeline) == "n1 n2"
+}
+
+test "an edit of a message above the loaded part does not leave a hole" {
+    let s = ready()
+    s.hear(.Message { message: msg("m0", 1_000) }, 0)
+    assert ids(s.screen.timeline) == "m1 m2"
+}
+
+test "after a cut, the open room catches up from before the cut, whatever comes first" {
+    let s = ready()
+    s.hear(.Offline { why: "" }, 0)
+    s.hear(.Message { message: msg("m9", 900_000) }, 0)
+    s.hear(.Live, 0)
+    assert s.jobs == [Job.Me, Job.Rooms, Job.People, Job.Sync { room: "a", since: 190_000 }]
+    s.hear(.Synced { room: "a", messages: [msg("m3", 300_000)], removed: ["m1"] }, 0)
+    assert ids(s.screen.timeline) == "m2 m3 m9"
+}
+
+test "after a cut, a room left before catches up when it is opened again, once" {
+    let s = ready()
+    s.ask(.OpenRoom { room: "b" }, 0, "")
+    s.hear(.Page { room: "b", messages: [msg("n1", 100_000, "b")], more: false }, 0)
+    s.hear(.Offline { why: "" }, 0)
+    s.hear(.Live, 0)
+    s.jobs = []
+    s.ask(.OpenRoom { room: "a" }, 0, "")
+    assert s.jobs == [Job.Sync { room: "a", since: 190_000 }]
+    s.hear(.Synced { room: "a", messages: [], removed: [] }, 0)
+    s.jobs = []
+    s.ask(.OpenRoom { room: "b" }, 0, "")
+    s.ask(.OpenRoom { room: "a" }, 0, "")
+    assert s.jobs == [Job.Sync { room: "b", since: 190_000 }]
+}
+
+test "a reply shows in its thread and not in the room" {
+    let s = ready()
+    s.ask(.OpenThread { room: "a", message: "m1" }, 0, "")
+    s.hear(.Thread { thread: "m1", messages: [msg("r1", 210_000, "a", "m1")] }, 0)
+    s.hear(.Message { message: msg("r2", 220_000, "a", "m1") }, 0)
+    assert ids(s.screen.replies) == "m1 r1 r2"
+    assert ids(s.screen.timeline) == "m1 m2"
+}
+
+test "a deleted message goes, also from a room left before" {
+    let s = ready()
+    s.hear(.Removed { room: "a", message: "m1" }, 0)
+    assert ids(s.screen.timeline) == "m2"
+    s.ask(.OpenRoom { room: "b" }, 0, "")
+    s.hear(.Removed { room: "a", message: "m2" }, 0)
+    s.hear(.Message { message: msg("m3", 300_000) }, 0)
+    s.ask(.OpenRoom { room: "a" }, 0, "")
+    assert ids(s.screen.timeline) == "m3"
+}
+
+test "who types shows until a message, a stop or twelve seconds" {
+    let s = ready()
+    s.hear(.Typing { room: "a", username: "alice", on: true }, 0)
+    assert s.screen.typing.is_empty()
+    s.hear(.Typing { room: "a", username: "bob", on: true }, 0)
+    s.hear(.Typing { room: "a", username: "chloe", on: true }, 5_000)
+    assert s.screen.typing.len() == 2
+    assert s.tick(13_000)
+    assert !s.tick(13_000)
+    assert s.screen.typing[0].username == "chloe"
+    s.hear(.Typing { room: "a", username: "chloe", on: false }, 0)
+    assert s.screen.typing.is_empty()
+}
+
+test "a room that is gone closes" {
+    let s = ready()
+    s.hear(.RoomGone { room: "a" }, 0)
+    assert s.screen.room == ""
+    assert s.screen.rooms.len() == 1
+}
