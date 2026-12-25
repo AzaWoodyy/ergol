@@ -107,7 +107,7 @@ test "a run for a test leaves the keychain alone, whatever is signed in to later
     assert own.forget(A, "you") && own.saved.len() == 2
 }
 
-test "a server in the back has its clock, and leaves the focus alone until it shows" {
+test "a server in the back has its clock, and leaves the focus alone" {
     let h = two()
     press(mut h, .Server { index: 1 })
     press(mut h, .Do { intent: .OpenRoom { room: "r" } })
@@ -124,7 +124,7 @@ test "a server in the back has its clock, and leaves the focus alone until it sh
     assert cmds.is_empty()
     press(mut h, .Server { index: 1 })
     h.update(.Tick, mut cmds)
-    assert cmds.len() == 1
+    assert cmds.is_empty()
 }
 
 test "a sign-out frees the threads for the next sign-in, and the list follows at once" {
@@ -152,4 +152,12 @@ test "a second Enter while a sign-in is on its way says nothing" {
     press(mut h, .SignIn)
     press(mut h, .SignIn)
     assert h.servers[0].form.trouble == "" && h.servers[0].form.busy
+}
+
+test "a server that ends the sign-in gets a form with other threads" {
+    let h = two()
+    let number = if h.servers[1].account is .Some(a) { a.number } else { 0 }
+    h.receive(rocketchat.desk.Told { number, news: .SignedOut { why: "over" } })
+    assert h.servers.len() == 2 && h.servers[1].slot == 2 && h.servers[1].form.trouble == "over"
+    assert h.errands().any { e => e.0 == 1 && e.1 is .Forget { .. } }
 }

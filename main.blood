@@ -56,9 +56,12 @@ priv fn begin(mut h: hub.Hub) needs { std.sys.Env, std.sys.Process, std.sys.Stdi
     h.resume(saved, false)
 }
 
-/// Asks a keychain that did not answer at the start again, because [[save]] writes over all it holds.
-priv fn recall(mut h: hub.Hub) needs { std.sys.Process } {
-    if h.unread && (try keychain.read(keychain.SERVICE)) is .Ok(all) { h.recall(all) }
+/// Asks a keychain that did not answer at the start again, because [[save]] writes over all it holds. Returns whether
+/// it had to: what was kept in the meantime is not written yet.
+priv fn recall(mut h: hub.Hub) -> bool needs { std.sys.Process } {
+    if !h.unread { return false }
+    if (try keychain.read(keychain.SERVICE)) is .Ok(all) { h.recall(all) }
+    true
 }
 
 /// Writes the sign-ins as they are now.
@@ -72,8 +75,8 @@ priv fn run_errand(e: app.Errand, mut h: hub.Hub, orders: std.sync.Channel<link.
     match e {
         .Start { account } => { let _ = orders.send(.Start { account: account.clone() }) }
         .Stop => { let _ = orders.send(.Stop) }
-        .Keep { sign_in } => { recall(mut h); if h.keep(sign_in) { save(h) } }
-        .Forget { server, user } => { recall(mut h); if h.forget(server, user) || h.unread { save(h) } }
+        .Keep { sign_in } => { let late = recall(mut h); if h.keep(sign_in) || late { save(h) } }
+        .Forget { server, user } => { let late = recall(mut h); if h.forget(server, user) || late { save(h) } }
         .Reveal { path } => if (try ui.desktop.Host.reveal_file(path)).is_err() { std.sys.Stdio.eprintln("rocketchat: the Finder did not show the saved file") }
         // Without a bundle, or without the person's yes, macOS shows none. The Dock and the list of rooms still tell.
         .Notify { id, title, text } => if (try ui.desktop.Host.notify(ui.desktop.Notification { title: title.clone(), body: text.clone(), identifier: .Some(id.clone()) })).is_err() { std.sys.Stdio.eprintln("rocketchat: macOS did not take a notification") }

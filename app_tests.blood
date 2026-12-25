@@ -506,6 +506,9 @@ test "a found message further back loads its page and shows, picked" {
     let cmds = ui.Cmds.new<Msg>()
     update(mut s, .Wheel { thread: false, dy: 1.0 }, mut cmds)
     assert s.seeking == ""
+    s.seeking = "m00"
+    update(mut s, .ToEnd { thread: false }, mut cmds)
+    assert s.seeking == ""
 }
 
 test "a search for people waits until the typing rests, and the room is made with those chosen" {
@@ -528,6 +531,7 @@ test "a search for people waits until the typing rests, and the room is made wit
     update(mut s, .BeginEdit { step: .Name { text: "plans" } }, mut cmds)
     s.store.jobs = []
     update(mut s, .BeginGo, mut cmds)
+    update(mut s, .BeginEdit { step: .Private { on: false } }, mut cmds)
     update(mut s, .BeginGo, mut cmds)
     assert s.store.jobs == [rocketchat.store.Job.Create { name: "plans", private: false, usernames: ["bob"] }]
     // After a no, the person can press again.

@@ -11,23 +11,26 @@ pub struct Hub {
     priv salt: str
     /// The sign-ins came from a test, and nothing of this run may touch the keychain.
     priv guest: bool = false
-    /// The slot given last.
-    priv last: u64 = 0
+    /// The slots that no server uses. The one left last comes last, because its threads may still be busy.
+    priv spare: Vec<u64> = []
     /// How many servers there were in this run.
     priv made: u64 = 1
     /// What a server that is gone still asked for, with its slot.
     priv left: Vec<(u64, rocketchat.app.Errand)> = []
 }
 
-pub fn Hub.new(salt: str) -> Hub { Hub { servers: [rocketchat.app.State.new(salt)], salt: salt.clone() } }
+pub fn Hub.new(salt: str) -> Hub {
+    let h = Hub { servers: [rocketchat.app.State.new(salt)], salt: salt.clone() }
+    for slot in 1..rocketchat.app.SLOTS { h.spare.push(slot) }
+    h
+}
 
-/// A slot that no server uses, or none. The one left last comes last, because its threads may still be busy.
+/// A slot that no server uses, or none.
 priv fn Hub.free(mut h: Hub) -> Option<u64> {
-    for i in 1..rocketchat.app.SLOTS + 1 {
-        let slot = (h.last + i) % rocketchat.app.SLOTS
-        if !h.servers.any({ s => s.slot == slot }) { h.last = slot; return .Some(slot) }
-    }
-    .None
+    if h.spare.is_empty() { return .None }
+    let slot = h.spare[0]
+    h.spare = h.spare[1..h.spare.len()].to_vec()
+    .Some(slot)
 }
 
 /// Moves a server that signed out to threads that do not wait for what it left behind.
@@ -36,6 +39,7 @@ priv fn Hub.renew(mut h: Hub, index: u64) {
     let .Some(slot) = h.free() else { return }
     for e in move std.mem.take(mut h.servers[index].errands) { h.left.push((old, e)) }
     h.servers[index].slot = slot
+    h.spare.push(old)
 }
 
 /// Makes room for one more server and shows its sign-in form. False when the window is full.
@@ -67,6 +71,7 @@ priv fn Hub.drop(mut h: Hub) {
     let slot = h.servers[h.at].slot
     for e in move std.mem.take(mut h.servers[h.at].errands) { h.left.push((slot, e)) }
     let _ = h.servers.remove(h.at) catch { std.NotFound { .. } => return }
+    h.spare.push(slot)
     h.go(std.num.min(h.at, h.servers.len() - 1))
 }
 

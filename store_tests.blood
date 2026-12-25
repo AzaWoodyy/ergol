@@ -277,6 +277,7 @@ test "a list beside the room stays true, and a late one is not shown" {
     s.hear(.Shelved { room: "b", shelf: .Found, text: "two", messages: [msg("else", 1, "b")] }, 0)
     s.hear(.Refused { job: .Search { room: "a", text: "one" }, why: "" }, 0)
     s.hear(.Refused { job: .Pinned { room: "a" }, why: "" }, 0)
+    s.hear(.Refused { job: .Starred { room: "a" }, why: "" }, 0)
     assert !s.screen.shelved.broken && s.screen.notice == ""
     assert s.screen.shelved.loading && s.screen.shelved.messages.is_empty()
     s.hear(.Shelved { room: "a", shelf: .Found, text: "two", messages: [msg("m2", 200_000)] }, 0)

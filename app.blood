@@ -471,7 +471,8 @@ pub fn State.receive(mut s: State, told: rocketchat.desk.Told) {
     let room = s.store.screen.room.clone()
     let thread = s.store.screen.thread.clone()
     s.store.hear(told.news.clone(), s.now)
-    if s.store.screen.room != room { s.to_composer = true }
+    // A server in the back leaves the focus alone.
+    if s.store.screen.room != room { s.to_composer = s.shown }
     // The room can be gone, or a new one ready.
     moved(mut s, room, thread)
     refresh(mut s)
@@ -660,10 +661,9 @@ pub const FILTER: str = "filter"
 priv fn begin_edit(mut s: State, step: Step) {
     let now = s.now
     let .Some(b) = std.mem.take(mut s.begins) else { return }
-    b.busy = false
     match step {
         .Text { text } => { b.text = text.clone(); b.ask_at = now + REST_MS }
-        .Name { text } => b.name = text.clone()
+        .Name { text } => { b.name = text.clone(); b.busy = false }
         .Private { on } => b.private = on
         .Pick { person } => {
             let was = b.chosen.len()
@@ -719,8 +719,7 @@ priv fn seek(mut s: State) {
 }
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    // A server in the back leaves the focus alone.
-    if s.to_composer && s.shown { s.to_composer = false; cmds.focus(rocketchat.view.composer_id()) }
+    if s.to_composer { s.to_composer = false; cmds.focus(rocketchat.view.composer_id()) }
     match move msg {
         .Drain => {}
         .Tick => {
