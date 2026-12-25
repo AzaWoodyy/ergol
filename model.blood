@@ -40,6 +40,8 @@ pub struct Room {
     pub read_only: bool = false
     /// The other person's user id in a [[RoomKind.Direct]], or "".
     pub partner: str = ""
+    /// The other person's in a [[RoomKind.Direct]].
+    pub presence: Presence = .Offline
     /// Unix time in milliseconds up to which the room was read, or 0.
     pub seen_at: i64 = 0
     /// Unix time in milliseconds of the last message.
@@ -125,6 +127,8 @@ pub struct Screen {
     /// The open room, or "".
     pub room: str = ""
     pub timeline: Timeline = Timeline {}
+    /// Unix time in milliseconds up to which the open room was read when it was opened. What came later is new.
+    pub read_to: i64 = 0
     /// The first message of the open thread, or "".
     pub thread: str = ""
     pub replies: Timeline = Timeline {}
