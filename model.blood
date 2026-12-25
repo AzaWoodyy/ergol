@@ -131,6 +131,20 @@ pub struct Timeline {
 @derive(Eq, Show)
 pub struct Typist { pub room: str, pub username: str }
 
+/// A list beside the open room.
+@derive(Copy, Eq, Show)
+pub enum Shelf { Closed, Found, Pinned, Starred, People }
+
+/// What a person can start a talk with, for the text in [[Intent.FindAnyone]].
+@derive(Eq, Show)
+pub struct Reach {
+    pub text: str = ""
+    pub loading: bool = false
+    pub people: Vec<Person> = []
+    /// Channels of the server that the person has not joined. Only the id, the kind and the name are told.
+    pub rooms: Vec<Room> = []
+}
+
 /// Everything the window draws of one server. The state side writes it, the window only reads it.
 pub struct Screen {
     /// The address, such as `http://localhost:3300`.
@@ -152,6 +166,12 @@ pub struct Screen {
     pub typing: Vec<Typist> = []
     /// The people of the open room that are known so far. [[Intent.FindPeople]] adds to them.
     pub people: Vec<Person> = []
+    pub shelf: Shelf = .Closed
+    /// What [[Shelf.Found]] was asked for, or "" before the first search.
+    pub sought: str = ""
+    /// The messages of [[Shelf.Found]], [[Shelf.Pinned]] and [[Shelf.Starred]], oldest first.
+    pub shelved: Timeline = Timeline {}
+    pub reach: Reach = Reach {}
     /// The addresses of the files on their way to the disk.
     pub saving: Vec<str> = []
     /// Something went wrong and the person should know, or "".
@@ -179,8 +199,18 @@ pub enum Intent {
     React { message: str, emoji: str, on: bool }
     OpenThread { room: str, message: str }
     CloseThread
+    /// Shows a list of the open room. An open thread closes.
+    OpenShelf { shelf: Shelf }
+    /// Fills [[Shelf.Found]] with the messages of the room that hold `text`.
     Search { room: str, text: str }
+    Pin { message: str, on: bool }
+    Star { message: str, on: bool }
+    /// Looks on the whole server for people and channels, into [[Screen.reach]].
+    FindAnyone { text: str }
+    /// These three open the room once the server has it.
     StartDirect { username: str }
+    Join { room: str }
+    Create { name: str, private: bool, usernames: Vec<str> }
     Typing { room: str, on: bool }
     /// Someone types a name that starts with `text`.
     FindPeople { room: str, text: str }
