@@ -1,0 +1,15 @@
+/// The handle of an Objective-C block. The compiler wants it under this name, and Blood's own `objc` package cannot
+/// release one from a background thread.
+namespace objc
+
+/// A block that runs once. macOS keeps a copy of its own for as long as it needs it.
+@repr(transparent)
+pub linear struct OnceBlock<Sig> { priv raw: u64 }
+
+/// macOS counts the holders of a block atomically, so any thread may let go.
+pub shareable extern service BlockSys { priv fn release(block: u64) = "_Block_release" }
+
+pub fn OnceBlock.drop<Sig>(move b: OnceBlock<Sig>) needs { BlockSys } {
+    let OnceBlock { raw } = b
+    BlockSys.release(raw)
+}

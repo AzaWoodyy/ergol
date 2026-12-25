@@ -3,17 +3,21 @@ namespace rocketchat.address
 
 pub enum Checked { Good { server: str }, Bad { why: str } }
 
-/// The token travels in every call. Without TLS only this Mac may read it, and Blood's TLS has had no audit yet.
+/// The token travels in every call. Without https only this Mac may read it, so an address without its scheme means https.
 pub fn check(typed: str) -> Checked {
     let s: str = typed.trim()
     while s.ends_with("/") { s = s.strip_suffix("/") ?? "" }
     if s.is_empty() { return .Bad { why: "Type the address of your server." } }
-    if s.starts_with("https://") { return .Bad { why: "https is not supported yet: the TLS of Blood has had no security audit." } }
-    let host = s.strip_prefix("http://") ?? s.clone()
-    for c in ["/", "@", "?", "#", " ", "\\"] { if host.contains(c) { return .Bad { why: "This is not the address of a server." } } }
+    let host = s.strip_prefix("https://") ?? s.strip_prefix("http://") ?? s.clone()
+    for i in 0..host.len() {
+        let b = host.byte(i)
+        if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '.' || b == '-' || b == ':') { return .Bad { why: "This is not the address of a server." } }
+    }
     let parts = host.split(":")
     let port = if parts.len() == 1 { 80 } else if parts.len() == 2 { std.num.parse_u64(parts[1]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } } else { 0 }
-    if port == 0 || port > 65_535 { return .Bad { why: "This is not the address of a server." } }
-    if parts[0] != "localhost" && parts[0] != "127.0.0.1" { return .Bad { why: "Without https, only a server on this Mac is allowed: your token would travel in clear." } }
+    let is_here = parts[0] == "localhost" || parts[0] == "127.0.0.1"
+    if parts[0].is_empty() || port == 0 || port > 65_535 { return .Bad { why: "This is not the address of a server." } }
+    if s.starts_with("https://") || (host == s && !is_here) { return .Good { server: "https://$host" } }
+    if !is_here { return .Bad { why: "Without https, only a server on this Mac is allowed: your token would travel in clear." } }
     .Good { server: "http://$host" }
 }

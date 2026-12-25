@@ -1,0 +1,341 @@
+/// HTTP and WebSocket through macOS, which encrypts, checks the server's certificate and knows the proxies of this Mac.
+/// Every answer comes on a thread of macOS, into a [[Slot]] that a thread of ours waits for.
+namespace rocketchat.web
+
+/// An Objective-C object. Who creates one releases it.
+@derive(Copy)
+@repr(transparent)
+pub struct Obj { priv raw: u64 }
+@derive(Copy)
+@repr(transparent)
+pub struct Pool { priv raw: u64 }
+
+pub shareable extern service Cocoa {
+    @objc_class("NSURLSessionConfiguration") fn configuration_class() -> Obj
+    @objc_class("NSURLSession") fn session_class() -> Obj
+    @objc_class("NSMutableURLRequest") fn request_class() -> Obj
+    @objc_class("NSURLSessionWebSocketMessage") fn message_class() -> Obj
+    @objc_class("NSMutableDictionary") fn box_class() -> Obj
+    @objc_class("NSString") fn string_class() -> Obj
+    @objc_class("NSData") fn data_class() -> Obj
+    @objc_class("NSURL") fn url_class() -> Obj
+    @objc_class("NSObject") fn object_class() -> Obj
+
+    @objc("new") fn new(class: Obj) -> Obj
+    @objc("alloc") fn alloc(class: Obj) -> Obj
+    fn retain(o: Obj) -> Obj = "objc_retain"
+    fn release(o: Obj) = "objc_release"
+    fn push_pool() -> Pool = "objc_autoreleasePoolPush"
+    fn pop_pool(p: Pool) = "objc_autoreleasePoolPop"
+
+    @objc("initWithBytes:length:encoding:") fn string_init(o: Obj, @ptr bytes: [u8], length: u64, encoding: u64) -> Option<Obj>
+    @objc("dataUsingEncoding:") fn string_data(o: Obj, encoding: u64) -> Option<Obj>
+    @objc("dataWithBytes:length:") fn data_of(class: Obj, @ptr bytes: [u8], length: u64) -> Obj
+    @objc("length") fn length(o: Obj) -> u64
+    @objc("getBytes:length:") fn bytes(o: Obj, @ptr mut into: [u8], length: u64)
+    @objc("setValue:forKey:") fn put(box: Obj, value: Option<Obj>, key: Obj)
+    @objc("objectForKey:") fn get(box: Obj, key: Obj) -> Option<Obj>
+    @objc("code") fn code(error: Obj) -> i64
+
+    @objc("ephemeralSessionConfiguration") fn configuration(class: Obj) -> Obj
+    @objc("setHTTPShouldSetCookies:") fn set_cookies(o: Obj, on: bool)
+    @objc("setHTTPCookieAcceptPolicy:") fn set_cookie_policy(o: Obj, policy: u64)
+    @objc("setURLCache:") fn set_cache(o: Obj, cache: Option<Obj>)
+    @objc("setURLCredentialStorage:") fn set_credentials(o: Obj, store: Option<Obj>)
+    @objc("sessionWithConfiguration:delegate:delegateQueue:") fn session(class: Obj, configuration: Obj, delegate: Obj, queue: Option<Obj>) -> Obj
+
+    @objc("URLWithString:") fn url(class: Obj, text: Obj) -> Option<Obj>
+    @objc("requestWithURL:") fn request(class: Obj, url: Obj) -> Obj
+    @objc("setHTTPMethod:") fn set_method(o: Obj, method: Obj)
+    @objc("setHTTPBody:") fn set_body(o: Obj, body: Obj)
+    @objc("setTimeoutInterval:") fn set_timeout(o: Obj, secs: f64)
+    @objc("setValue:forHTTPHeaderField:") fn set_header(o: Obj, value: Obj, name: Obj)
+    @objc("dataTaskWithRequest:completionHandler:") fn data_task(session: Obj, request: Obj, done: objc.OnceBlock<fn(Option<Obj>, Option<Obj>, Option<Obj>) -> ()>) -> Obj
+    @objc("resume") fn resume(task: Obj)
+    @objc("cancel") fn cancel(task: Obj)
+    @objc("countOfBytesReceived") fn received(task: Obj) -> i64
+    @objc("statusCode") fn status(response: Obj) -> i64
+    @objc("valueForHTTPHeaderField:") fn header(response: Obj, name: Obj) -> Option<Obj>
+
+    @objc("webSocketTaskWithRequest:") fn socket(session: Obj, request: Obj) -> Obj
+    @objc("setMaximumMessageSize:") fn set_largest(task: Obj, bytes: i64)
+    @objc("receiveMessageWithCompletionHandler:") fn receive(task: Obj, done: objc.OnceBlock<fn(Option<Obj>, Option<Obj>) -> ()>)
+    @objc("initWithString:") fn message_init(o: Obj, text: Obj) -> Obj
+    @objc("sendMessage:completionHandler:") fn send(task: Obj, message: Obj, done: objc.OnceBlock<fn(Option<Obj>) -> ()>)
+    @objc("string") fn message_text(message: Obj) -> Option<Obj>
+
+    @objc_block("once") fn when_done(f: (Option<Obj>, Option<Obj>, Option<Obj>) -> ()) -> objc.OnceBlock<fn(Option<Obj>, Option<Obj>, Option<Obj>) -> ()>
+    @objc_block("once") fn when_heard(f: (Option<Obj>, Option<Obj>) -> ()) -> objc.OnceBlock<fn(Option<Obj>, Option<Obj>) -> ()>
+    @objc_block("once") fn when_sent(f: (Option<Obj>) -> ()) -> objc.OnceBlock<fn(Option<Obj>) -> ()>
+
+    fn bell(value: i64) -> Obj = "dispatch_semaphore_create"
+    fn ring(bell: Obj) -> i64 = "dispatch_semaphore_signal"
+    fn wait(bell: Obj, until: u64) -> i64 = "dispatch_semaphore_wait"
+    fn moment(from: u64, ns: i64) -> u64 = "dispatch_time"
+
+    fn class_pair(parent: Obj, name: std.ffi.CStr, extra: u64) -> Option<Obj> = "objc_allocateClassPair"
+    fn register(class: Obj) = "objc_registerClassPair"
+    fn selector(name: std.ffi.CStr) -> Obj = "sel_registerName"
+    fn add_method(class: Obj, selector: Obj, code: std.ffi.CFn<fn(std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u64>) -> ()>, types: std.ffi.CStr) -> u8 = "class_addMethod"
+    @c_symbol("rocketchat_refuse_redirect") fn refuse_redirect() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u64>) -> ()>
+}
+
+priv extern service Blocks { @indirect fn answer(code: u64, block: u64, request: u64) }
+
+/// A server could send the token of a call elsewhere with a redirect, so none is followed: the block wants the next
+/// request, and gets none.
+@c_fn("rocketchat_refuse_redirect")
+fn refuse_redirect(_self: std.ffi.Ptr<u8>, _selector: std.ffi.Ptr<u8>, _session: std.ffi.Ptr<u8>, _task: std.ffi.Ptr<u8>, _response: std.ffi.Ptr<u8>, _request: std.ffi.Ptr<u8>, block: std.ffi.Ptr<u64>) {
+    // The code of a block is its third word.
+    provide { std.Unsafe } { provide { Blocks } { Blocks.answer(block.add(2).read(), block.raw(), 0) } }
+}
+
+/// Where one answer lands. The block of macOS holds it too, so it outlives a caller that gives up.
+@derive(Copy)
+pub struct Slot { priv box: Obj, priv bell: Obj }
+
+@derive(Eq, Show)
+pub struct Request { pub method: str = "GET", pub url: str, pub headers: Vec<(str, str)> = [], pub body: Vec<u8> = [], pub secs: u64 = 30 }
+
+pub struct Reply { pub status: u16, pub body: Vec<u8>, pub left: Option<u64>, pub reset: Option<u64> }
+
+@derive(Copy, Eq, Show)
+pub enum Trouble {
+    /// The address or a header holds a sign it cannot have.
+    BadRequest
+    /// The certificate of the server is not one this Mac trusts.
+    Untrusted
+    Slow
+    /// Nobody answers at this address.
+    Silent
+    /// The answer makes no sense, or is larger than anything this client asks for.
+    Garbled
+    Stopped
+}
+
+pub fn Trouble.why(t: Trouble) -> str {
+    match t {
+        .BadRequest => "the address, the user id or the token holds a letter it cannot have"
+        .Untrusted => "this Mac does not trust the certificate of the server"
+        .Slow => "the server took too long to answer"
+        .Silent => "the server does not answer"
+        .Garbled => "the server's answer makes no sense"
+        .Stopped => "it was stopped"
+    }
+}
+
+/// The codes of NSURLErrorDomain.
+pub fn trouble(code: i64) -> Trouble {
+    match code {
+        -1001 => .Slow
+        -1200 | -1201 | -1202 | -1203 | -1204 | -1205 | -1206 => .Untrusted
+        -999 => .Stopped
+        -1000 | -1002 => .BadRequest
+        -1011 | -1015 | -1016 | -1017 | -1103 | -1007 => .Garbled
+        _ => .Silent
+    }
+}
+
+/// Whether `s` can be the value of a header.
+pub fn is_header(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) < ' ' || s.byte(i) > '~' { return false } }
+    true
+}
+
+/// The most an answer may hold. A page of messages is far smaller, and a file can be this large.
+pub const LARGEST: u64 = 209_715_200
+priv const LARGEST_EVENT: i64 = 8_388_608
+priv const UTF8: u64 = 4
+/// How often a thread that waits looks whether it still should.
+priv const LOOK_MS: u64 = 100
+
+/// `s` as an object of the current pool.
+priv fn text(s: str, f: |Obj| -> ()) needs { Cocoa } {
+    let bytes = std.bytes.of_str(s)
+    let .Some(o) = Cocoa.string_init(Cocoa.alloc(Cocoa.string_class()), bytes, bytes.len(), UTF8) else { return }
+    f(o)
+    Cocoa.release(o)
+}
+
+priv fn bytes_of(data: Obj) -> Vec<u8> needs { Cocoa } {
+    let n = Cocoa.length(data)
+    let out = Vec.filled<u8>(n, 0)
+    if n > 0 { Cocoa.bytes(data, mut out, n) }
+    out
+}
+
+priv fn str_of(o: Obj) -> str needs { Cocoa } {
+    let .Some(data) = Cocoa.string_data(o, UTF8) else { return "" }
+    std.text.from_utf8_lossy(bytes_of(data))
+}
+
+/// One session serves the whole app. It keeps nothing on disk, takes no cookie and follows no redirect.
+pub fn session() -> Obj needs { Cocoa } {
+    let pool = Cocoa.push_pool()
+    defer Cocoa.pop_pool(pool)
+    let keeper = Cocoa.object_class()
+    if Cocoa.class_pair(Cocoa.object_class(), c"RocketchatNoRedirect", 0) is .Some(class) {
+        let _ = Cocoa.add_method(class, Cocoa.selector(c"URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:"), Cocoa.refuse_redirect(), c"v@:@@@@@?")
+        Cocoa.register(class)
+        keeper = class
+    }
+    let how = Cocoa.configuration(Cocoa.configuration_class())
+    Cocoa.set_cookies(how, false)
+    Cocoa.set_cookie_policy(how, 1)
+    Cocoa.set_cache(how, .None)
+    Cocoa.set_credentials(how, .None)
+    let guard = Cocoa.new(keeper)
+    let s = Cocoa.retain(Cocoa.session(Cocoa.session_class(), how, guard, .None))
+    Cocoa.release(guard)
+    s
+}
+
+priv fn Slot.new() -> Slot needs { Cocoa } {
+    let s = Slot { box: Cocoa.new(Cocoa.box_class()), bell: Cocoa.bell(0) }
+    // Once more for the block, which lets go when it has run. macOS runs each of them once, whatever happens.
+    let _ = Cocoa.retain(s.box)
+    let _ = Cocoa.retain(s.bell)
+    s
+}
+
+priv fn Slot.end(s: Slot) needs { Cocoa } { Cocoa.release(s.box); Cocoa.release(s.bell) }
+
+priv fn Slot.put(s: Slot, key: str, value: Option<Obj>) needs { Cocoa } { text(key) { k => Cocoa.put(s.box, value, k) } }
+
+priv fn Slot.get(s: Slot, key: str) -> Option<Obj> needs { Cocoa } {
+    let out: Option<Obj> = .None
+    text(key) { k => out = Cocoa.get(s.box, k) }
+    out
+}
+
+/// Whether the answer came within `ms`.
+priv fn Slot.came(s: Slot, ms: u64) -> bool needs { Cocoa } { Cocoa.wait(s.bell, Cocoa.moment(0, ms.to_i64() * 1_000_000)) == 0 }
+
+priv fn build(r: Request) -> Option<Obj> needs { Cocoa } {
+    for (name, value) in r.headers { if !is_header(name) || !is_header(value) { return .None } }
+    let made: Option<Obj> = .None
+    text(r.url) { t => if Cocoa.url(Cocoa.url_class(), t) is .Some(url) { made = .Some(Cocoa.request(Cocoa.request_class(), url)) } }
+    let .Some(q) = made else { return .None }
+    text(r.method) { t => Cocoa.set_method(q, t) }
+    Cocoa.set_timeout(q, r.secs.to_f64())
+    for (name, value) in r.headers { text(name) { n => text(value) { v => Cocoa.set_header(q, v, n) } } }
+    if !r.body.is_empty() { Cocoa.set_body(q, Cocoa.data_of(Cocoa.data_class(), r.body, r.body.len())) }
+    .Some(q)
+}
+
+priv fn number(response: Obj, name: str) -> Option<u64> needs { Cocoa } {
+    let found: Option<Obj> = .None
+    text(name) { n => found = Cocoa.header(response, n) }
+    let .Some(o) = found else { return .None }
+    .Some(std.num.parse_u64(str_of(o)) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None })
+}
+
+/// One call, from its request to its whole answer. It gives up once `goes_on` says no.
+pub fn fetch(session: Obj, r: Request, goes_on: || -> bool) -> Reply needs { Cocoa, objc.BlockSys } fails { Trouble } {
+    let pool = Cocoa.push_pool()
+    defer Cocoa.pop_pool(pool)
+    let .Some(q) = build(r) else { fail .BadRequest }
+    let slot = Slot.new()
+    defer slot.end()
+    let block = Cocoa.when_done() { data, response, error =>
+        slot.put("data", data)
+        slot.put("response", response)
+        slot.put("error", error)
+        let _ = Cocoa.ring(slot.bell)
+        slot.end()
+    }
+    let task = Cocoa.data_task(session, q, block)
+    objc.OnceBlock.drop(move block)
+    Cocoa.resume(task)
+    while !slot.came(LOOK_MS) {
+        if !goes_on() { Cocoa.cancel(task); fail .Stopped }
+        if Cocoa.received(task) > LARGEST.to_i64() { Cocoa.cancel(task); fail .Garbled }
+    }
+    if slot.get("error") is .Some(e) { fail trouble(Cocoa.code(e)) }
+    let .Some(response) = slot.get("response") else { fail .Garbled }
+    let body = if slot.get("data") is .Some(d) { bytes_of(d) } else { [] }
+    Reply { status: Cocoa.status(response).to_u16(), body, left: number(response, "x-ratelimit-remaining"), reset: number(response, "x-ratelimit-reset") }
+}
+
+/// One WebSocket. End it with [[Line.close]].
+pub linear struct Line { priv task: Obj, priv heard: Slot }
+
+@derive(Eq, Show)
+pub enum Heard { Text { text: str }, Nothing, Cut { why: Trouble } }
+
+priv fn listen(task: Obj) -> Slot needs { Cocoa, objc.BlockSys } {
+    let slot = Slot.new()
+    let block = Cocoa.when_heard() { message, error =>
+        slot.put("message", message)
+        slot.put("error", error)
+        let _ = Cocoa.ring(slot.bell)
+        slot.end()
+    }
+    Cocoa.receive(task, block)
+    objc.OnceBlock.drop(move block)
+    slot
+}
+
+/// The first [[Line.say]] waits for the connection.
+pub fn dial(session: Obj, url: str) -> Line needs { Cocoa, objc.BlockSys } fails { Trouble } {
+    let pool = Cocoa.push_pool()
+    defer Cocoa.pop_pool(pool)
+    let .Some(q) = build(Request { url: url.clone() }) else { fail .BadRequest }
+    let task = Cocoa.retain(Cocoa.socket(session, q))
+    Cocoa.set_largest(task, LARGEST_EVENT)
+    Cocoa.resume(task)
+    Line { task, heard: listen(task) }
+}
+
+/// Waits up to `ms` for a message.
+pub fn Line.hear(mut l: Line, ms: u64) -> Heard needs { Cocoa, objc.BlockSys } {
+    if !l.heard.came(ms) { return .Nothing }
+    let slot = l.heard
+    let pool = Cocoa.push_pool()
+    defer Cocoa.pop_pool(pool)
+    let out: Heard = if slot.get("error") is .Some(e) { .Cut { why: trouble(Cocoa.code(e)) } }
+        else if slot.get("message") is .Some(m) { .Text { text: if Cocoa.message_text(m) is .Some(t) { str_of(t) } else { "" } } }
+        else { .Cut { why: .Garbled } }
+    slot.end()
+    l.heard = listen(l.task)
+    out
+}
+
+/// Hands `words` to macOS. The slot tells when they left.
+priv fn post(task: Obj, words: str) -> Slot needs { Cocoa, objc.BlockSys } {
+    let slot = Slot.new()
+    let block = Cocoa.when_sent() { error =>
+        slot.put("error", error)
+        let _ = Cocoa.ring(slot.bell)
+        slot.end()
+    }
+    text(words) { t =>
+        let m = Cocoa.message_init(Cocoa.alloc(Cocoa.message_class()), t)
+        Cocoa.send(task, m, block)
+        Cocoa.release(m)
+    }
+    objc.OnceBlock.drop(move block)
+    slot
+}
+
+/// Sends `words` and waits until they left, up to `ms` and while `goes_on` says yes.
+pub fn Line.say(l: Line, words: str, ms: u64, goes_on: || -> bool) needs { Cocoa, objc.BlockSys } fails { Trouble } {
+    let pool = Cocoa.push_pool()
+    defer Cocoa.pop_pool(pool)
+    let slot = post(l.task, words)
+    defer slot.end()
+    let waited: u64 = 0
+    while !slot.came(LOOK_MS) {
+        waited += LOOK_MS
+        if waited >= ms { fail .Slow }
+        if !goes_on() { fail .Stopped }
+    }
+    if slot.get("error") is .Some(e) { fail trouble(Cocoa.code(e)) }
+}
+
+pub fn Line.close(move l: Line) needs { Cocoa } {
+    let Line { task, heard } = l
+    Cocoa.cancel(task)
+    Cocoa.release(task)
+    heard.end()
+}

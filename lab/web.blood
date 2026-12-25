@@ -1,0 +1,22 @@
+/// Proves [[rocketchat.web]] by hand: what it fetches, and what it refuses.
+///   blood build rocketchat.webprobe.main -o build/web && ./build/web fetch URL... | ws URL
+namespace rocketchat.webprobe
+
+pub fn main() -> u8 {
+    provide { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Host } {
+        let a = std.os.args()
+        let session = rocketchat.web.session()
+        for url in a[1..a.len()] {
+            if a[0] == "fetch" {
+                let got = try rocketchat.web.fetch(session, rocketchat.web.Request { url: url.clone(), headers: [("X-Auth-Token", "not-a-token")], secs: 10 }) { true }
+                match move got { .Ok(r) => std.sys.Stdio.eprintln("$url -> ${r.status}, ${r.body.len()} bytes"), .Err(e) => std.sys.Stdio.eprintln("$url -> refused: ${e.why()}") }
+            } else {
+                let line = rocketchat.web.dial(session, url) catch { e => { std.sys.Stdio.eprintln("$url -> ${e.why()}"); continue } }
+                defer rocketchat.web.Line.close(move line)
+                if (try line.say("hello", 10_000) { true }) is .Err(e) { std.sys.Stdio.eprintln("$url -> say refused: ${e.why()}") }
+                else { for _ in 0..3 { match line.hear(5_000) { .Text { text } => std.sys.Stdio.eprintln("$url -> heard: $text"), .Nothing => {}, .Cut { why } => { std.sys.Stdio.eprintln("$url -> cut: ${why.why()}"); break } } } }
+            }
+        }
+    }
+    0
+}

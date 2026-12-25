@@ -10,12 +10,17 @@ Package {
         Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
         Dep { name: "ui.tokens", source: .Blood }
         Dep { name: "image", source: .Blood }
-        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
     ]
-    ffi: Ffi { symbols: ["pipe"] }
-    grants: [
-        Grant { via: ["http", "schedule"], caps: [.Clock] }
-        Grant { via: ["http", "tls"], caps: [.Fs] }
-        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
-    ]
+    ffi: Ffi {
+        symbols: [
+            "pipe", "@indirect", "_Block_copy", "_Block_release", "objc_*", "dispatch_semaphore_*", "dispatch_time", "sel_registerName", "class_addMethod", "rocketchat_*"
+            "NSURLSessionConfiguration", "NSURLSession", "NSMutableURLRequest", "NSURLSessionWebSocketMessage", "NSMutableDictionary", "NSString", "NSData", "NSURL", "NSObject"
+            "new", "alloc", "initWithBytes:length:encoding:", "dataUsingEncoding:", "dataWithBytes:length:", "length", "getBytes:length:", "setValue:forKey:", "objectForKey:", "code"
+            "ephemeralSessionConfiguration", "setHTTPShouldSetCookies:", "setHTTPCookieAcceptPolicy:", "setURLCache:", "setURLCredentialStorage:", "sessionWithConfiguration:delegate:delegateQueue:"
+            "URLWithString:", "requestWithURL:", "setHTTPMethod:", "setHTTPBody:", "setTimeoutInterval:", "setValue:forHTTPHeaderField:", "dataTaskWithRequest:completionHandler:"
+            "resume", "cancel", "countOfBytesReceived", "statusCode", "valueForHTTPHeaderField:", "webSocketTaskWithRequest:", "setMaximumMessageSize:"
+            "receiveMessageWithCompletionHandler:", "initWithString:", "sendMessage:completionHandler:", "string"
+        ]
+        macos: Link { frameworks: ["Foundation"] }
+    }
 }

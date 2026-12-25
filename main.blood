@@ -102,8 +102,7 @@ priv fn send_out(mut s: app.State, reads: std.sync.Channel<rest.Task>, writes: s
 
 pub fn main() -> u8 {
     provide {
-        bell.PipeSys, std.os.Libc, std.sys.Host, std.tasks.PoolTasks, http.DnsLookup
-        http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true })
+        bell.PipeSys, std.os.Libc, std.sys.Host, std.tasks.PoolTasks, web.Cocoa, objc.BlockSys
         ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live
     } {
         let o = options(std.os.args())
@@ -113,10 +112,11 @@ pub fn main() -> u8 {
         let writes = std.sync.Channel.new<rest.Task>(0)
         let orders = std.sync.Channel.new<link.Order>(0)
         let table = desk.Desk { news: news.sink(), bell: pipe.write }
+        let session = rocketchat.web.session()
         let code: u8 = scope {
-            let linked = fork { rocketchat.link.run(orders, table) }
-            let reading = fork { rocketchat.rest.run(reads, table) }
-            let writing = fork { rocketchat.rest.run(writes, table) }
+            let linked = fork { rocketchat.link.run(session, orders, table) }
+            let reading = fork { rocketchat.rest.run(session, reads, table) }
+            let writing = fork { rocketchat.rest.run(session, writes, table) }
             let r = ui.app.Runner.open<ui.app.Main, app.Msg>()
             let salt = "${rocketchat.desk.now()}x${std.sys.Clock.now() % 1_000_000_007}x"
             let s = app.State.new(salt)

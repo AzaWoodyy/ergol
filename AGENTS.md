@@ -14,12 +14,13 @@ Read `.claude/skills/blood/SKILL.md` before you write Blood. `package.blood` pin
 - `view.blood`, `compose.blood`, `rich.blood`, `parts.blood` and `look.blood` draw. They read `model.Screen` and send `model.Intent`.
 - `editor.blood` is the text and caret of a composer, `markup.blood` reads Rocket.Chat's markdown (one star is bold), `wrap.blood` breaks lines. All three are pure.
 - `node --env-file=<main checkout>/lab/.env lab/open.mjs alice` opens the built app on the lab without touching the keychain. Add `--room NAME --shot FILE --after SECS` for a picture, and `--type TEXT` to fill the composer.
-- `lab/probe.blood` proves the client without its window. Its head says how to run it.
+- `web.blood` is HTTP and WebSocket on macOS's `NSURLSession`, `block.blood` the handle its callbacks need.
+- `lab/probe.blood` proves the client without its window, `lab/web.blood` the network layer against good and bad certificates. Their heads say how to run them.
 
 ## Rules
 
 - Test only against the lab. Never contact a real Rocket.Chat server.
-- Blood's TLS is unaudited. Refuse `https` servers until the owner decides how to handle that.
+- The network goes through macOS (`web.blood`), which encrypts and checks certificates. Never use `pkg/http` or `pkg/tls`: Blood's TLS is unaudited. Never follow a redirect or accept a certificate macOS refuses. In clear, only a server on this Mac.
 - A token lives in the macOS keychain. It never reaches a log, a file, a screenshot or a commit.
 - REST allows 10 calls a minute for each endpoint and IP by default. Load once, cache, then follow the WebSocket. On HTTP 429, wait for `x-ratelimit-reset`.
 - Send, edit and delete through REST: the WebSocket methods for these are gone in Rocket.Chat 9.

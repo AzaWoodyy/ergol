@@ -5,10 +5,18 @@ priv fn good(typed: str) -> str { match check(typed) { .Good { server } => serve
 test "a server on this Mac is taken, with or without its scheme" {
     assert good(" http://localhost:3300/ ") == "http://localhost:3300"
     assert good("127.0.0.1:3000") == "http://127.0.0.1:3000"
+    assert good("https://localhost:3300") == "https://localhost:3300"
+}
+
+test "any other server is reached through https, also when its address says nothing" {
+    assert good("https://chat.example.com/") == "https://chat.example.com"
+    assert good("chat.example.com:8443") == "https://chat.example.com:8443"
+    // It only starts like this Mac.
+    assert good("localhost.evil.example") == "https://localhost.evil.example"
 }
 
 test "an address that would show the token to others is refused" {
-    for typed in ["", "https://localhost:3300", "http://chat.example.com", "http://localhost@evil.example", "http://localhost:3300@evil.example", "localhost.evil.example", "http://localhost:3300/path", "localhost:99999", "HTTPS://localhost"] {
+    for typed in ["", "https://", "http://chat.example.com", "http://localhost.evil.example", "http://localhost@evil.example", "https://chat.example.com@evil.example", "http://localhost:3300@evil.example", "http://localhost:3300/path", "localhost:99999", "chat.example.com\\@evil.example", "chat.exаmple.com", "ftp://chat.example.com"] {
         assert good(typed) == ""
     }
 }

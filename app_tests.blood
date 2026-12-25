@@ -210,16 +210,16 @@ test "the wheel over the messages scrolls them" {
     assert !s.feed.follows
 }
 
-test "the form signs in with what was typed, and only on this Mac" {
+test "the form signs in with what was typed, and never in clear outside this Mac" {
     let s = State.new("t")
     let b = show(s)
     let form = ui.key("sign-in").child("form")
-    b.type_in(mut s, form.child("server"), "https://chat.example.com")
+    b.type_in(mut s, form.child("server"), "http://chat.example.com")
     b.type_in(mut s, form.child("user"), "u1")
     b.type_in(mut s, form.child("token"), "tok-1")
     b.scene.input_with(mut s, .Key { key: .Enter }, rocketchat.view.draw, on)
     assert s.account.is_none()
-    assert s.form.trouble.starts_with("https is not supported")
+    assert s.form.trouble.starts_with("Without https")
     s.form.server = "localhost:3300"
     b.press(mut s, form.child("go"))
     let .Some(a) = s.account else { assert false; return }

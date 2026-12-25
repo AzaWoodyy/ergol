@@ -10,7 +10,6 @@ pub struct Call { endpoint: str, query: str = "", body: str = "" }
 pub const PAGE: u64 = 50
 /// The most the server gives at once.
 pub const PEOPLE: u64 = 100
-priv const PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 5_000, headers_ms: 15_000, total_ms: 30_000, idle_ms: 10_000 }
 
 priv fn quoted(s: str) -> str { std.json.encode(s) }
 
@@ -80,12 +79,6 @@ pub fn news(job: rocketchat.store.Job, v: std.json.Value, more: std.json.Value, 
     out
 }
 
-/// The server sends a header's number as text.
-priv fn number(resp: http.ClientResponse, name: str) -> Option<u64> {
-    let .Some(s) = resp.header(name) else { return .None }
-    .Some(std.num.parse_u64(s) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None })
-}
-
 priv enum Answer {
     Yes { value: std.json.Value }
     No { status: u16, why: str }
@@ -93,49 +86,42 @@ priv enum Answer {
     Later
 }
 
-priv fn trouble(e: http.ClientError) -> str {
-    match e {
-        .Request { kind: .Timeout { .. }, .. } => "the server took too long to answer"
-        .Request { .. } => "the server does not answer"
-        .Response { .. } => "the server's answer makes no sense"
-    }
-}
-
-priv fn request(a: rocketchat.desk.Account, c: Call) -> http.ClientRequest fails { http.InvalidHeader } {
+priv fn request(a: rocketchat.desk.Account, c: Call) -> rocketchat.web.Request {
     let url = "${a.server}/api/v1/${c.endpoint}${if c.query.is_empty() { "" } else { "?" }}${c.query}"
-    let req = if c.body.is_empty() { http.ClientRequest.get(url) } else { http.ClientRequest.post(url).with_json_body(c.body) }
-    req.with_header("X-User-Id", a.user)?.with_header("X-Auth-Token", a.token)?.with_timeout(PATIENCE)
+    let r = rocketchat.web.Request { url, headers: [("X-User-Id", a.user.clone()), ("X-Auth-Token", a.token.clone())] }
+    if !c.body.is_empty() { r.method = "POST"; r.headers.push(("Content-Type", "application/json")); r.body = std.bytes.of_str(c.body) }
+    r
 }
 
-priv fn ask(a: rocketchat.desk.Account, c: Call, mut limits: rocketchat.limits.Limits) -> Answer needs { http.Client, std.sys.Clock } {
-    let req = request(a, c) catch { http.InvalidHeader.BadValueByte { .. } | http.InvalidHeader.BadNameByte { .. } | http.InvalidHeader.EmptyName | http.InvalidHeader.EmptyBearerToken => return .No { status: 0, why: "the user id or the token holds a letter it cannot have" } }
-    let resp = http.Client.execute(req) catch { e => return .No { status: 0, why: trouble(e) } }
-    limits.note(c.endpoint, resp.status, number(resp, "x-ratelimit-remaining"), number(resp, "x-ratelimit-reset"), rocketchat.desk.now().to_u64())
-    if resp.status == 429 { return .Later }
-    let body = resp.text() catch { e => return .No { status: 0, why: trouble(e) } }
-    if !resp.is_ok() { return .No { status: resp.status, why: rocketchat.wire.refusal(body, resp.status) } }
-    .Yes { value: std.json.Value.parse(body) catch { std.json.Bad { .. } => return .No { status: 0, why: "the server's answer makes no sense" } } }
+/// `tasks` tells when to give up: it closes when the app quits.
+priv fn ask(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, a: rocketchat.desk.Account, c: Call, mut limits: rocketchat.limits.Limits) -> Answer needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock } {
+    let r = rocketchat.web.fetch(session, request(a, c)) { !tasks.is_closed() } catch { e => return .No { status: 0, why: e.why() } }
+    limits.note(c.endpoint, r.status, r.left, r.reset, rocketchat.desk.now().to_u64())
+    if r.status == 429 { return .Later }
+    let body = std.text.from_utf8(r.body) catch { std.Malformed { .. } => return .No { status: 0, why: rocketchat.web.Trouble.Garbled.why() } }
+    if r.status < 200 || r.status > 299 { return .No { status: r.status, why: rocketchat.wire.refusal(body, r.status) } }
+    .Yes { value: std.json.Value.parse(body) catch { std.json.Bad { .. } => return .No { status: 0, why: rocketchat.web.Trouble.Garbled.why() } } }
 }
 
 /// Does one task. False means that the server asked for a break and the task has to be done again.
-priv fn serve(t: Task, desk: rocketchat.desk.Desk, mut limits: rocketchat.limits.Limits) -> bool needs { http.Client, std.sys.Clock, std.os.Libc } {
+priv fn serve(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, t: Task, desk: rocketchat.desk.Desk, mut limits: rocketchat.limits.Limits) -> bool needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc } {
     let a = t.account
     let more = std.json.Value.Null
     if t.job is .Rooms {
-        match ask(a, Call { endpoint: "rooms.get" }, mut limits) {
+        match ask(session, tasks, a, Call { endpoint: "rooms.get" }, mut limits) {
             .Yes { value } => more = value
             .Later => return false
             .No { why, .. } => { desk.tell(a.number, .Refused { job: t.job.clone(), why }); return true }
         }
     }
-    match ask(a, call(t.job), mut limits) {
+    match ask(session, tasks, a, call(t.job), mut limits) {
         .Later => false
         .Yes { value } => { for n in move news(t.job, value, more, a.user) { desk.tell(a.number, n) }; true }
         .No { status: 401, .. } => { desk.tell(a.number, .SignedOut { why: "The server no longer accepts this sign-in." }); true }
         .No { status, why } => {
             // A second try of a message whose first yes got lost: the server refuses its id, because it has it.
             if status == 400 && t.job is .Send { id, .. } {
-                if ask(a, Call { endpoint: "chat.getMessage", query: "msgId=${param(id)}" }, mut limits) is .Yes { value } {
+                if ask(session, tasks, a, Call { endpoint: "chat.getMessage", query: "msgId=${param(id)}" }, mut limits) is .Yes { value } {
                     for n in move news(t.job, value, more, a.user) { desk.tell(a.number, n) }
                     return true
                 }
@@ -154,7 +140,7 @@ priv fn wait(t: Task, limits: rocketchat.limits.Limits, now: u64) -> u64 {
 
 /// Does the tasks of one lane one at a time until the channel closes. Tasks of one endpoint keep their order. While
 /// an endpoint rests, the others go on.
-pub fn run(tasks: std.sync.Channel<Task>, desk: rocketchat.desk.Desk) needs { http.Client, std.sys.Clock, std.os.Libc } {
+pub fn run(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, desk: rocketchat.desk.Desk) needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc } {
     let due: Vec<Task> = []
     let limits = rocketchat.limits.Limits.new()
     loop {
@@ -170,7 +156,7 @@ pub fn run(tasks: std.sync.Channel<Task>, desk: rocketchat.desk.Desk) needs { ht
         }
         if ready is .Some(i) {
             let t = due[i].clone()
-            if serve(t, desk, mut limits) { let _ = due.remove(i) catch { std.NotFound { .. } => t } }
+            if serve(session, tasks, t, desk, mut limits) { let _ = due.remove(i) catch { std.NotFound { .. } => t } }
             else if is_deed(t.job) { desk.tell(t.account.number, .Paused { secs: limits.wait(call(t.job).endpoint, now) / 1000 + 1 }) }
             continue
         }

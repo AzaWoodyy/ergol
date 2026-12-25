@@ -17,9 +17,11 @@ priv struct Bench {
     failed: u64 = 0
 }
 
-priv fn sign_in(user: str, password: str, number: u64) -> rocketchat.desk.Account needs { http.Client } fails { http.ClientError } {
-    let got = http.Client.execute(http.ClientRequest.post("$HTTP/api/v1/login").with_json(SignIn { user: user.clone(), password: password.clone() }))?.json<SignInReply>()?.data
-    rocketchat.desk.Account { number, server: HTTP, user: got.userId, token: got.authToken }
+priv fn sign_in(session: rocketchat.web.Obj, user: str, password: str, number: u64) -> Option<rocketchat.desk.Account> needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Stdio } {
+    let body = std.json.encode(SignIn { user: user.clone(), password: password.clone() })
+    let r = rocketchat.web.fetch(session, rocketchat.web.Request { method: "POST", url: "$HTTP/api/v1/login", headers: [("Content-Type", "application/json")], body: std.bytes.of_str(body) }) { true } catch { e => { std.sys.Stdio.eprintln("${user}: ${e.why()}"); return .None } }
+    let got = std.json.decode<SignInReply>(std.text.from_utf8_lossy(r.body)) catch { std.json.Bad { .. } => return .None }
+    .Some(rocketchat.desk.Account { number, server: HTTP, user: got.data.userId, token: got.data.authToken })
 }
 
 /// Moves news into the state and its wishes out to the threads until `done`, or for `secs`.
@@ -52,10 +54,11 @@ priv fn find(t: rocketchat.model.Timeline, id: str) -> Option<rocketchat.model.M
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, rocketchat.web.Cocoa, objc.BlockSys } {
         let password = std.os.env("USER_PASSWORD") catch { _ => { std.sys.Stdio.eprintln("USER_PASSWORD is not set"); return 2 } }
-        let alice = sign_in("alice", password, 1) catch { _ => { std.sys.Stdio.eprintln("alice cannot sign in"); return 2 } }
-        let bob = sign_in("bob", password, 2) catch { _ => { std.sys.Stdio.eprintln("bob cannot sign in"); return 2 } }
+        let session = rocketchat.web.session()
+        let .Some(alice) = sign_in(session, "alice", password, 1) else { std.sys.Stdio.eprintln("alice cannot sign in"); return 2 }
+        let .Some(bob) = sign_in(session, "bob", password, 2) else { std.sys.Stdio.eprintln("bob cannot sign in"); return 2 }
         let news = std.sync.Channel.new<rocketchat.desk.Told>(0)
         let tasks = std.sync.Channel.new<rocketchat.rest.Task>(0)
         let bobs = std.sync.Channel.new<rocketchat.rest.Task>(0)
@@ -63,9 +66,9 @@ pub fn main() -> u8 {
         // No window waits here, so nothing listens to the bell.
         let desk = rocketchat.desk.Desk { news: news.sink(), bell: -1 }
         let failed: u64 = scope {
-            let linked = fork { rocketchat.link.run(orders, desk) }
-            let served = fork { rocketchat.rest.run(tasks, desk) }
-            let bobbed = fork { rocketchat.rest.run(bobs, desk) }
+            let linked = fork { rocketchat.link.run(session, orders, desk) }
+            let served = fork { rocketchat.rest.run(session, tasks, desk) }
+            let bobbed = fork { rocketchat.rest.run(session, bobs, desk) }
             let b = Bench { account: alice.clone(), store: rocketchat.store.Store.new(HTTP) }
             let stamp = "${rocketchat.desk.now()}"
             let _ = orders.send(.Start { account: alice.clone() })
