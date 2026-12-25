@@ -255,7 +255,7 @@ pub struct State {
     /// The message to show once it is loaded, or "", and how many more pages may load for it.
     priv seeking: str = ""
     priv seeks: u64 = 0
-    /// The composer takes the focus at the next message.
+    /// The keyboard goes where the person writes at the next message.
     priv to_composer: bool = false
     /// How wide the window is, or 0 before its first frame.
     priv width: f32 = 0.0
@@ -587,7 +587,9 @@ priv fn go(mut s: State) {
     s.begins = .None
     close_menus(mut s)
     intend(mut s, .OpenRoom { room: room.clone() })
-    if !thread.is_empty() { intend(mut s, .OpenThread { room, message: thread }) }
+    s.in_thread = !thread.is_empty()
+    if s.in_thread { intend(mut s, .OpenThread { room, message: thread }) } else { uncover(mut s) }
+    s.to_composer = s.shown
 }
 
 /// Saves a file of the server at `path`.
@@ -1019,7 +1021,7 @@ priv fn seek(mut s: State) {
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) { act(mut s, msg, mut cmds); watch(mut s) }
 
 priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    if s.to_composer { s.to_composer = false; cmds.focus(s.pen(false)) }
+    if s.to_composer { s.to_composer = false; s.write(mut cmds) }
     match move msg {
         .Drain => {}
         .Tick => {

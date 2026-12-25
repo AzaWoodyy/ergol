@@ -234,3 +234,17 @@ test "a change of a reply that quotes keeps its quote, also when its thread has 
     update(mut s, .Submit { thread: false }, mut ui.Cmds.new<Msg>())
     assert s.store.jobs.any { j => if j is .Edit { message, text, .. } { message == "r9" && text.starts_with("[ ](http://localhost:3300/channel/a?msg=m1)") } else { false } }
 }
+
+test "a notification that is clicked leads the keyboard to where the answer goes" {
+    let widths: [f32; 2] = [1000.0, 1280.0]
+    for w in widths { for thread in ["m1", ""] {
+        let (s, b) = f_threaded(w, 700.0)
+        b.press(mut s, bubble("m1"))
+        s.go_to("a $thread r1 http://localhost:3300 alice")
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .Drain, mut cmds)
+        b.rest(mut s)
+        assert !cmds.is_empty() && s.pen(s.in_thread) == (if thread.is_empty() { rocketchat.view.composer_id() } else { rocketchat.view.reply_id() })
+        assert b.scene.rect_of(s.pen(s.in_thread)).is_some()
+    } }
+}

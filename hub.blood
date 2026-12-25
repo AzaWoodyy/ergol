@@ -100,9 +100,16 @@ priv fn Hub.has(h: Hub) -> bool {
 /// Like [[Hub.update]] for what the window tells. A message that closes a panel waits for one frame, which marks all that
 /// the panel holds as leaving. The main loop then sends a [[app.Msg.Drain]], and any message takes it along.
 pub fn Hub.hear(mut h: Hub, move msg: rocketchat.app.Msg, mut cmds: ui.Cmds<rocketchat.app.Msg>) {
-    let held = std.mem.replace(mut h.held, .None)
-    if held is .Some(m) { h.servers[h.at].parting = false; h.update(m.clone(), mut cmds) }
+    h.release(mut cmds)
     if h.servers[h.at].closes(msg) { h.servers[h.at].parting = true; h.held = .Some(msg) } else { h.update(msg, mut cmds) }
+}
+
+/// Sends the message that waits, unless what it was to close has gone: Escape would end something else.
+priv fn Hub.release(mut h: Hub, mut cmds: ui.Cmds<rocketchat.app.Msg>) {
+    let held = std.mem.replace(mut h.held, .None)
+    let .Some(m) = held else { return }
+    h.servers[h.at].parting = false
+    if h.servers[h.at].closes(m) { h.update(m.clone(), mut cmds) }
 }
 
 /// A panel waits for a message to close.
@@ -166,6 +173,8 @@ pub fn Hub.badge(h: Hub) -> str {
 /// Follows a notification to its server, room and thread.
 pub fn Hub.go_to(mut h: Hub, id: str) {
     let .Some(i) = h.servers.find_index({ s => s.sent(id) }) else { return }
+    let cmds = ui.Cmds.new<rocketchat.app.Msg>()
+    h.release(mut cmds)
     h.go(i)
     h.servers[i].go_to(id)
 }

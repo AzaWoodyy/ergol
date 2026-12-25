@@ -188,3 +188,26 @@ test "what closes a panel waits for one frame, or for whatever comes first" {
     h.hear(.Open { menu: .Jump { text: "", room: "" } }, mut cmds)
     assert !h.holds() && h.servers[h.at].menu is .Jump { .. }
 }
+
+test "a notification that is clicked while a panel closes leaves nothing behind" {
+    let h = two()
+    let cmds = ui.Cmds.new<rocketchat.app.Msg>()
+    h.hear(.Open { menu: .Account }, mut cmds)
+    h.hear(.Escape, mut cmds)
+    h.go_to("r t1 m1 $B me")
+    assert h.at == 1 && !h.holds() && !h.servers[0].parting && h.servers[0].menu is .None
+    h.hear(.Drain, mut cmds)
+    assert h.servers[1].store.screen.thread == "t1"
+}
+
+test "Escape ends nothing else when its panel went meanwhile" {
+    let h = two()
+    let cmds = ui.Cmds.new<rocketchat.app.Msg>()
+    h.hear(.Do { intent: .OpenRoom { room: "r" } }, mut cmds)
+    h.hear(.Open { menu: .Account }, mut cmds)
+    h.hear(.Escape, mut cmds)
+    h.servers[h.at].menu = .None
+    h.servers[h.at].filter = "typed"
+    h.hear(.Drain, mut cmds)
+    assert h.servers[h.at].filter == "typed" && !h.servers[h.at].parting
+}

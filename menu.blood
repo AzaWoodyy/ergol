@@ -179,6 +179,8 @@ pub fn State.closes(s: State, msg: Msg) -> bool {
     match msg {
         .Escape => s.layer() is .Menu | .Begin | .Thread | .Shelf
         .Do { intent: .CloseThread } => !s.store.screen.thread.is_empty()
+        .Do { intent: .StartDirect { .. } | .Join { .. } } => s.menu != .None || s.begins.is_some()
+        .StartQuote { thread: false, .. } | .StartEdit { .. } | .TakeBack { .. } => s.covered()
         .Shelve { shelf } => s.store.screen.shelf == shelf
         .Open { menu } => menu == s.menu || (menu is .Jump { .. } && s.menu is .Jump { .. })
         .Begin => s.begins.is_some()

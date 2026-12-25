@@ -256,7 +256,7 @@ pub fn main() -> u8 {
             let laps: Vec<u64> = []
             let last: u64 = 0
             loop {
-                if (try ui.desktop.Host.poll_notification_click()) is .Ok(.Some(id)) { h.go_to(id); r.invalidate(ui.app.MAIN) }
+                if (try ui.desktop.Host.poll_notification_click()) is .Ok(.Some(id)) { h.go_to(id); r.invalidate(ui.app.MAIN); rocketchat.bell.ring(pipe.write) }
                 h.look(rocketchat.desk.now(), rocketchat.mac.is_active())
                 if h.badge() != badge {
                     badge = h.badge()
