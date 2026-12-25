@@ -16,6 +16,7 @@ Read `.claude/skills/blood/SKILL.md` before you write Blood. `package.blood` pin
 - `node --env-file=<main checkout>/lab/.env lab/open.mjs alice` opens the built app on the lab without touching the keychain. Add `--room NAME --shot FILE --after SECS` for a picture, and `--type TEXT` to fill the composer.
 - `files.blood` brings pictures and carries files, on threads of its own; `attach.blood` draws them. The token goes along only to the server's file addresses (`is_file`).
 - `web.blood` is HTTP and WebSocket on macOS's `NSURLSession`, `block.blood` the handle its callbacks need.
+- `./install.sh` puts the app in /Applications, `./install.sh build` leaves it in `build/`. Notifications need this bundle, and `lab/open.mjs alice --bundle` opens it on the lab. The server decides what deserves a notification, the app stays silent while it is in front. `lab/icon.sh` draws the icon again.
 - `lab/probe.blood` proves the client without its window, `lab/web.blood` the network layer against good and bad certificates. Their heads say how to run them.
 
 ## Rules

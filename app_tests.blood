@@ -441,3 +441,46 @@ test "held files leave with the text of their own room only" {
     assert sent == ["b.txt:both", "c.txt:"]
     assert s.holds(false).is_empty() && s.draft.text == ""
 }
+
+priv fn alert(room: str, thread: str = "") -> rocketchat.store.News { .Alert { alert: rocketchat.wire.Alert { room: room.clone(), thread: thread.clone(), message: "m9", title: "#beta", text: "bob: hey" } } }
+
+priv fn noted(s: State) -> u64 { s.errands.count { e => e is .Notify { .. } } }
+
+test "a notification shows only when another app is in front, leads to its thread, and goes once read" {
+    let s = ready()
+    tell(mut s, alert("b"))
+    assert noted(s) == 0
+    s.active = false
+    tell(mut s, alert("b", "t1"))
+    assert noted(s) == 1
+    s.go_to("b t1 m9")
+    assert s.store.screen.room == "b" && s.store.screen.thread == "t1"
+    s.look_around()
+    assert !s.errands.any { e => e is .Unnotify { .. } }
+    s.active = true
+    s.look_around()
+    assert s.errands.any { e => e is .Unnotify { id: "b t1 m9" } }
+    s.go_to("gone  m9")
+    assert s.store.screen.room == "b"
+}
+
+test "a message is not read while another app is in front" {
+    let s = ready()
+    s.active = false
+    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 2 } })
+    s.look_around()
+    assert s.store.jobs.is_empty() && s.badge() == "2"
+    s.active = true
+    s.look_around()
+    assert s.store.jobs == [rocketchat.store.Job.Read { room: "a" }] && s.badge() == ""
+}
+
+test "the Dock counts what is not muted, and a dot tells of the rest" {
+    let s = ready()
+    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 200, muted: true, alert: true } })
+    assert s.badge() == ""
+    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta", alert: true } })
+    assert s.badge() == "•"
+    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta", unread: 120 } })
+    assert s.badge() == "99+"
+}

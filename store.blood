@@ -57,7 +57,8 @@ pub enum News {
     Message { message: rocketchat.model.Message }
     Removed { room: str, message: str }
     Typing { room: str, username: str, on: bool }
-    /// For the window, not for the store.
+    /// These two are for the window, not for the store.
+    Alert { alert: rocketchat.wire.Alert }
     Picture { url: str, side: u64, w: u64, h: u64, rgba: Vec<u8> }
     Saved { url: str, path: str }
     /// Our file is there, as `message`. `id` is the one it had here.
@@ -500,7 +501,7 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             show_typing(mut s)
             take(mut s, message)
         }
-        .Picture { .. } => {}
+        .Alert { .. } | .Picture { .. } => {}
         .Saved { url, .. } => s.screen.saving.retain { u => u != url }
         .Uploaded { id, message } => {
             s.unsent.retain { o => o.id != id }

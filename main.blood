@@ -56,6 +56,9 @@ priv fn run_errand(e: app.Errand, orders: std.sync.Channel<link.Order>) needs { 
         .Keep { sign_in } => if (try keychain.write(keychain.SERVICE, sign_in)).is_err() { std.sys.Stdio.eprintln("rocketchat: the keychain did not save the sign-in, so the next start will ask again") }
         .Forget => if (try keychain.forget(keychain.SERVICE)).is_err() { std.sys.Stdio.eprintln("rocketchat: the keychain still holds the last sign-in") }
         .Reveal { path } => if (try ui.desktop.Host.reveal_file(path)).is_err() { std.sys.Stdio.eprintln("rocketchat: the Finder did not show the saved file") }
+        // Without a bundle, or without the person's yes, macOS shows none. The Dock and the list of rooms still tell.
+        .Notify { id, title, text } => if (try ui.desktop.Host.notify(ui.desktop.Notification { title: title.clone(), body: text.clone(), identifier: .Some(id.clone()) })).is_err() { std.sys.Stdio.eprintln("rocketchat: macOS did not take a notification") }
+        .Unnotify { id } => if (try ui.desktop.Host.dismiss_notification(id)).is_err() { std.sys.Stdio.eprintln("rocketchat: macOS keeps a notification that is read") }
         .Clip { .. } | .Paste { .. } | .Choose { .. } | .SaveAs { .. } | .Load { .. } | .Release { .. } => {}
         .Browse { url } => if (try ui.desktop.Host.open_url(url)).is_err() { std.sys.Stdio.eprintln("rocketchat: no browser opened the link") }
     }
@@ -129,7 +132,7 @@ priv fn send_out(mut s: app.State, reads: std.sync.Channel<rest.Task>, writes: s
 
 pub fn main() -> u8 {
     provide {
-        bell.PipeSys, std.os.Libc, std.sys.Host, std.tasks.PoolTasks, web.Cocoa, objc.BlockSys
+        bell.PipeSys, std.os.Libc, std.sys.Host, std.tasks.PoolTasks, web.Cocoa, objc.BlockSys, mac.AppKit
         ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live
     } {
         let o = options(std.os.args())
@@ -158,7 +161,14 @@ pub fn main() -> u8 {
             begin(mut s)
             let opened = s.now
             let code: u8 = 0
+            let badge = ""
             loop {
+                s.active = rocketchat.mac.is_active()
+                if (try ui.desktop.Host.poll_notification_click()) is .Ok(.Some(id)) { s.go_to(id); r.invalidate(ui.app.MAIN) }
+                if s.badge() != badge {
+                    badge = s.badge()
+                    if (try ui.desktop.Host.set_dock_badge(if badge.is_empty() { .None } else { .Some(badge.clone()) })).is_err() { std.sys.Stdio.eprintln("rocketchat: the Dock took no badge") }
+                }
                 for e in std.mem.take(mut s.errands) { use_window(e, mut r, mut s); run_errand(e, orders) }
                 send_out(mut s, reads, writes, pictures, transfers, orders)
                 let going = r.next(mut s, { s, mut sh => shell(s, pipe.read, mut sh) }, { _, s, mut v => rocketchat.view.draw(s, mut v) },

@@ -218,3 +218,15 @@ pub fn refusal(body: str, status: u16) -> str {
     let message = text(v, "message")
     if !error.is_empty() { error } else if !message.is_empty() { message } else { "the server answered $status" }
 }
+
+/// Something the server wants the person to know. It has looked at what they want to be told of.
+@derive(Eq, Show)
+pub struct Alert { room: str, thread: str = "", message: str, title: str, text: str }
+
+pub fn alert(v: std.json.Value) -> Option<Alert> {
+    let .Some(p) = v.get_view("payload") else { return .None }
+    let room = text(p, "rid")
+    let message = text(p, "_id")
+    if room.is_empty() || message.is_empty() { return .None }
+    .Some(Alert { room, thread: text(p, "tmid"), message, title: text(v, "title"), text: text(v, "text") })
+}

@@ -30,7 +30,7 @@ pub fn news(stream: str, key: str, args: Vec<std.json.Value>, me: str) -> Vec<ro
     let (room, topic) = parted(key)
     match stream {
         "stream-room-messages" => if rocketchat.wire.message(args[0], me) is .Some(message) { out.push(.Message { message }) }
-        "stream-notify-user" => if args.len() > 1 {
+        "stream-notify-user" => if topic == "notification" { if rocketchat.wire.alert(args[0]) is .Some(alert) { out.push(.Alert { alert }) } } else if args.len() > 1 {
             let gone = (args[0].as_str() ?? "") == "removed"
             if topic == "subscriptions-changed" {
                 if gone { out.push(.RoomGone { room: rocketchat.wire.text(args[1], "rid") }) }
@@ -90,7 +90,7 @@ priv fn talk(session: rocketchat.web.Obj, a: rocketchat.desk.Account, orders: st
     say(line, rocketchat.ddp.connect(), orders, HANDSHAKE_MS)?
     let me = a.user
     let streams = [("messages", "stream-room-messages", "__my_messages__"), ("seats", "stream-notify-user", "$me/subscriptions-changed"),
-        ("places", "stream-notify-user", "$me/rooms-changed"), ("people", "stream-notify-logged", "user-status")]
+        ("places", "stream-notify-user", "$me/rooms-changed"), ("people", "stream-notify-logged", "user-status"), ("alerts", "stream-notify-user", "$me/notification")]
     let missing = streams.len()
     let begun = std.sys.Clock.now()
     let last = begun

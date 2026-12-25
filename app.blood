@@ -63,6 +63,9 @@ pub enum Errand {
     /// Hands the pixels of a picture to the window, for [[State.shown]].
     Load { key: str, w: u64, h: u64, rgba: Vec<u8> }
     Release { image: ui.ImageId }
+    /// Shows a notification of macOS. A click on it gives its `id` back, for [[State.go_to]].
+    Notify { id: str, title: str, text: str }
+    Unnotify { id: str }
 }
 
 /// A picture of the server, by its [[picture_key]].
@@ -120,6 +123,12 @@ pub struct State {
     pub feed: rocketchat.feed.Feed = rocketchat.feed.Feed.new()
     pub thread_feed: rocketchat.feed.Feed = rocketchat.feed.Feed.new()
     pub dark: bool = true
+    /// This app is the one in front.
+    pub active: bool = true
+    /// The notifications that may still show, by room.
+    priv notes: Vec<(str, str)> = []
+    /// The notification to follow once its room is known, or "".
+    priv going: str = ""
     /// Unix milliseconds, and how far local time is ahead of UTC.
     pub now: i64 = 0
     pub zone_ms: i64 = 0
@@ -209,6 +218,9 @@ priv fn leave(mut s: State, why: str) {
     s.editing = ""
     s.doomed = ""
     s.held = []
+    for (_, id) in s.notes.clone() { s.errands.push(.Unnotify { id: id.clone() }) }
+    s.notes = []
+    s.going = ""
     s.viewing = .None
     forget_pictures(mut s, []) { _ => true }
 }
@@ -286,6 +298,43 @@ pub fn State.holds(s: State, thread: bool) -> Vec<(u64, str)> {
     out
 }
 
+/// What the Dock shows: how many messages wait for the person, or a dot when something is new, or "".
+pub fn State.badge(s: State) -> str {
+    let n: u64 = 0
+    let some = false
+    for r in s.store.screen.rooms { if !r.muted { n += r.unread; some = some || r.alert } }
+    if n > 99 { "99+" } else if n > 0 { "$n" } else if some { "•" } else { "" }
+}
+
+/// Most of a notification's text shows on two lines.
+priv const NOTE: u64 = 300
+
+priv fn notify(mut s: State, a: rocketchat.wire.Alert) {
+    // In front, the list of rooms tells enough.
+    if s.active { return }
+    let id = "${a.room} ${a.thread} ${a.message}"
+    s.notes.push((a.room.clone(), id.clone()))
+    s.errands.push(.Notify { id, title: a.title.clone(), text: a.text[0..a.text.floor_char_boundary(std.num.min(a.text.len(), NOTE))].clone() })
+}
+
+/// Takes the notifications of a room that is read off the screen.
+priv fn unnotify(mut s: State, room: str) {
+    for (of, id) in s.notes.clone() { if of == room { s.errands.push(.Unnotify { id: id.clone() }) } }
+    s.notes.retain { n => n.0 != room }
+}
+
+/// Follows the notification `id` to its room and its thread, now or once they are known.
+pub fn State.go_to(mut s: State, id: str) { s.going = id.clone(); go(mut s) }
+
+priv fn go(mut s: State) {
+    if s.going.is_empty() || !s.store.screen.ready { return }
+    let parts = std.mem.replace(mut s.going, "").split(" ")
+    if parts.len() != 3 || s.store.room(parts[0]) is .None { return }
+    let (room, thread) = (parts[0].clone(), parts[1].clone())
+    intend(mut s, .OpenRoom { room: room.clone() })
+    if !thread.is_empty() { intend(mut s, .OpenThread { room, message: thread }) }
+}
+
 /// Saves a file of the server at `path`.
 pub fn State.save(mut s: State, url: str, path: str) { intend(mut s, .SaveFile { url: url.clone(), path: path.clone() }) }
 
@@ -320,6 +369,7 @@ pub fn State.receive(mut s: State, told: rocketchat.desk.Told) {
     match told.news {
         .Picture { url, side, w, h, rgba } => { s.errands.push(.Load { key: picture_key(url, side), w, h, rgba: rgba.clone() }); return }
         .Refused { job: .Picture { url, side }, .. } => { let key = picture_key(url, side); if s.pictures.get_view(key).is_some() { s.pictures.insert(key, .Missing) }; return }
+        .Alert { alert } => { notify(mut s, alert); return }
         .Saved { path, .. } => s.errands.push(.Reveal { path: path.clone() })
         // What did not come while the link was down may come now.
         .Live => { let gone = missing(s); forget_pictures(mut s, []) { k => gone.contains(k) } }
@@ -330,6 +380,7 @@ pub fn State.receive(mut s: State, told: rocketchat.desk.Told) {
     // The room can be gone.
     if s.store.screen.room != room { s.draft.set(""); s.aside = ""; s.editing = ""; s.picked = ""; s.quoting = ""; s.reply = rocketchat.editor.Editor.new(); s.reply_quoting = "" }
     refresh(mut s)
+    go(mut s)
 }
 
 priv fn keys(t: rocketchat.model.Timeline) -> Vec<str> { t.messages.map { m => m.id.clone() } }
@@ -609,8 +660,11 @@ pub fn State.look_around(mut s: State) {
     if s.viewing.is_some() { return }
     let t = s.store.screen.timeline
     if t.more && !t.loading && !t.broken && !t.messages.is_empty() && s.feed.nears_top() { intend(mut s, .LoadOlder { room: room.clone() }) }
-    if s.feed.follows && s.store.room(room) is .Some(r) {
-        if r.unread > 0 || r.mentions > 0 || r.alert { intend(mut s, .MarkRead { room }) }
+    // Nobody reads a window that is behind another app.
+    if s.active && s.feed.follows && s.store.room(room) is .Some(r) {
+        let unread = r.unread > 0 || r.mentions > 0 || r.alert
+        unnotify(mut s, room)
+        if unread { intend(mut s, .MarkRead { room }) }
     }
 }
 

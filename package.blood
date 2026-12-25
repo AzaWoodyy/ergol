@@ -20,7 +20,8 @@ Package {
             "URLWithString:", "requestWithURL:", "setHTTPMethod:", "setHTTPBody:", "setTimeoutInterval:", "setValue:forHTTPHeaderField:", "dataTaskWithRequest:completionHandler:"
             "resume", "cancel", "countOfBytesReceived", "statusCode", "valueForHTTPHeaderField:", "webSocketTaskWithRequest:", "setMaximumMessageSize:"
             "receiveMessageWithCompletionHandler:", "initWithString:", "sendMessage:completionHandler:", "string"
+            "NSApplication", "sharedApplication", "isActive"
         ]
-        macos: Link { frameworks: ["Foundation"] }
+        macos: Link { frameworks: ["Foundation", "AppKit"] }
     }
 }

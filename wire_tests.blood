@@ -64,3 +64,9 @@ test "a refusal is told in the server's words" {
     assert refusal(r#"{"success":false,"error":"[not-allowed]"}"#, 400) == "[not-allowed]"
     assert refusal("<html>", 502) == "the server answered 502"
 }
+
+test "an alert says where it comes from" {
+    let v = json(r#"{"title":"general","text":"bob: hey","payload":{"_id":"m","rid":"r1","tmid":"t","type":"c"}}"#)?
+    assert alert(v) == .Some(Alert { room: "r1", thread: "t", message: "m", title: "general", text: "bob: hey" })
+    assert alert(json(r#"{"title":"x","text":"y"}"#)?) is .None
+}
