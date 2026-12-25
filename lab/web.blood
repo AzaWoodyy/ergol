@@ -1,5 +1,6 @@
 /// Proves [[rocketchat.web]] by hand: what it fetches, and what it refuses.
-///   blood build rocketchat.webprobe.main -o build/web && ./build/web fetch URL... | ws URL
+///   blood build rocketchat.webprobe.main -o build/web && ./build/web fetch URL... | short URL... | ws URL
+/// `short` allows an answer of 100 bytes only.
 namespace rocketchat.webprobe
 
 pub fn main() -> u8 {
@@ -7,8 +8,8 @@ pub fn main() -> u8 {
         let a = std.os.args()
         let .Some(session) = rocketchat.web.session() else { return 2 }
         for url in a[1..a.len()] {
-            if a[0] == "fetch" {
-                let got = try rocketchat.web.fetch(session, rocketchat.web.Request { url: url.clone(), headers: [("X-Auth-Token", "not-a-token")], secs: 10 }) { true }
+            if a[0] == "fetch" || a[0] == "short" {
+                let got = try rocketchat.web.fetch(session, rocketchat.web.Request { url: url.clone(), headers: [("X-Auth-Token", "not-a-token")], secs: 10, most: if a[0] == "short" { 100 } else { rocketchat.web.LARGEST } }) { true }
                 match move got { .Ok(r) => std.sys.Stdio.eprintln("$url -> ${r.status}, ${r.body.len()} bytes"), .Err(e) => std.sys.Stdio.eprintln("$url -> refused: ${e.why()}") }
             } else {
                 let line = rocketchat.web.dial(session, url) catch { e => { std.sys.Stdio.eprintln("$url -> ${e.why()}"); continue } }

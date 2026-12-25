@@ -11,6 +11,8 @@ pub const SERVICE: str = "blood-rocketchat"
 priv const ACCOUNT: str = "sign-in"
 /// What `security` answers when there is no such entry.
 priv const ABSENT: u8 = 44
+/// `security` cuts a longer line in two, and half an entry would replace the whole one.
+priv const LONGEST: u64 = 4_000
 
 /// One line for `security -i`, which reads it from a pipe: other programs can see the arguments of a command. In
 /// hexadecimal no letter of the value means anything to it.
@@ -41,10 +43,12 @@ pub fn read(service: str) -> Vec<SignIn> needs { std.sys.Process } fails { std.s
 }
 
 pub fn write(service: str, all: Vec<SignIn>) needs { std.sys.Process } fails { std.sys.IoError } {
+    let words = line(service, all)
+    if words.len() > LONGEST { fail std.sys.io(.Denied, TOOL) }
     let cmd = std.sys.command(TOOL)
     std.sys.arg(mut cmd, "-i")
     let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: false })?
-    if (try child.write_all(std.bytes.of_str(line(service, all)))).is_err() { child.abort(); fail std.sys.io(.BrokenPipe, TOOL) }
+    if (try child.write_all(std.bytes.of_str(words))).is_err() { child.abort(); fail std.sys.io(.BrokenPipe, TOOL) }
     match child.close_exit()? {
         .Code { code } if code == 0 => {}
         _ => fail std.sys.io(.Denied, TOOL)

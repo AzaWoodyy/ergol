@@ -78,6 +78,8 @@ pub struct Beginning {
     pub chosen: Vec<rocketchat.model.Person> = []
     /// When to ask the server for [[Beginning.text]], or 0.
     pub ask_at: i64 = 0
+    /// The room is being created, and a second press must not create it again.
+    pub busy: bool = false
 }
 
 /// The server allows few searches a minute, so one leaves only once the typing rests.
@@ -460,6 +462,7 @@ pub fn State.receive(mut s: State, told: rocketchat.desk.Told) {
         .Picture { url, side, w, h, rgba } => { let key = picture_key(url, side); if s.coming(key) { s.errands.push(.Load { key, w, h, rgba: rgba.clone() }) }; return }
         .Refused { job: .Picture { url, side }, .. } => { let key = picture_key(url, side); if s.coming(key) { s.pictures.insert(key, .Missing) }; return }
         .Alert { alert } => { notify(mut s, alert); return }
+        .Refused { job: .Create { .. }, .. } => if std.mem.take(mut s.begins) is .Some(b) { b.busy = false; s.begins = .Some(b) }
         .Saved { path, .. } => s.errands.push(.Reveal { path: path.clone() })
         // What did not come while the link was down may come now.
         .Live => { let gone = missing(s); forget_pictures(mut s, []) { k => gone.contains(k) } }
@@ -657,6 +660,7 @@ pub const FILTER: str = "filter"
 priv fn begin_edit(mut s: State, step: Step) {
     let now = s.now
     let .Some(b) = std.mem.take(mut s.begins) else { return }
+    b.busy = false
     match step {
         .Text { text } => { b.text = text.clone(); b.ask_at = now + REST_MS }
         .Name { text } => b.name = text.clone()
@@ -715,7 +719,8 @@ priv fn seek(mut s: State) {
 }
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    if s.to_composer { s.to_composer = false; cmds.focus(rocketchat.view.composer_id()) }
+    // A server in the back leaves the focus alone.
+    if s.to_composer && s.shown { s.to_composer = false; cmds.focus(rocketchat.view.composer_id()) }
     match move msg {
         .Drain => {}
         .Tick => {
@@ -773,8 +778,9 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             cmds.focus(if thread { rocketchat.view.reply_id() } else { rocketchat.view.composer_id() })
         }
         .StopQuote { thread } => if thread { s.reply_quoting = "" } else { s.quoting = "" }
-        .Wheel { thread, dy } => if thread { let _ = s.thread_feed.wheel(dy) } else { let _ = s.feed.wheel(dy) }
-        .ToEnd { thread } => if thread { s.thread_feed.to_end() } else { s.feed.to_end() }
+        // Who scrolls no longer waits for the message that was on its way.
+        .Wheel { thread, dy } => if thread { let _ = s.thread_feed.wheel(dy) } else { s.seeking = ""; let _ = s.feed.wheel(dy) }
+        .ToEnd { thread } => if thread { s.thread_feed.to_end() } else { s.seeking = ""; s.feed.to_end() }
         .Pick { message } => { s.no_offers = true; s.picked = if s.picked == message { "" } else { message }; s.doomed = "" }
         .StartEdit { message } => if s.message(message) is .Some(m) {
             if s.editing.is_empty() { s.aside = s.draft.text.clone() }
@@ -828,8 +834,11 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .BeginEdit { step } => begin_edit(mut s, step)
         .BeginGo => {
-            let .Some(b) = s.begins else { return }
-            if b.name.trim().is_empty() { return }
+            let .Some(b) = std.mem.take(mut s.begins) else { return }
+            let again = b.busy || b.name.trim().is_empty()
+            if !again { b.busy = true }
+            s.begins = .Some(b.clone())
+            if again { return }
             let intent: rocketchat.model.Intent = .Create { name: b.name.clone(), private: b.private, usernames: b.chosen.map { p => p.username.clone() } }
             intend(mut s, intent)
         }

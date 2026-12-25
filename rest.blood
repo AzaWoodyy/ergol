@@ -89,7 +89,13 @@ pub fn news(job: rocketchat.store.Job, v: std.json.Value, more: std.json.Value, 
         .Pinned { room } => out.push(.Shelved { room: room.clone(), shelf: .Pinned, text: "", messages: rocketchat.wire.messages(v, "messages", me) })
         .Starred { room } => out.push(.Shelved { room: room.clone(), shelf: .Starred, text: "", messages: rocketchat.wire.messages(v, "messages", me) })
         .Anyone { text } => out.push(.Anyone { text: text.clone(), people: rocketchat.wire.people(v, "users"), rooms: rocketchat.wire.rooms(v, "rooms") })
-        .Direct { .. } | .Join { .. } | .Create { .. } => for name in ["room", "channel", "group"] {
+        .Direct { username } => if v.get_view("room") is .Some(r) {
+            // For a name it does not know the server makes a talk of the person with nobody.
+            let there = rocketchat.wire.strings(r, "usernames")
+            if there.is_empty() || there.contains(username) { out.push(.Ready { room: rocketchat.wire.text(r, "_id") }) }
+            else { out.push(.Refused { job: job.clone(), why: "the server knows nobody called $username" }) }
+        }
+        .Join { .. } | .Create { .. } => for name in ["room", "channel", "group"] {
             if v.get_view(name) is .Some(r) { out.push(.Ready { room: rocketchat.wire.text(r, "_id") }) }
         }
         // The server keeps a deleted message that has replies, and only its event tells which of the two it did.
@@ -115,7 +121,7 @@ priv fn request(a: rocketchat.desk.Account, c: Call) -> rocketchat.web.Request {
 /// `tasks` tells when to give up: it closes when the app quits.
 priv fn ask(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, a: rocketchat.desk.Account, c: Call, mut limits: rocketchat.limits.Limits) -> Answer needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock } {
     let r = rocketchat.web.fetch(session, request(a, c)) { !tasks.is_closed() } catch { e => return .No { status: 0, why: e.why() } }
-    limits.note(c.endpoint, r.status, r.left, r.reset, rocketchat.desk.now().to_u64())
+    limits.note(place(a, c.endpoint), r.status, r.left, r.reset, rocketchat.desk.now().to_u64())
     if r.status == 429 { return .Later }
     let body = std.text.from_utf8(r.body) catch { std.Malformed { .. } => return .No { status: 0, why: rocketchat.web.Trouble.Garbled.why() } }
     if r.status < 200 || r.status > 299 { return .No { status: r.status, why: rocketchat.wire.refusal(body, r.status) } }
@@ -151,10 +157,13 @@ priv fn serve(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, t: Tas
     }
 }
 
+/// Each server counts the calls to its own endpoints.
+pub fn place(a: rocketchat.desk.Account, endpoint: str) -> str { "${a.server} $endpoint" }
+
 /// How long until `t` may go, in milliseconds.
 priv fn wait(t: Task, limits: rocketchat.limits.Limits, now: u64) -> u64 {
-    let own = limits.wait(call(t.job).endpoint, now)
-    if t.job is .Rooms { std.num.max(own, limits.wait("rooms.get", now)) } else { own }
+    let own = limits.wait(place(t.account, call(t.job).endpoint), now)
+    if t.job is .Rooms { std.num.max(own, limits.wait(place(t.account, "rooms.get"), now)) } else { own }
 }
 
 /// Does the tasks of one lane one at a time until the channel closes. Tasks of one endpoint keep their order. While
@@ -176,7 +185,7 @@ pub fn run(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, desk: roc
         if ready is .Some(i) {
             let t = due[i].clone()
             if serve(session, tasks, t, desk, mut limits) { let _ = due.remove(i) catch { std.NotFound { .. } => t } }
-            else if is_deed(t.job) { desk.tell(t.account.number, .Paused { secs: limits.wait(call(t.job).endpoint, now) / 1000 + 1 }) }
+            else if is_deed(t.job) { desk.tell(t.account.number, .Paused { secs: limits.wait(place(t.account, call(t.job).endpoint), now) / 1000 + 1 }) }
             continue
         }
         if due.is_empty() { join(mut due, tasks.recv() catch { std.sync.ChannelClosed { .. } => return }) }
@@ -185,8 +194,9 @@ pub fn run(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, desk: roc
 }
 
 /// What only reads is asked once, however often it was wanted while its endpoint rested. Of the searches only the last
-/// one counts.
+/// one counts, and nobody reads the answers for an account that is gone.
 pub fn join(mut due: Vec<Task>, move t: Task) {
+    due.retain { o => o.account.number == t.account.number || is_deed(o.job) }
     if t.job is .Anyone { .. } { due.retain { o => o.account.number != t.account.number || !(o.job is .Anyone { .. }) } }
     if t.job is .Search { .. } { due.retain { o => o.account.number != t.account.number || !(o.job is .Search { .. }) } }
     if !is_deed(t.job) { due.retain { o => o.account.number != t.account.number || o.job != t.job } }

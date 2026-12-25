@@ -501,6 +501,11 @@ test "a found message further back loads its page and shows, picked" {
     tell(mut s, .Page { room: "a", messages: [msg("m0", 500)], more: false })
     s.look_around()
     assert s.picked == "m0" && !s.feed.follows
+    // Who scrolls meanwhile stays where they are.
+    s.seeking = "m00"
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .Wheel { thread: false, dy: 1.0 }, mut cmds)
+    assert s.seeking == ""
 }
 
 test "a search for people waits until the typing rests, and the room is made with those chosen" {
@@ -523,7 +528,12 @@ test "a search for people waits until the typing rests, and the room is made wit
     update(mut s, .BeginEdit { step: .Name { text: "plans" } }, mut cmds)
     s.store.jobs = []
     update(mut s, .BeginGo, mut cmds)
+    update(mut s, .BeginGo, mut cmds)
     assert s.store.jobs == [rocketchat.store.Job.Create { name: "plans", private: false, usernames: ["bob"] }]
+    // After a no, the person can press again.
+    tell(mut s, .Refused { job: s.store.jobs[0].clone(), why: "no" })
+    update(mut s, .BeginGo, mut cmds)
+    assert s.store.jobs.len() == 2
     // The page closes when the room is there, and the draft of the other room waits for its return.
     tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "p", kind: .Channel, name: "plans" } })
     tell(mut s, .Ready { room: "p" })
@@ -544,6 +554,9 @@ test "a picture answered twice leaves nothing behind, and a large one goes when 
     s.errands = []
     s.shown(key, ui.ImageId { raw: 2 }, 1, 1)
     assert s.errands.len() == 1 && s.errands[0] is .Release { image: ui.ImageId { raw: 2 } }
+    s.errands = []
+    tell(mut s, .Picture { url: "/file-upload/1/p.png", side: LARGE, w: 1, h: 1, rgba: [0, 0, 0, 0] })
+    assert s.errands.is_empty()
     tell(mut s, .Refused { job: .Picture { url: "/file-upload/1/p.png", side: LARGE }, why: "" })
     assert s.picture("/file-upload/1/p.png", LARGE) is .Some(.Shown { .. })
     s.errands = []

@@ -98,12 +98,13 @@ priv fn call(session: rocketchat.web.Obj, tasks: std.sync.Channel<rocketchat.res
 {
     let r = rocketchat.web.Request { url: "${a.server}$path", headers: [("X-User-Id", a.user.clone()), ("X-Auth-Token", a.token.clone())], body, secs: SILENT_S, most_secs: LONGEST_S, most }
     if !kind.is_empty() { r.method = "POST"; r.headers.push(("Content-Type", kind.clone())) }
+    let place = rocketchat.rest.place(a, name)
     loop {
-        rest(tasks, name, limits)?
+        rest(tasks, place, limits)?
         let answer = rocketchat.web.fetch(session, r) { !tasks.is_closed() } catch { rocketchat.web.Trouble.Stopped if tasks.is_closed() => fail .Stopped, e => fail .No { why: e.why() } }
         let now = rocketchat.desk.now().to_u64()
-        limits.note(name, answer.status, answer.left, answer.reset, now)
-        if answer.status == 429 { desk.tell(a.number, .Paused { secs: limits.wait(name, now) / 1000 + 1 }); continue }
+        limits.note(place, answer.status, answer.left, answer.reset, now)
+        if answer.status == 429 { desk.tell(a.number, .Paused { secs: limits.wait(place, now) / 1000 + 1 }); continue }
         if answer.status == 401 { fail .SignedOut }
         if answer.status >= 200 && answer.status <= 299 { return answer.body }
         if answer.status == 413 { fail .No { why: "the file is too large for the server" } }

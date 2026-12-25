@@ -39,7 +39,7 @@ priv fn is_dark() -> bool needs { std.sys.Process } {
 }
 
 /// Sign-ins for tests, from the environment: ROCKETCHAT_SERVER, _USER and _TOKEN, and a second one with _2 behind each.
-/// They never reach the keychain.
+/// They never reach the keychain, and what is signed in to later in such a run neither.
 priv fn guests() -> Vec<keychain.SignIn> needs { std.sys.Env } {
     let out: Vec<keychain.SignIn> = []
     for end in ["", "_2"] {
@@ -72,8 +72,8 @@ priv fn run_errand(e: app.Errand, mut h: hub.Hub, orders: std.sync.Channel<link.
     match e {
         .Start { account } => { let _ = orders.send(.Start { account: account.clone() }) }
         .Stop => { let _ = orders.send(.Stop) }
-        .Keep { sign_in } => { recall(mut h); h.keep(sign_in); save(h) }
-        .Forget { server, user } => { recall(mut h); h.forget(server, user); save(h) }
+        .Keep { sign_in } => { recall(mut h); if h.keep(sign_in) { save(h) } }
+        .Forget { server, user } => { recall(mut h); if h.forget(server, user) || h.unread { save(h) } }
         .Reveal { path } => if (try ui.desktop.Host.reveal_file(path)).is_err() { std.sys.Stdio.eprintln("rocketchat: the Finder did not show the saved file") }
         // Without a bundle, or without the person's yes, macOS shows none. The Dock and the list of rooms still tell.
         .Notify { id, title, text } => if (try ui.desktop.Host.notify(ui.desktop.Notification { title: title.clone(), body: text.clone(), identifier: .Some(id.clone()) })).is_err() { std.sys.Stdio.eprintln("rocketchat: macOS did not take a notification") }

@@ -28,7 +28,7 @@ priv fn begin(s: rocketchat.app.State, b: rocketchat.app.Beginning, l: rocketcha
             }
             if b.chosen.is_empty() { words(mut v, "who", "Find people above and press “Add” to invite them.", 13.0, ui.FACE_REGULAR, l.muted) }
             for p in b.chosen { person_row(mut v, l, p, "Take off", .Some(.BeginEdit { step: .Pick { person: p.clone() } }), BEGIN_W - 2.0 * SIDE) }
-            v.row("go", ui.Box {}) { mut v => strong(mut v, l, "b", "Create", .BeginGo) }
+            v.row("go", ui.Box {}) { mut v => strong(mut v, l, "b", if b.busy { "Creating…" } else { "Create" }, .BeginGo) }
         }
     }
 }

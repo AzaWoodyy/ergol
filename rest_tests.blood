@@ -54,10 +54,31 @@ test "of the searches that wait only the last one goes out" {
     let due: Vec<Task> = []
     for text in ["c", "ch", "chl"] { join(mut due, Task { account: a.clone(), job: .Anyone { text: text.clone() } }) }
     assert due.len() == 1 && due[0].job == .Anyone { text: "chl" }
+    for text in ["c", "ch"] { join(mut due, Task { account: a.clone(), job: .Search { room: "r1", text: text.clone() } }) }
+    assert due.len() == 2 && due[1].job == .Search { room: "r1", text: "ch" }
+}
+
+test "an account that is gone holds up no reading of the next one, and its messages still leave" {
+    let old = rocketchat.desk.Account { number: 1, server: "https://a.example", user: "", token: "" }
+    let new = rocketchat.desk.Account { number: 5, server: "https://b.example", user: "", token: "" }
+    let due: Vec<Task> = []
+    join(mut due, Task { account: old.clone(), job: .Read { room: "r1" } })
+    join(mut due, Task { account: old.clone(), job: .Send { room: "r1", thread: "", id: "m1", text: "hi" } })
+    join(mut due, Task { account: new.clone(), job: .Me })
+    assert due.map({ t => t.account.number }) == [1, 5] && due[0].job is .Send { .. }
+    let limits = rocketchat.limits.Limits.new()
+    limits.note(place(old, "me"), 429, .None, .None, 1_000)
+    assert wait(Task { account: old, job: .Me }, limits, 1_000) > 0 && wait(Task { account: new, job: .Me }, limits, 1_000) == 0
 }
 
 test "a room that the server made can be opened" {
     let v = read(r#"{"channel":{"_id":"r9","name":"x"},"success":true}"#)
     assert news(.Create { name: "x", private: false, usernames: [] }, v, .Null, "u1")[0] is .Ready { room: "r9" }
     assert call(.Create { name: "x\"", private: true, usernames: ["bob"] }) == Call { endpoint: "groups.create", body: "{\"name\":\"x\\\"\",\"members\":[\"bob\"]}" }
+}
+
+test "a talk with nobody does not open" {
+    let v = read(r#"{"room":{"_id":"d1","usernames":["alice","bob"]},"success":true}"#)
+    assert news(.Direct { username: "bob" }, v, .Null, "u1")[0] is .Ready { room: "d1" }
+    assert news(.Direct { username: "gone" }, v, .Null, "u1")[0] is .Refused { .. }
 }

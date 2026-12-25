@@ -466,6 +466,12 @@ priv fn from_now(s: Store, since: i64) -> i64 {
     if s.screen.link is .Live || since > 0 { since } else { std.num.max(s.heard - OVERLAP_MS, 1) }
 }
 
+priv fn no_list(mut s: Store, why: str) {
+    s.screen.shelved.loading = false
+    s.screen.shelved.broken = true
+    s.screen.notice = "The list did not load: $why"
+}
+
 priv fn refused(mut s: Store, job: Job, why: str) {
     match job {
         .Send { id, .. } => if mark(mut s, id, .Failed).is_some() { s.screen.notice = "The message was not sent: $why" }
@@ -477,7 +483,9 @@ priv fn refused(mut s: Store, job: Job, why: str) {
         .Edit { .. } => s.screen.notice = "The message was not changed: $why"
         .React { .. } => s.screen.notice = "The reaction was refused: $why"
         .Delete { .. } => s.screen.notice = "The message was not deleted: $why"
-        .Search { .. } | .Pinned { .. } | .Starred { .. } => { s.screen.shelved.loading = false; s.screen.shelved.broken = true; s.screen.notice = "The list did not load: $why" }
+        .Search { room, text } => if room == s.screen.room && s.screen.shelf is .Found && text == s.screen.sought { no_list(mut s, why) }
+        .Pinned { room } => if room == s.screen.room && s.screen.shelf is .Pinned { no_list(mut s, why) }
+        .Starred { room } => if room == s.screen.room && s.screen.shelf is .Starred { no_list(mut s, why) }
         .Pin { on, .. } => s.screen.notice = "The message was not ${if on { "pinned" } else { "unpinned" }}: $why"
         .Star { .. } => s.screen.notice = "The star was refused: $why"
         .Anyone { text } => if text == s.screen.reach.text { s.screen.reach.loading = false; s.screen.notice = "The search did not work: $why" }
@@ -524,6 +532,9 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             for place in move places { s.places.insert(place.room.clone(), place) }
             s.screen.ready = true
             arrange(mut s)
+            // A new room whose seat came while the link was down.
+            let next = s.heading.clone()
+            if s.seats.get_view(next).is_some() { head(mut s, next) }
         }
         .People { room, people, all } => {
             if room != s.screen.room { return }
@@ -555,7 +566,12 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             for m in move messages { put(mut t, m) }
             s.screen.shelved = t
         }
-        .Anyone { text, people, rooms } => if text == s.screen.reach.text { s.screen.reach = rocketchat.model.Reach { text, people, rooms } }
+        .Anyone { text, people, rooms } => if text == s.screen.reach.text {
+            // Nobody writes to oneself or invites oneself.
+            let others = people.clone()
+            others.retain { p => p.id != s.screen.me.id }
+            s.screen.reach = rocketchat.model.Reach { text, people: others, rooms }
+        }
         .Place { place } => {
             s.places.insert(place.room.clone(), place)
             arrange(mut s)

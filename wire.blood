@@ -199,6 +199,8 @@ pub fn places(v: std.json.Value) -> Vec<Place> { each(v, "update", place) }
 /// The `_id` of each entry of the list `v.key`.
 pub fn ids(v: std.json.Value, key: str) -> Vec<str> { each(v, key) { e => .Some(text(e, "_id")) } }
 
+pub fn strings(v: std.json.Value, key: str) -> Vec<str> { each(v, key) { e => if e.as_str() is .Some(word) { .Some(word.clone()) } else { .None } } }
+
 pub fn people(v: std.json.Value, key: str) -> Vec<rocketchat.model.Person> { each(v, key) { u => .Some(person(u)) } }
 
 /// Rooms that the person has no seat in.

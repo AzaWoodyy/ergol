@@ -63,7 +63,10 @@ test "a server that takes the place of another does not hear its late answers" {
     let old = if h.servers[0].account is .Some(a) { a.number } else { 0 }
     press(mut h, .SignOut)
     press(mut h, .AddServer)
-    assert h.at == 1 && h.servers[1].slot == 0
+    // The slot left last comes back last.
+    assert h.at == 1 && h.servers[1].slot == 2
+    for _ in 0..2 { press(mut h, .DropServer); press(mut h, .AddServer) }
+    assert h.servers[1].slot == 0
     h.servers[1].enter(sign_in("https://c.example"), false)
     h.receive(rocketchat.desk.Told { number: old, news: .Me { person: rocketchat.model.Person { id: "x", username: "x", name: "X" } } })
     assert !h.servers[1].signed_in
@@ -93,4 +96,60 @@ test "a keychain that answers late loses none of its sign-ins" {
     h.keep(new)
     h.recall([sign_in(A), sign_in(B)])
     assert h.saved == [new.clone(), sign_in(B)] && !h.unread
+}
+
+test "a run for a test leaves the keychain alone, whatever is signed in to later" {
+    let h = Hub.new("t")
+    h.resume([sign_in(A)], true)
+    assert !h.keep(sign_in(B)) && !h.forget(B, "me")
+    let own = two()
+    assert !own.keep(sign_in(A)) && own.keep(rocketchat.keychain.SignIn { server: A, user: "you", token: "t" })
+    assert own.forget(A, "you") && own.saved.len() == 2
+}
+
+test "a server in the back has its clock, and leaves the focus alone until it shows" {
+    let h = two()
+    press(mut h, .Server { index: 1 })
+    press(mut h, .Do { intent: .OpenRoom { room: "r" } })
+    press(mut h, .Server { index: 0 })
+    let number = if h.servers[1].account is .Some(a) { a.number } else { 0 }
+    h.receive(rocketchat.desk.Told { number, news: .Typing { room: "r", username: "bob", on: true } })
+    assert !h.servers[1].store.screen.typing.is_empty()
+    let cmds = ui.Cmds.new<rocketchat.app.Msg>()
+    h.look(60_000, true)
+    h.update(.Tick, mut cmds)
+    assert h.servers[1].store.screen.typing.is_empty()
+    h.receive(rocketchat.desk.Told { number, news: .RoomGone { room: "r" } })
+    h.update(.Tick, mut cmds)
+    assert cmds.is_empty()
+    press(mut h, .Server { index: 1 })
+    h.update(.Tick, mut cmds)
+    assert cmds.len() == 1
+}
+
+test "a sign-out frees the threads for the next sign-in, and the list follows at once" {
+    let h = Hub.new("t")
+    h.resume([sign_in(A)], false)
+    let _ = h.errands()
+    press(mut h, .DropServer)
+    assert h.servers[0].account.is_some()
+    press(mut h, .SignOut)
+    assert h.servers.len() == 1 && h.servers[0].slot == 1
+    assert h.errands().any { e => e.0 == 0 && e.1 is .Stop }
+    let both = two()
+    both.look(1, true)
+    press(mut both, .DropServer)
+    assert both.servers.len() == 2
+    press(mut both, .SignOut)
+    assert both.servers[0].tabs.len() == 1
+}
+
+test "a second Enter while a sign-in is on its way says nothing" {
+    let h = Hub.new("t")
+    press(mut h, .ServerText { text: A })
+    press(mut h, .UserText { text: "me" })
+    press(mut h, .TokenText { shown: "token" })
+    press(mut h, .SignIn)
+    press(mut h, .SignIn)
+    assert h.servers[0].form.trouble == "" && h.servers[0].form.busy
 }

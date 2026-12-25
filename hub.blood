@@ -9,6 +9,10 @@ pub struct Hub {
     /// The keychain did not answer, so [[saved]] may lack some of what it holds.
     pub unread: bool = false
     priv salt: str
+    /// The sign-ins came from a test, and nothing of this run may touch the keychain.
+    priv guest: bool = false
+    /// The slot given last.
+    priv last: u64 = 0
     /// How many servers there were in this run.
     priv made: u64 = 1
     /// What a server that is gone still asked for, with its slot.
@@ -17,10 +21,21 @@ pub struct Hub {
 
 pub fn Hub.new(salt: str) -> Hub { Hub { servers: [rocketchat.app.State.new(salt)], salt: salt.clone() } }
 
-/// A slot that no server uses, or none.
-priv fn Hub.free(h: Hub) -> Option<u64> {
-    for slot in 0..rocketchat.app.SLOTS { if !h.servers.any({ s => s.slot == slot }) { return .Some(slot) } }
+/// A slot that no server uses, or none. The one left last comes last, because its threads may still be busy.
+priv fn Hub.free(mut h: Hub) -> Option<u64> {
+    for i in 1..rocketchat.app.SLOTS + 1 {
+        let slot = (h.last + i) % rocketchat.app.SLOTS
+        if !h.servers.any({ s => s.slot == slot }) { h.last = slot; return .Some(slot) }
+    }
     .None
+}
+
+/// Moves a server that signed out to threads that do not wait for what it left behind.
+priv fn Hub.renew(mut h: Hub, index: u64) {
+    let old = h.servers[index].slot
+    let .Some(slot) = h.free() else { return }
+    for e in move std.mem.take(mut h.servers[index].errands) { h.left.push((old, e)) }
+    h.servers[index].slot = slot
 }
 
 /// Makes room for one more server and shows its sign-in form. False when the window is full.
@@ -57,6 +72,7 @@ priv fn Hub.drop(mut h: Hub) {
 
 /// Signs in with what the keychain or a test gave. The first one shows.
 pub fn Hub.resume(mut h: Hub, all: Vec<rocketchat.keychain.SignIn>, guest: bool) {
+    h.guest = guest
     if !guest { h.saved = all.clone() }
     for i in 0..all.len() {
         if i > 0 && !h.add() { break }
@@ -67,12 +83,16 @@ pub fn Hub.resume(mut h: Hub, all: Vec<rocketchat.keychain.SignIn>, guest: bool)
 
 /// Whether the form that shows asks for a sign-in that is there already.
 priv fn Hub.has(h: Hub) -> bool {
+    // Its own sign-in is on its way.
+    if h.servers[h.at].account.is_some() { return false }
     let f = h.servers[h.at].form
     let .Good { server } = rocketchat.address.check(f.server) else { return false }
     h.servers.any { s => if s.account is .Some(a) { a.server == server && a.user == f.user.trim() } else { false } }
 }
 
-pub fn Hub.update(mut h: Hub, move msg: rocketchat.app.Msg, mut cmds: ui.Cmds<rocketchat.app.Msg>) {
+pub fn Hub.update(mut h: Hub, move msg: rocketchat.app.Msg, mut cmds: ui.Cmds<rocketchat.app.Msg>) { h.act(msg, mut cmds); h.list() }
+
+priv fn Hub.act(mut h: Hub, move msg: rocketchat.app.Msg, mut cmds: ui.Cmds<rocketchat.app.Msg>) {
     match msg {
         .Server { index } => { h.go(index); return }
         .AddServer => { let _ = h.add(); return }
@@ -84,23 +104,30 @@ pub fn Hub.update(mut h: Hub, move msg: rocketchat.app.Msg, mut cmds: ui.Cmds<ro
     }
     let out = msg is .SignOut
     rocketchat.app.update(mut h.servers[h.at], msg, mut cmds)
-    if out { h.drop() }
+    if out { if h.servers.len() > 1 { h.drop() } else { h.renew(h.at) } }
 }
 
 pub fn Hub.receive(mut h: Hub, told: rocketchat.desk.Told) {
     let slot = rocketchat.app.slot_of(told.number)
-    if h.servers.find_index({ s => s.slot == slot }) is .Some(i) { h.servers[i].receive(told) }
+    if h.servers.find_index({ s => s.slot == slot }) is .Some(i) {
+        let was = h.servers[i].account.is_some()
+        h.servers[i].receive(told)
+        if was && h.servers[i].account.is_none() { h.renew(i) }
+    }
 }
 
 /// Tells every server the time, whether the app is in front, and who the others are.
 pub fn Hub.look(mut h: Hub, now: i64, active: bool) {
+    for s in mut h.servers { s.now = now; s.active = active }
+    h.list()
+}
+
+priv fn Hub.list(mut h: Hub) {
     let tabs = h.servers.map { s =>
         let (n, some) = s.waiting()
         rocketchat.app.Tab { server: if s.account is .Some(a) { a.server.clone() } else { "" }, link: s.store.screen.link, badge: rocketchat.app.badge(n, some) }
     }
     for i in 0..h.servers.len() {
-        h.servers[i].now = now
-        h.servers[i].active = active
         h.servers[i].tab = i
         h.servers[i].tabs = tabs.clone()
     }
@@ -137,9 +164,16 @@ pub fn Hub.recall(mut h: Hub, all: Vec<rocketchat.keychain.SignIn>) {
     for s in all { if !h.saved.any({ o => o.server == s.server && o.user == s.user }) { h.saved.push(s.clone()) } }
 }
 
-/// Adds a sign-in to those of the keychain.
-pub fn Hub.keep(mut h: Hub, sign_in: rocketchat.keychain.SignIn) {
+/// Adds a sign-in to those of the keychain. Returns whether the keychain has to change.
+pub fn Hub.keep(mut h: Hub, sign_in: rocketchat.keychain.SignIn) -> bool {
+    if h.guest || h.saved.contains(sign_in) { return false }
     if h.saved.find_index({ o => o.server == sign_in.server && o.user == sign_in.user }) is .Some(i) { h.saved[i] = sign_in.clone() } else { h.saved.push(sign_in.clone()) }
+    true
 }
 
-pub fn Hub.forget(mut h: Hub, server: str, user: str) { h.saved.retain { o => o.server != server || o.user != user } }
+/// Takes a sign-in out of those of the keychain. Returns whether the keychain has to change.
+pub fn Hub.forget(mut h: Hub, server: str, user: str) -> bool {
+    let was = h.saved.len()
+    h.saved.retain { o => o.server != server || o.user != user }
+    h.saved.len() < was
+}

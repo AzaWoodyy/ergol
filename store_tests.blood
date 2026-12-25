@@ -274,6 +274,10 @@ test "a list beside the room stays true, and a late one is not shown" {
     s.ask(.Search { room: "a", text: "two" }, 0, "")
     s.hear(.Shelved { room: "a", shelf: .Found, text: "one", messages: [msg("old", 1)] }, 0)
     s.hear(.Shelved { room: "a", shelf: .Starred, text: "", messages: [star] }, 0)
+    s.hear(.Shelved { room: "b", shelf: .Found, text: "two", messages: [msg("else", 1, "b")] }, 0)
+    s.hear(.Refused { job: .Search { room: "a", text: "one" }, why: "" }, 0)
+    s.hear(.Refused { job: .Pinned { room: "a" }, why: "" }, 0)
+    assert !s.screen.shelved.broken && s.screen.notice == ""
     assert s.screen.shelved.loading && s.screen.shelved.messages.is_empty()
     s.hear(.Shelved { room: "a", shelf: .Found, text: "two", messages: [msg("m2", 200_000)] }, 0)
     s.hear(.Removed { room: "a", message: "m2" }, 0)
@@ -315,4 +319,33 @@ test "only the answer to the last text typed counts" {
     assert s.screen.reach.loading && s.screen.reach.people.is_empty()
     s.hear(.Anyone { text: "chl", people: [chloe], rooms: [] }, 0)
     assert s.screen.reach.people.len() == 1
+    // The person herself is not on offer.
+    s.ask(.FindAnyone { text: "al" }, 0, "")
+    s.hear(.Anyone { text: "al", people: [s.screen.me.clone()], rooms: [] }, 0)
+    assert s.screen.reach.people.is_empty()
+}
+
+test "a room made while the link is down opens with the next list of rooms, and only once" {
+    let s = ready()
+    s.hear(.Ready { room: "c" }, 0)
+    s.hear(.Rooms { seats: [seat("a"), seat("b"), seat("c")], places: [] }, 0)
+    assert s.screen.room == "c"
+    s.ask(.OpenRoom { room: "a" }, 0, "")
+    s.hear(.Rooms { seats: [seat("a"), seat("b"), seat("c")], places: [] }, 0)
+    s.hear(.Seat { seat: seat("c", 1) }, 0)
+    assert s.screen.room == "a"
+}
+
+test "only a message that failed goes out again, and a search stays in its room" {
+    let s = ready()
+    s.ask(.Send { room: "a", thread: "", text: "hello", quote: "" }, 5, "mine")
+    s.jobs = []
+    s.ask(.Retry { room: "a", message: "mine" }, 6, "")
+    assert s.jobs.is_empty()
+    s.hear(.Refused { job: .Send { room: "a", thread: "", id: "mine", text: "hello" }, why: "" }, 0)
+    s.ask(.Retry { room: "a", message: "mine" }, 6, "")
+    s.ask(.Retry { room: "a", message: "mine" }, 6, "")
+    assert s.jobs.len() == 1
+    s.ask(.Search { room: "b", text: "x" }, 0, "")
+    assert s.jobs.len() == 1 && s.screen.shelf is .Closed
 }
