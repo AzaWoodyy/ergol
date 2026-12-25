@@ -56,6 +56,8 @@ pub fn Hub.add(mut h: Hub) -> bool {
     s.now = old.now
     s.zone_ms = old.zone_ms
     s.active = old.active
+    s.visible = old.visible
+    s.wall = old.wall
     h.servers.push(s)
     h.go(h.servers.len() - 1)
     true
@@ -154,6 +156,9 @@ pub fn Hub.look(mut h: Hub, now: i64, active: bool) {
     for s in mut h.servers { s.now = now; s.active = active }
     h.list()
 }
+
+/// Tells every server whether some of the window can be seen.
+pub fn Hub.show(mut h: Hub, visible: bool) { for s in mut h.servers { s.visible = visible } }
 
 priv fn Hub.list(mut h: Hub) {
     let tabs = h.servers.map { s =>

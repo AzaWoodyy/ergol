@@ -6,7 +6,7 @@ An unofficial macOS client for Rocket.Chat, written in [Blood](https://github.co
 
 The open conversation fills the window, and everything else floats above it. It covers channels, private groups, direct messages and threads. There are no audio or video calls.
 
-Its window opens 7.5 times sooner than that of Rocket.Chat's own app, and it takes about six times less memory: see the [benchmark](#benchmark). An *ergol* is the propellant of a rocket.
+Its window opens 7.4 times sooner than that of Rocket.Chat's own app, and it takes about six times less memory: see the [benchmark](#benchmark). An *ergol* is the propellant of a rocket.
 
 ![A private group, with a picture, a list and a thread, and the rooms on the left](docs/screenshot.png)
 
@@ -27,7 +27,19 @@ The window speaks French only for now. It was tested against Rocket.Chat 8.5.7.
 
 ## Install
 
-It needs a Mac with Apple silicon and macOS 15 or later. There is no download yet, so you build it with [Blood](https://github.com/anomalyco/blood):
+It needs a Mac with Apple silicon and macOS 15 or later.
+
+```sh
+curl -fL https://github.com/AzaWoodyy/ergol/releases/latest/download/Ergol.zip -o /tmp/Ergol.zip
+ditto -xk /tmp/Ergol.zip /Applications
+open /Applications/Ergol.app
+```
+
+Quit Ergol before you update it the same way. The app is not notarized by Apple: if you download it with a browser instead, macOS blocks it until you allow it in System Settings > Privacy & Security.
+
+## Build it yourself
+
+You need [Blood](https://github.com/anomalyco/blood):
 
 ```sh
 curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh | sh
@@ -70,26 +82,26 @@ Ergol signs in with a personal access token, never with your password:
 
 ![Bars of Ergol against Rocket.Chat's app. The table below holds the same numbers](docs/benchmark.png)
 
-Medians, with the lowest and highest run and the number of runs. Measured on 25 December 2026 on a MacBook Pro with an M2 Pro, macOS 27.2.1, on power, with the window in sight. Ergol 0.1.0 and Rocket.Chat 4.20.0, one at a time, on the same account and the same room of a server on the same Mac. Busy means that one message a second arrives in that room.
+Medians, with the lowest and highest run and the number of runs. Measured in the night of 25 December 2026 on a MacBook Pro with an M2 Pro, macOS 27.2.1, on power, with the window in sight. Ergol 0.1.0 and Rocket.Chat 4.20.0, one at a time, on the same account and the same room of a server on the same Mac. Busy means that one message a second arrives in that room.
 
 | | Ergol | Rocket.Chat | |
 |---|---|---|---|
-| Window on screen | 245 ms (229–267, n=8) | 1826 ms (1767–1890, n=8) | 7.5× less |
-| Calm after | 0.43 s (0.38–0.47, n=8) | 4.49 s (3.78–4.91, n=8) | 10× less |
-| Processor time to open | 0.29 s (0.28–0.30, n=8) | 5.18 s (5.06–5.43, n=8) | 18× less |
-| Memory after opening | 105 MB (104–105, n=8) | 712 MB (711–733, n=8) | 6.8× less |
-| Processor, idle | 0.18 % (0.17–0.18, n=3) | 3.56 % (3.34–3.87, n=3) | 20× less |
-| Memory, idle | 105 MB (105–105, n=3) | 596 MB (595–601, n=3) | 5.7× less |
-| Processor, busy | 16.46 % (11.01–19.61, n=5) | 13.41 % (11.94–15.20, n=5) | 1.2× more |
-| Memory, busy | 118 MB (117–118, n=5) | 740 MB (697–746, n=5) | 6.3× less |
-| Power, busy | 56.3 mW (43.5–102.8, n=5) | 132.2 mW (129.9–149.5, n=5) | 2.3× less |
+| Window on screen | 246 ms (207–253, n=8) | 1820 ms (1771–1841, n=8) | 7.4× less |
+| Calm after | 0.41 s (0.37–0.42, n=8) | 4.77 s (4.37–4.87, n=8) | 12× less |
+| Processor time to open | 0.29 s (0.29–0.30, n=8) | 5.30 s (5.19–5.53, n=8) | 18× less |
+| Memory after opening | 104 MB (103–104, n=8) | 717 MB (716–721, n=8) | 6.9× less |
+| Processor, idle | 0.19 % (0.18–0.19, n=3) | 3.89 % (3.83–3.93, n=3) | 20× less |
+| Memory, idle | 103 MB (102–104, n=3) | 604 MB (604–606, n=3) | 5.9× less |
+| Processor, busy | 9.14 % (8.90–9.64, n=6) | 14.05 % (12.71–14.98, n=6) | 1.5× less |
+| Memory, busy | 118 MB (117–118, n=6) | 730 MB (708–749, n=6) | 6.2× less |
+| Power, busy | 20.9 mW (17.3–22.5, n=6) | 137.1 mW (126.8–143.6, n=6) | 6.6× less |
 
 How to read it:
 
 - **The server is on the same Mac.** Over a real network, both apps open later.
 - **The account is small**, with six conversations. The two apps were not compared on a large one.
 - **Window on screen** is the first window, not the first message in it.
-- **Busy is mostly motion.** Each message makes the bubbles glide for about half a second, at the 120 images a second of this screen. Between two messages, Ergol draws nothing. Ergol takes more of the processor there than Rocket.Chat's app.
+- **Busy is mostly motion.** Each message makes the bubbles glide for about four tenths of a second, at the 120 images a second of this screen and then at 60 while they come to rest. Between two messages, Ergol draws nothing.
 - **Power** is what macOS counts for the processor work of the app, without the graphics chip and the screen.
 
 The tools and every run used here are in [`bench/`](bench/README.md).

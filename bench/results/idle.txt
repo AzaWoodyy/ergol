@@ -1,7 +1,7 @@
-# Rocket.Chat 4.20.0 and Ergol 0.1.0, in turn, 25 December 2026, 21:35 to 21:41. Mac on mains, macOS 27.2.1, Apple M2 Pro, server 8.5.7 on the same Mac.
-idle 1 Ergol cpu%=0.18 mem=104.7 peak=104.8 wake/s=9.0 mW=0.2 procs=1 threads=34 window_on_screen=59/59 covered=0.00
-idle 1 Rocket.Chat cpu%=3.87 mem=594.8 peak=713.5 wake/s=70.8 mW=23.5 procs=7 threads=130 window_on_screen=59/59 covered=0.00
-idle 2 Rocket.Chat cpu%=3.34 mem=601.2 peak=711.4 wake/s=70.3 mW=34.0 procs=7 threads=128 window_on_screen=59/59 covered=0.00
-idle 2 Ergol cpu%=0.17 mem=104.8 peak=104.8 wake/s=9.0 mW=0.2 procs=1 threads=34 window_on_screen=59/59 covered=0.00
-idle 3 Ergol cpu%=0.18 mem=104.9 peak=105.0 wake/s=9.0 mW=0.2 procs=1 threads=34 window_on_screen=59/59 covered=0.00
-idle 3 Rocket.Chat cpu%=3.56 mem=596.1 peak=708.2 wake/s=71.3 mW=27.5 procs=7 threads=130 window_on_screen=59/59 covered=0.00
+# Rocket.Chat 4.20.0 and Ergol 0.1.0, in turn, 25 December 2026, 23:51 to 23:57. Mac on mains, macOS 27.2.1, Apple M2 Pro, server 8.5.7 on the same Mac.
+idle 1 Ergol cpu%=0.19 mem=102.4 peak=102.4 wake/s=9.0 mW=0.2 procs=1 threads=34 window_on_screen=59/59 covered=0.00
+idle 1 Rocket.Chat cpu%=3.83 mem=606.3 peak=716.6 wake/s=71.7 mW=26.1 procs=7 threads=131 window_on_screen=59/59 covered=0.00
+idle 2 Rocket.Chat cpu%=3.89 mem=604.2 peak=721.7 wake/s=71.7 mW=24.1 procs=7 threads=132 window_on_screen=59/59 covered=0.00
+idle 2 Ergol cpu%=0.19 mem=102.8 peak=102.9 wake/s=9.0 mW=0.2 procs=1 threads=34 window_on_screen=59/59 covered=0.00
+idle 3 Ergol cpu%=0.18 mem=104.4 peak=104.4 wake/s=9.0 mW=0.2 procs=1 threads=34 window_on_screen=59/59 covered=0.00
+idle 3 Rocket.Chat cpu%=3.93 mem=603.6 peak=718.4 wake/s=70.6 mW=23.8 procs=7 threads=131 window_on_screen=59/59 covered=0.00

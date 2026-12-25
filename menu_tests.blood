@@ -194,6 +194,91 @@ test "only the end of a list that grew glides, never a room that opens nor a scr
     assert !s.glides
 }
 
+test "a glide ends once its rows are in place, and never starts in a window that cannot be seen" {
+    let s = ready()
+    s.now = 10_000
+    let _ = s.look_around()
+    tell(mut s, .Message { message: msg("m3", 3_000) })
+    s.now += GLIDE_MS - 1
+    let _ = s.look_around()
+    assert s.glides
+    s.now += 1
+    assert s.look_around() && !s.glides
+    assert !s.look_around()
+    s.visible = false
+    tell(mut s, .Message { message: msg("m4", 4_000) })
+    assert !s.glides
+}
+
+test "a glide that makes place for a tall message takes longer" {
+    let s = ready()
+    let b = show(s)
+    b.rest(mut s)
+    s.now = 10_000
+    let _ = s.look_around()
+    let tall = msg("m3", 3_000)
+    tall.text = "une ligne\n".repeat(20)
+    tell(mut s, .Message { message: tall })
+    b.rest(mut s)
+    assert s.glides && far_ms(s) >= 2 * TWICE_MS && far_ms(s) <= 4 * TWICE_MS
+    assert !s.is_landing(s.now + LANDS_MS)
+    s.now += GLIDE_MS
+    let _ = s.look_around()
+    assert s.glides
+    s.now += far_ms(s)
+    assert s.look_around() && !s.glides
+}
+
+test "a tall message that goes lets the rows glide as long as one that comes" {
+    let s = ready()
+    let tall = msg("m3", 3_000)
+    tall.text = "une ligne\n".repeat(20)
+    tell(mut s, .Message { message: tall })
+    let b = show(s)
+    b.rest(mut s)
+    s.now = 10_000
+    let _ = s.look_around()
+    assert !s.glides
+    tell(mut s, .Removed { room: "a", message: "m3" })
+    b.rest(mut s)
+    assert s.glides && far_ms(s) >= 2 * TWICE_MS
+}
+
+test "a reaction glides too, and nothing does in a server that does not show" {
+    let s = ready()
+    let liked = msg("m2", 2_000)
+    liked.reactions = [ergol.model.Reaction { emoji: ":tada:", usernames: ["bob"] }]
+    s.shown = false
+    tell(mut s, .Message { message: liked.clone() })
+    assert !s.glides
+    s.shown = true
+    liked.reactions.push(ergol.model.Reaction { emoji: ":+1:", usernames: ["bob"] })
+    tell(mut s, .Message { message: liked })
+    assert s.glides
+}
+
+test "a glide stops within about half a pixel of its place, from any height, and its slow end moves by about a point" {
+    let more: i64 = 0
+    for way in [LINE, LINE * 2.0, LINE * 4.0, LINE * 8.0, LINE * 16.0] {
+        let end = ui.motion.sample(GLIDE, way, 0.0, 0.0, (GLIDE_MS + more).to_f32() / 1000.0)
+        let landing = ui.motion.sample(GLIDE, way, 0.0, 0.0, (LANDS_MS + more).to_f32() / 1000.0)
+        assert end.x < 0.3 && landing.v.abs() / 120.0 < 2.0
+        more += TWICE_MS
+    }
+}
+
+test "only the slow end of a glide goes at half the frames, and none under the hand of the person" {
+    let s = ready()
+    s.now = 10_000
+    let _ = s.look_around()
+    assert !s.is_landing(s.now)
+    tell(mut s, .Message { message: msg("m3", 3_000) })
+    assert !s.is_landing(s.now + LANDS_MS - 1)
+    assert s.is_landing(s.now + LANDS_MS)
+    s.touched_at = s.now
+    assert !s.is_landing(s.now + LANDS_MS)
+}
+
 test "the first replies of a thread stand still, the next one glides" {
     let s = ready()
     update(mut s, .Do { intent: .OpenThread { room: "a", message: "m1" } }, mut ui.Cmds.new<Msg>())

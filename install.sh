@@ -11,7 +11,9 @@ trap 'rm -rf "$made"' EXIT
 app="$made/$name.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 blood build --release -o "$app/Contents/MacOS/ergol"
-cp ergol.icns "$app/Contents/Resources/"
+cp ergol.icns LICENSE "$app/Contents/Resources/"
+# The language is compiled into the app, and its license asks to come along.
+cp .claude/skills/blood/LICENSE "$app/Contents/Resources/LICENSE-Blood"
 # NSAllowsLocalNetworking lets http reach a server on this Mac, and no other. LSFileQuarantineEnabled makes macOS check a
 # saved file before it opens for the first time.
 cat > "$app/Contents/Info.plist" <<PLIST

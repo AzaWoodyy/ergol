@@ -212,6 +212,13 @@ pub struct State {
     /// The list just changed at its end, so its rows glide to their new place, in the room and in the thread.
     pub glides: bool = false
     pub thread_glides: bool = false
+    /// When they started to, in milliseconds.
+    priv glided_at: i64 = 0
+    /// How long the lists were before, in points.
+    priv stood: f32 = 0.0
+    priv thread_stood: f32 = 0.0
+    /// When the person last did something here, in milliseconds.
+    pub touched_at: i64 = 0
     /// What the ends of the lists were, for [[watch]].
     priv end: str = ""
     priv thread_end: str = ""
@@ -227,9 +234,11 @@ pub struct State {
     /// Its rows glide to their new places.
     pub side_glides: bool = false
     pub dark: bool = true
-    pub wall: ergol.view.Wall = ergol.view.Wall.new()
+    pub wall: ergol.view.Wall = ergol.view.Wall {}
     /// This app is the one in front.
     pub active: bool = true
+    /// Some of the window can be seen. Nothing glides in one that cannot.
+    pub visible: bool = true
     /// Messages came to the open room that the person could not see.
     priv away: bool = false
     /// The window shows this server, and not another.
@@ -1211,7 +1220,8 @@ pub fn State.look_around(mut s: State) -> bool {
     let asked = s.count
     let seeks = !s.seeking.is_empty()
     look(mut s)
-    s.count != asked || seeks && s.seeking.is_empty()
+    let stops = arrived(mut s)
+    stops || s.count != asked || seeks && s.seeking.is_empty()
 }
 
 priv fn look(mut s: State) {

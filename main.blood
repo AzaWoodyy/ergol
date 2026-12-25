@@ -143,6 +143,50 @@ priv fn paste(thread: bool, mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut s: a
     if (try ui.desktop.Host.clipboard_read_png()) is .Ok(.Some(bytes)) { s.hold(thread, "Image collée.png", .Memory { bytes }) }
 }
 
+/// Paints the wall once the window is there, and its ends again when the window has another height.
+priv fn hang(mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut wall: ergol.view.Wall, mut h: hub.Hub) needs { ui.WindowHost } {
+    let high = height(mut r)
+    if high <= 0.0 { return }
+    if wall.high != high {
+        let first = wall.high == 0.0
+        let whole = true
+        let _ = r.with_window(ui.app.MAIN) { mut w =>
+            for i in 0..ergol.view.PIECES.len {
+                let piece = ergol.view.PIECES[i]
+                if piece is .Spot { .. } && !first { continue }
+                wall.day[i] = w.replace_image(wall.day[i], piece.paint(false, high), ergol.view.WALL_COLS, piece.rows())
+                wall.night[i] = w.replace_image(wall.night[i], piece.paint(true, high), ergol.view.WALL_COLS, piece.rows())
+                if wall.day[i] == ui.ImageId.none() || wall.night[i] == ui.ImageId.none() { whole = false }
+            }
+        }
+        // A picture the window did not take is painted again on the next turn.
+        wall.high = if whole { high } else { 0.0 }
+    }
+    if h.servers[h.at].wall != wall { r.invalidate(ui.app.MAIN) }
+    // The others too: one shows from its first frame on.
+    for s in mut h.servers { if s.wall != wall { s.wall = wall } }
+}
+
+/// The height of the window, or 0 before it is there. Asking macOS for it costs as much as drawing the view.
+priv fn height(mut r: ui.app.Runner<ui.app.Main, app.Msg>) -> f32 {
+    let .Some(at) = r.find_slot(ui.app.MAIN) else { return 0.0 }
+    let leased = r.take_slot(at)
+    let .Some(slot) = move leased else { return 0.0 }
+    let high = slot.session.scene.slab.v.vp().h
+    r.restore_slot(at, move slot)
+    high
+}
+
+/// A little under two frames of a screen at 120 a second, so the turn after it falls on every second one.
+priv const PACE_NS: u64 = 14_500_000
+
+/// Lets one frame of two go by at the end of a glide. Blood asks the screen for 120 frames a second and has no way to
+/// ask for less, and a frame costs the same when nothing moves by a point.
+priv fn rest(since: u64) needs { std.sys.Clock } {
+    let gone = std.sys.Clock.now() - since
+    if gone < PACE_NS { std.time.sleep(std.time.nanos(PACE_NS - gone)) }
+}
+
 /// How often the clocks run.
 priv const TICK_MS: u64 = 1_000
 
@@ -253,7 +297,10 @@ pub fn main() -> u8 {
             begin(mut h)
             let code: u8 = 0
             let badge = ""
+            let wall = ergol.view.Wall {}
             let turns: u64 = 0
+            // When the last turn began, for [[rest]].
+            let paced: u64 = 0
             // From one frame of `--race` to the next, in microseconds.
             let laps: Vec<u64> = []
             let last: u64 = 0
@@ -262,6 +309,7 @@ pub fn main() -> u8 {
             loop {
                 if (try ui.desktop.Host.poll_notification_click()) is .Ok(.Some(id)) { h.go_to(id); r.invalidate(ui.app.MAIN); ergol.bell.ring(pipe.write) }
                 h.look(ergol.desk.now(), ergol.mac.is_active())
+                h.show(ergol.mac.is_visible())
                 let since = (std.sys.Clock.now() - ticked) / 1_000_000
                 if since >= TICK_MS {
                     ticked = std.sys.Clock.now()
@@ -285,10 +333,13 @@ pub fn main() -> u8 {
                 }
                 for s in mut h.servers { send_out(mut s, lanes, orders) }
                 if h.servers[h.at].feed.due || h.servers[h.at].thread_feed.due { r.wake_now() }
+                hang(mut r, mut wall, mut h)
+                if h.servers[h.at].is_landing(ergol.desk.now()) { rest(paced) }
+                paced = std.sys.Clock.now()
                 let going = r.next(mut h, { h, mut sh => shell(h.servers[h.at], o, calm, pipe.read, mut sh) }, { _, h, mut v => ergol.view.draw(h.servers[h.at], mut v) },
                     { mut h, move msg, mut cmds =>
                         h.look(ergol.desk.now(), ergol.mac.is_active())
-                        if msg is .Drain { ergol.bell.hush(pipe.read) }
+                        if msg is .Drain { ergol.bell.hush(pipe.read) } else if !(msg is .Tick) { h.servers[h.at].touched_at = ergol.desk.now() }
                         while news.try_recv() is .Ok(told) { h.receive(told) }
                         h.hear(msg, mut cmds)
                     })

@@ -34,3 +34,31 @@ test "every pair of text and ground reaches 4.5 to 1, through the glass too" {
     }
     for i in 0..FACES.len { assert contrast(c(WHITE), over_light(c(FACES[i]), (0.0, 0.0, 0.0))) >= 4.5 }
 }
+
+test "the wall over the ends of the conversation is opaque where it hides text, and gone where it ends" {
+    for dark in [false, true] {
+        for p in PIECES {
+            let texels = p.paint(dark, 800.0)
+            assert texels.len() == WALL_COLS * p.rows() * 4
+            let (first, end) = (texels[3], texels[texels.len() - 1])
+            if p == .Top { assert first == 255 && end < 6 }
+            if p == .Foot { assert first < 8 && end == 255 }
+        }
+    }
+}
+
+test "the spots over the plain ground show the colours of the wall" {
+    for dark in [false, true] {
+        for at in [(9u64, 20u64), (3, 4), (30, 8), (56, 34)] {
+            let light = over_light(c(ground_of(dark)), (0.0, 0.0, 0.0))
+            for i in 0..3u64 {
+                let (texels, k) = (PIECES[i].paint(dark, 800.0), (at.1 * WALL_COLS + at.0) * 4)
+                light = over_light(ui.Color.srgb(texels[k], texels[k + 1], texels[k + 2], texels[k + 3].to_f32() / 255.0), light)
+            }
+            let goal = over_light(wall_at(dark, (at.0.to_f32() + 0.5) / 64.0, (at.1.to_f32() + 0.5) / 40.0), (0.0, 0.0, 0.0))
+            // A step of sRGB is this much light at least, in the dark and in the day.
+            let step: f32 = if dark { 0.002 } else { 0.016 }
+            assert (light.0 - goal.0).abs() < step && (light.1 - goal.1).abs() < step && (light.2 - goal.2).abs() < step
+        }
+    }
+}
