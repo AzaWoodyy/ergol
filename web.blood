@@ -75,6 +75,7 @@ pub shareable extern service Cocoa {
 
     fn class_pair(parent: Obj, name: std.ffi.CStr, extra: u64) -> Option<Obj> = "objc_allocateClassPair"
     fn register(class: Obj) = "objc_registerClassPair"
+    fn class_named(name: std.ffi.CStr) -> Option<Obj> = "objc_getClass"
     fn selector(name: std.ffi.CStr) -> Obj = "sel_registerName"
     fn add_method(class: Obj, selector: Obj, code: std.ffi.CFn<fn(std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u64>) -> ()>, types: std.ffi.CStr) -> u8 = "class_addMethod"
     @c_symbol("rocketchat_refuse_redirect") fn refuse_redirect() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u64>) -> ()>
@@ -94,8 +95,9 @@ fn refuse_redirect(_self: std.ffi.Ptr<u8>, _selector: std.ffi.Ptr<u8>, _session:
 @derive(Copy)
 pub struct Slot { priv box: Obj, priv bell: Obj }
 
-@derive(Eq, Show)
-pub struct Request { pub method: str = "GET", pub url: str, pub headers: Vec<(str, str)> = [], pub body: Vec<u8> = [], pub secs: u64 = 30 }
+/// `secs` is how long the server may stay silent, and `most_secs` how long the whole call may take. The headers hold the
+/// token, so nothing may print one.
+pub struct Request { pub method: str = "GET", pub url: str, pub headers: Vec<(str, str)> = [], pub body: Vec<u8> = [], pub secs: u64 = 30, pub most_secs: u64 = 60 }
 
 pub struct Reply { pub status: u16, pub body: Vec<u8>, pub left: Option<u64>, pub reset: Option<u64> }
 
@@ -118,7 +120,7 @@ pub fn Trouble.why(t: Trouble) -> str {
         .BadRequest => "the address, the user id or the token holds a letter it cannot have"
         .Untrusted => "this Mac does not trust the certificate of the server"
         .Slow => "the server took too long to answer"
-        .Silent => "the server does not answer"
+        .Silent => "the server does not answer, or it closed the connection"
         .Garbled => "the server's answer makes no sense"
         .Stopped => "it was stopped"
     }
@@ -149,7 +151,7 @@ priv const UTF8: u64 = 4
 /// How often a thread that waits looks whether it still should.
 priv const LOOK_MS: u64 = 100
 
-/// `s` as an object of the current pool.
+/// `s` as an object that lives as long as `f`.
 priv fn text(s: str, f: |Obj| -> ()) needs { Cocoa } {
     let bytes = std.bytes.of_str(s)
     let .Some(o) = Cocoa.string_init(Cocoa.alloc(Cocoa.string_class()), bytes, bytes.len(), UTF8) else { return }
@@ -169,16 +171,22 @@ priv fn str_of(o: Obj) -> str needs { Cocoa } {
     std.text.from_utf8_lossy(bytes_of(data))
 }
 
-/// One session serves the whole app. It keeps nothing on disk, takes no cookie and follows no redirect.
-pub fn session() -> Obj needs { Cocoa } {
+/// The class whose objects refuse each redirect, or none when macOS does not let us make it.
+priv fn keeper_class() -> Option<Obj> needs { Cocoa } {
+    if Cocoa.class_named(c"RocketchatNoRedirect") is .Some(made) { return .Some(made) }
+    let .Some(class) = Cocoa.class_pair(Cocoa.object_class(), c"RocketchatNoRedirect", 0) else { return .None }
+    let added = Cocoa.add_method(class, Cocoa.selector(c"URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:"), Cocoa.refuse_redirect(), c"v@:@@@@@?")
+    if added == 0 { return .None }
+    Cocoa.register(class)
+    .Some(class)
+}
+
+/// One session serves the whole app. It keeps nothing on disk, takes no cookie and follows no redirect: without the guard
+/// against these there is no session.
+pub fn session() -> Option<Obj> needs { Cocoa } {
     let pool = Cocoa.push_pool()
     defer Cocoa.pop_pool(pool)
-    let keeper = Cocoa.object_class()
-    if Cocoa.class_pair(Cocoa.object_class(), c"RocketchatNoRedirect", 0) is .Some(class) {
-        let _ = Cocoa.add_method(class, Cocoa.selector(c"URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:"), Cocoa.refuse_redirect(), c"v@:@@@@@?")
-        Cocoa.register(class)
-        keeper = class
-    }
+    let .Some(keeper) = keeper_class() else { return .None }
     let how = Cocoa.configuration(Cocoa.configuration_class())
     Cocoa.set_cookies(how, false)
     Cocoa.set_cookie_policy(how, 1)
@@ -187,7 +195,7 @@ pub fn session() -> Obj needs { Cocoa } {
     let guard = Cocoa.new(keeper)
     let s = Cocoa.retain(Cocoa.session(Cocoa.session_class(), how, guard, .None))
     Cocoa.release(guard)
-    s
+    .Some(s)
 }
 
 priv fn Slot.new() -> Slot needs { Cocoa } {
@@ -211,7 +219,11 @@ priv fn Slot.get(s: Slot, key: str) -> Option<Obj> needs { Cocoa } {
 /// Whether the answer came within `ms`.
 priv fn Slot.came(s: Slot, ms: u64) -> bool needs { Cocoa } { Cocoa.wait(s.bell, Cocoa.moment(0, ms.to_i64() * 1_000_000)) == 0 }
 
+/// Whether `url` goes to a server. macOS would also load a file of this Mac.
+pub fn is_remote(url: str) -> bool { ["http://", "https://", "ws://", "wss://"].any { s => url.starts_with(s) } }
+
 priv fn build(r: Request) -> Option<Obj> needs { Cocoa } {
+    if !is_remote(r.url) { return .None }
     for (name, value) in r.headers { if !is_header(name) || !is_header(value) { return .None } }
     let made: Option<Obj> = .None
     text(r.url) { t => if Cocoa.url(Cocoa.url_class(), t) is .Some(url) { made = .Some(Cocoa.request(Cocoa.request_class(), url)) } }
@@ -247,7 +259,10 @@ pub fn fetch(session: Obj, r: Request, goes_on: || -> bool) -> Reply needs { Coc
     let task = Cocoa.data_task(session, q, block)
     objc.OnceBlock.drop(move block)
     Cocoa.resume(task)
+    let waited: u64 = 0
     while !slot.came(LOOK_MS) {
+        waited += LOOK_MS
+        if waited > r.most_secs * 1000 { Cocoa.cancel(task); fail .Slow }
         if !goes_on() { Cocoa.cancel(task); fail .Stopped }
         if Cocoa.received(task) > LARGEST.to_i64() { Cocoa.cancel(task); fail .Garbled }
     }

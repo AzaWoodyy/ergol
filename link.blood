@@ -162,7 +162,7 @@ pub fn run(session: rocketchat.web.Obj, orders: std.sync.Channel<Order>, desk: r
         }
         desk.tell(a.number, .Connecting)
         let lived = false
-        let end = talk(session, a, orders, desk, mut rooms, mut lived) catch { rocketchat.web.Trouble.Stopped => .Closed, e => .Cut { why: sentence(e.why()) } }
+        let end = talk(session, a, orders, desk, mut rooms, mut lived) catch { rocketchat.web.Trouble.Stopped if orders.is_closed() => .Closed, e => .Cut { why: sentence(e.why()) } }
         if lived { tries = 0 }
         let wait: u64 = 0
         match end {

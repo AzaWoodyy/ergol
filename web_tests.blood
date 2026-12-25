@@ -12,3 +12,8 @@ test "a header cannot carry a second one" {
     assert !is_header("tok\r\nX-Other: 1")
     assert !is_header("é")
 }
+
+test "only a server is reached, never a file of this Mac" {
+    assert is_remote("https://chat.example.com/x") && is_remote("ws://localhost:3300/websocket")
+    assert !is_remote("file:///etc/passwd") && !is_remote("data:text/plain,x") && !is_remote("/file-upload/1/a") && !is_remote("")
+}

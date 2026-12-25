@@ -5,7 +5,7 @@ namespace rocketchat.webprobe
 pub fn main() -> u8 {
     provide { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Host } {
         let a = std.os.args()
-        let session = rocketchat.web.session()
+        let .Some(session) = rocketchat.web.session() else { return 2 }
         for url in a[1..a.len()] {
             if a[0] == "fetch" {
                 let got = try rocketchat.web.fetch(session, rocketchat.web.Request { url: url.clone(), headers: [("X-Auth-Token", "not-a-token")], secs: 10 }) { true }
