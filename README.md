@@ -27,7 +27,19 @@ The window speaks French only for now. It was tested against Rocket.Chat 8.5.7.
 
 ## Install
 
-It needs a Mac with Apple silicon and macOS 15 or later. There is no download yet, so you build it with [Blood](https://github.com/anomalyco/blood):
+It needs a Mac with Apple silicon and macOS 15 or later.
+
+```sh
+curl -fL https://github.com/AzaWoodyy/ergol/releases/latest/download/Ergol.zip -o /tmp/Ergol.zip
+ditto -xk /tmp/Ergol.zip /Applications
+open /Applications/Ergol.app
+```
+
+Quit Ergol before you update it the same way. The app is not notarized by Apple: if you download it with a browser instead, macOS blocks it until you allow it in System Settings > Privacy & Security.
+
+## Build it yourself
+
+You need [Blood](https://github.com/anomalyco/blood):
 
 ```sh
 curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh | sh
