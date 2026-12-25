@@ -34,6 +34,14 @@ pub struct Room {
     pub mentions: u64 = 0
     pub favorite: bool = false
     pub muted: bool = false
+    /// Something new that no counter tells, such as talk in a busy channel.
+    pub alert: bool = false
+    /// Only some people may write here.
+    pub read_only: bool = false
+    /// The other person's user id in a [[RoomKind.Direct]], or "".
+    pub partner: str = ""
+    /// Unix time in milliseconds up to which the room was read, or 0.
+    pub seen_at: i64 = 0
     /// Unix time in milliseconds of the last message.
     pub last_at: i64 = 0
     pub last_text: str = ""
@@ -49,10 +57,18 @@ pub struct Reaction {
 @derive(Eq, Show)
 pub struct Attachment {
     pub title: str
+    /// Starts with "/" for a file on the server itself. Any other address needs a click.
     pub url: str
     pub is_image: bool = false
     pub width: u64 = 0
     pub height: u64 = 0
+}
+
+/// Another message shown inside this one.
+@derive(Eq, Show)
+pub struct Quote {
+    pub author: str
+    pub text: str
 }
 
 @derive(Eq, Show)
@@ -69,12 +85,52 @@ pub struct Message {
     pub system: bool = false
     /// The first message of the thread this one replies in, or "".
     pub thread: str = ""
+    /// Whether the room itself shows it. A reply shows in its thread only, unless its author chose both.
+    pub in_room: bool = true
     /// On the first message of a thread.
     pub replies: u64 = 0
     pub last_reply_at: i64 = 0
     pub reactions: Vec<Reaction> = []
     pub attachments: Vec<Attachment> = []
+    pub quotes: Vec<Quote> = []
+    pub pinned: bool = false
+    pub starred: bool = false
     pub delivery: Delivery = .Sent
+}
+
+/// The part of a room or a thread that is loaded, oldest first.
+@derive(Eq, Show)
+pub struct Timeline {
+    pub messages: Vec<Message> = []
+    /// Older messages exist on the server.
+    pub more: bool = true
+    pub loading: bool = false
+    /// The last try to load failed.
+    pub broken: bool = false
+}
+
+@derive(Eq, Show)
+pub struct Typist { pub room: str, pub username: str }
+
+/// Everything the window draws of one server. The state side writes it, the window only reads it.
+pub struct Screen {
+    /// The address, such as `http://localhost:3300`.
+    pub server: str = ""
+    pub me: Person = Person { id: "", username: "", name: "" }
+    pub link: Link = .SignedOut
+    /// Favourites first, then by kind, then by the last message.
+    pub rooms: Vec<Room> = []
+    /// The rooms were loaded at least once.
+    pub ready: bool = false
+    /// The open room, or "".
+    pub room: str = ""
+    pub timeline: Timeline = Timeline {}
+    /// The first message of the open thread, or "".
+    pub thread: str = ""
+    pub replies: Timeline = Timeline {}
+    pub typing: Vec<Typist> = []
+    /// Something went wrong and the person should know, or "".
+    pub notice: str = ""
 }
 
 /// Everything a person can ask for. The window sends these, the network side answers them.
@@ -85,11 +141,17 @@ pub enum Intent {
     MarkRead { room: str }
     /// `thread` is "" outside a thread.
     Send { room: str, thread: str, text: str }
+    /// Sends a message again whose delivery is `Failed`.
+    Retry { room: str, message: str }
+    /// Forgets a message whose delivery is `Failed`.
+    Discard { room: str, message: str }
     Edit { room: str, message: str, text: str }
     Delete { room: str, message: str }
     React { message: str, emoji: str, on: bool }
     OpenThread { room: str, message: str }
+    CloseThread
     Search { room: str, text: str }
     StartDirect { username: str }
     Typing { room: str, on: bool }
+    DismissNotice
 }
