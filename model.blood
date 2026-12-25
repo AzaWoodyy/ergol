@@ -70,7 +70,10 @@ pub struct Attachment {
 @derive(Eq, Show)
 pub struct Quote {
     pub author: str
+    /// Markdown, as typed.
     pub text: str
+    /// The address of the quoted message on the server. A message keeps its quotes through an edit by these.
+    pub link: str = ""
 }
 
 @derive(Eq, Show)
@@ -133,6 +136,8 @@ pub struct Screen {
     pub thread: str = ""
     pub replies: Timeline = Timeline {}
     pub typing: Vec<Typist> = []
+    /// The people of the open room that are known so far. [[Intent.FindPeople]] adds to them.
+    pub people: Vec<Person> = []
     /// Something went wrong and the person should know, or "".
     pub notice: str = ""
 }
@@ -143,8 +148,8 @@ pub enum Intent {
     OpenRoom { room: str }
     LoadOlder { room: str }
     MarkRead { room: str }
-    /// `thread` is "" outside a thread.
-    Send { room: str, thread: str, text: str }
+    /// `thread` is "" outside a thread, and `quote` the message it quotes, or "".
+    Send { room: str, thread: str, text: str, quote: str }
     /// Sends a message again whose delivery is `Failed`.
     Retry { room: str, message: str }
     /// Forgets a message whose delivery is `Failed`.
@@ -157,5 +162,7 @@ pub enum Intent {
     Search { room: str, text: str }
     StartDirect { username: str }
     Typing { room: str, on: bool }
+    /// Someone types a name that starts with `text`.
+    FindPeople { room: str, text: str }
     DismissNotice
 }
