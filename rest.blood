@@ -211,7 +211,7 @@ pub fn run(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, desk: roc
         if ready is .Some(i) {
             let t = due[i].clone()
             if serve(session, tasks, t, desk, mut limits) { let _ = due.remove(i) catch { std.NotFound { .. } => t } }
-            else if is_deed(t.job) { desk.tell(t.account.number, .Paused { secs: limits.wait(place(t.account, call(t.job).endpoint), now) / 1000 + 1 }) }
+            else if tells(t.job) { desk.tell(t.account.number, .Paused { secs: wait(t, limits, now) / 1000 + 1, list: t.job is .Rooms }) }
             continue
         }
         if due.is_empty() { take(mut due, tasks.recv() catch { std.sync.ChannelClosed { .. } => return }, desk, limits) }
@@ -219,10 +219,13 @@ pub fn run(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, desk: roc
     }
 }
 
+/// Whether a person waits for it, and hears of a pause.
+priv fn tells(job: rocketchat.store.Job) -> bool { job is .Rooms || is_deed(job) }
+
 /// Adds a task. What a person waits for says so at once when its endpoint rests already.
 priv fn take(mut due: Vec<Task>, move t: Task, desk: rocketchat.desk.Desk, limits: rocketchat.limits.Limits) needs { std.sys.Clock, std.os.Libc } {
-    let ms = if is_deed(t.job) { wait(t, limits, rocketchat.desk.now().to_u64()) } else { 0 }
-    if ms > 0 { desk.tell(t.account.number, .Paused { secs: ms / 1000 + 1 }) }
+    let ms = if tells(t.job) { wait(t, limits, rocketchat.desk.now().to_u64()) } else { 0 }
+    if ms > 0 { desk.tell(t.account.number, .Paused { secs: ms / 1000 + 1, list: t.job is .Rooms }) }
     join(mut due, t)
 }
 

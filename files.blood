@@ -144,7 +144,7 @@ priv fn call(session: rocketchat.web.Obj, tasks: std.sync.Channel<rocketchat.res
 /// Waits until the endpoint may be called again.
 priv fn rest(tasks: std.sync.Channel<rocketchat.rest.Task>, desk: rocketchat.desk.Desk, a: rocketchat.desk.Account, name: str, limits: rocketchat.limits.Limits) needs { std.sys.Clock, std.os.Libc, std.tasks.Tasks } fails { Trouble } {
     let ms = limits.wait(name, rocketchat.desk.now().to_u64())
-    if ms > 0 { desk.tell(a.number, .Paused { secs: ms / 1000 + 1 }) }
+    if ms > 0 { desk.tell(a.number, .Paused { secs: ms / 1000 + 1, list: false }) }
     while limits.wait(name, rocketchat.desk.now().to_u64()) > 0 {
         if tasks.is_closed() { fail .Stopped }
         std.tasks.sleep(std.time.millis(200)) catch { std.tasks.Cancelled { .. } => fail .Stopped }

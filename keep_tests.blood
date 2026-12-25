@@ -199,3 +199,98 @@ test "a pin that the server took shows on the message, and goes with it" {
     tell(mut s, .Pinned { message: "m1", on: false })
     assert s.message("m1") is .Some(now) && !now.pinned && s.store.screen.shelved.messages.is_empty()
 }
+
+/// Alice's window at the start of a run, before anything of the server but her name and her rooms.
+priv fn started(m: rocketchat.memory.Memory) -> State {
+    let s = State.new("t2")
+    assert s.resume(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, true)
+    s.remember(m)
+    tell(mut s, .Me { person: rocketchat.model.Person { id: "alice", username: "alice", name: "Alice" } })
+    s.store.jobs = []
+    s
+}
+
+priv fn two_rooms(mut s: State) {
+    tell(mut s, .Rooms { seats: [rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha" }, rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta" }], places: [] })
+}
+
+test "a message that did not leave last week shows below the page of today" {
+    let s = started(rocketchat.memory.Memory { room: "a", unsent: [rocketchat.memory.Unsent { id: "x1", room: "a", thread: "", text: "do not lose me", at: 500, quotes: [], name: "", file: "" }] })
+    two_rooms(mut s)
+    tell(mut s, .Page { room: "a", messages: [msg("p1", 1_000), msg("p2", 2_000)], more: true })
+    let last = s.store.screen.timeline.messages[s.store.screen.timeline.messages.len() - 1].clone()
+    assert last.id == "x1" && last.delivery is .Failed
+    key(mut s, .Do { intent: .Retry { room: "a", message: "x1" } })
+    assert s.store.jobs.any { j => id_of(j) == "x1" }
+}
+
+test "a failed message is in its room again after many other rooms were read" {
+    let s = ready()
+    let (job, id) = send_now(mut s, "do not lose me")
+    tell(mut s, .Refused { job, why: "no" })
+    key(mut s, .Do { intent: .OpenRoom { room: "b" } })
+    for i in 0..22 {
+        tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "r$i", kind: .Channel, name: "r$i" } })
+        key(mut s, .Do { intent: .OpenRoom { room: "r$i" } })
+        tell(mut s, .Page { room: "r$i", messages: [msg("q$i", 1_000)], more: false })
+    }
+    key(mut s, .Do { intent: .OpenRoom { room: "a" } })
+    tell(mut s, .Page { room: "a", messages: [msg("p1", 9_000_000_000_000), msg("p2", 9_000_000_000_001)], more: true })
+    assert s.message(id).is_some()
+}
+
+test "the words sent with a pasted picture are kept when the picture is not" {
+    let s = ready()
+    s.hold(false, "capture.png", .Memory { bytes: [1, 2, 3] })
+    type_draft(mut s, "ten lines about it")
+    key(mut s, .Submit { thread: false })
+    let job = s.store.jobs[s.store.jobs.len() - 1].clone()
+    tell(mut s, .Refused { job, why: "no" })
+    let kept = written(s)
+    assert kept.unsent.len() == 1 && kept.unsent[0].text == "ten lines about it" && kept.unsent[0].file == ""
+}
+
+test "a change on its way at the quit waits in its composer at the next start" {
+    let s = ready()
+    key(mut s, .StartEdit { message: "m2" })
+    key(mut s, .Edit { thread: false, step: .All, top: 0 })
+    type_draft(mut s, "a better text")
+    key(mut s, .Submit { thread: false })
+    assert s.store.is_sending() && s.draft.text == ""
+    let kept = written(s)
+    let next = started(kept)
+    two_rooms(mut next)
+    assert next.editing == "m2" && next.draft.text == "a better text"
+    // Once the server has it, nothing is kept.
+    tell(mut s, .Message { message: msg("m2", 2_000) })
+    assert !s.store.is_sending() && written(s).drafts.is_empty()
+}
+
+test "a message dated far ahead does not move what the catch-up asks for" {
+    let s = ready()
+    s.now = 1_000_000_000
+    tell(mut s, .Message { message: msg("now", 1_000_000_000) })
+    tell(mut s, .Message { message: msg("far", 4_102_444_800_000) })
+    s.now = 1_007_200_000
+    tell(mut s, .Offline { why: "cut" })
+    s.store.jobs = []
+    tell(mut s, .Live)
+    assert s.store.jobs.any { j => j is .Sync { since, .. } && since <= 1_000_000_000 }
+}
+
+test "a notification of a room that is not in the list leaves the last room open" {
+    let s = started(rocketchat.memory.Memory { room: "b" })
+    s.go_to("gone  m9 http://localhost:3300 alice")
+    two_rooms(mut s)
+    assert s.store.screen.room == "b"
+}
+
+test "a pause of the list of rooms is told only while there is no list" {
+    let s = started(rocketchat.memory.Memory {})
+    tell(mut s, .Paused { secs: 40, list: true })
+    assert s.store.screen.notice.contains("40 s")
+    two_rooms(mut s)
+    assert s.store.screen.notice == ""
+    tell(mut s, .Paused { secs: 40, list: true })
+    assert s.store.screen.notice == ""
+}

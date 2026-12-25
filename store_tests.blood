@@ -115,7 +115,7 @@ test "after a cut, the open room catches up from before the cut, whatever comes 
     s.hear(.Offline { why: "" }, 0)
     s.hear(.Message { message: msg("m9", 900_000) }, 0)
     s.hear(.Live, 0)
-    assert s.jobs == [Job.Me, Job.Rooms, Job.Presences, Job.Sync { room: "a", since: 190_000 }]
+    assert s.jobs == [Job.Rooms, Job.Presences, Job.Sync { room: "a", since: 190_000 }]
     s.hear(.Synced { room: "a", messages: [msg("m3", 300_000)], removed: ["m1"] }, 0)
     assert ids(s.screen.timeline) == "m2 m3 m9"
 }

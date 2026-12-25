@@ -352,6 +352,12 @@ priv fn written(s: State) -> rocketchat.memory.Memory {
     for place in s.drafts.keys() { if place != sc.room && place != "${sc.room} ${sc.thread}" && s.drafts.lookup(place) is .Some(draft) { all.push(rocketchat.memory.Kept { place: place.clone(), draft }) } }
     if !sc.room.is_empty() { all.push(rocketchat.memory.Kept { place: sc.room.clone(), draft: pack(s) }) }
     if !sc.thread.is_empty() { all.push(rocketchat.memory.Kept { place: "${sc.room} ${sc.thread}", draft: pack_reply(s) }) }
+    // A change on its way may still be refused.
+    for (room, message, text) in s.store.changing() {
+        let i = all.find_index({ k => k.place == room }) ?? all.len()
+        if i == all.len() { all.push(rocketchat.memory.Kept { place: room.clone(), draft: rocketchat.memory.Draft {} }) }
+        if all[i].draft.editing.is_empty() { all[i].draft.start_edit(message, text) }
+    }
     all.retain { k => !k.draft.is_empty() }
     all.sort_by { a, b => a.place.cmp(b.place) }
     m.drafts = all
@@ -637,7 +643,8 @@ priv fn hear(mut s: State, told: rocketchat.desk.Told) {
     moved(mut s, room, thread, look)
     refresh(mut s)
     if told.news is .Refused { job: .Edit { room, message, text }, .. } { reopen(mut s, room, message, text) }
-    if told.news is .Rooms { .. } { come_back(mut s) }
+    // A notification that was clicked goes before the room of the last run.
+    if told.news is .Rooms { .. } { go(mut s); come_back(mut s) }
     // The room the switcher was on can be gone.
     if s.menu is .Jump { text, room } { let text = text.clone(); if !s.found(text).any({ r => r.id == room }) { s.menu = jump_to(s, text) } }
     go(mut s)
@@ -646,7 +653,7 @@ priv fn hear(mut s: State, told: rocketchat.desk.Told) {
 /// Opens the room of the last run, and tells of what did not leave then.
 priv fn come_back(mut s: State) {
     let room = std.mem.replace(mut s.last_room, "")
-    if s.store.screen.room.is_empty() && s.going.is_empty() && s.store.room(room).is_some() { intend(mut s, .OpenRoom { room }) }
+    if s.store.screen.room.is_empty() && s.store.room(room).is_some() { intend(mut s, .OpenRoom { room }) }
     let late = s.late
     s.late = false
     if !late { return }

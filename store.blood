@@ -86,7 +86,8 @@ pub enum News {
     Uploaded { id: str, message: rocketchat.model.Message }
     Refused { job: Job, why: str }
     /// The server asks for a break, and something the person did waits that long.
-    Paused { secs: u64 }
+    /// `list` when it is the list of rooms that waits, and not something the person did.
+    Paused { secs: u64, list: bool }
 }
 
 /// How long someone counts as typing after the last sign of it.
@@ -127,6 +128,8 @@ pub struct Store {
     priv heard: i64 = 0
     /// Our own messages the server has not confirmed. They outlive a closed room or thread.
     priv unsent: Vec<rocketchat.model.Message> = []
+    /// Changes of a message whose answer has not come: the room, the message and its new text.
+    priv edits: Vec<(str, str, str)> = []
     /// What the unsent messages with a file need for another try.
     priv parcels: Vec<Parcel> = []
     priv signs: Vec<Sign> = []
@@ -236,8 +239,11 @@ priv fn catch_up(mut s: Store) {
 
 /// Puts our unconfirmed messages of the open room and thread back in their place.
 priv fn show_unsent(mut s: Store) {
-    for m in s.unsent {
+    for m in mut s.unsent {
         if m.room == s.screen.room {
+            // One older than what is loaded would not show at all: it goes below the others.
+            let t = s.screen.timeline
+            if m.thread.is_empty() && t.more && !t.messages.is_empty() && m.at < t.messages[0].at { m.at = t.messages[t.messages.len() - 1].at.saturating_add(1) }
             if m.thread.is_empty() { put(mut s.screen.timeline, m.clone()) }
             else if m.thread == s.screen.thread { put(mut s.screen.replies, m.clone()) }
         }
@@ -404,6 +410,7 @@ pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: st
         // The answers to these three come as events, so the window never shows what the server refused.
         .Edit { room, message, text } => if !text.trim().is_empty() {
             let quotes: Vec<rocketchat.model.Quote> = if find(s, message) is .Some(m) { m.quotes.clone() } else { [] }
+            s.edits.push((room.clone(), message.clone(), text.trim()))
             s.jobs.push(.Edit { room: room.clone(), message: message.clone(), text: with_quotes(quotes, text.trim()) })
         }
         .Delete { room, message } => s.jobs.push(.Delete { room: room.clone(), message: message.clone() })
@@ -480,10 +487,11 @@ priv fn reshelve(mut s: Store, m: rocketchat.model.Message) {
 }
 
 /// A message as the server has it now.
-priv fn take(mut s: Store, move m: rocketchat.model.Message) {
+priv fn take(mut s: Store, move m: rocketchat.model.Message, now: i64) {
     reshelve(mut s, m)
+    s.edits.retain { e => e.1 != m.id }
     // Ours comes by REST too, which tells nothing of the link: it may be dead and nobody knows yet.
-    if m.at > s.heard && m.author.id != s.screen.me.id { s.heard = m.at }
+    if m.author.id != s.screen.me.id { heard(mut s, m.at, now) }
     s.unsent.retain { o => o.id != m.id }
     if !s.screen.thread.is_empty() && (m.thread == s.screen.thread || m.id == s.screen.thread) { put(mut s.screen.replies, m.clone()) }
     if !m.in_room { return }
@@ -528,7 +536,7 @@ priv fn refused(mut s: Store, job: Job, why: str) {
         .Thread { thread, .. } => if thread == s.screen.thread { s.screen.replies.loading = false; s.screen.replies.broken = true }
         // While the link is down the window says so, and its return asks again.
         .Rooms => if s.screen.link is .Live { s.screen.notice = "$NO_ROOMS : $why" }
-        .Edit { .. } => s.screen.notice = "Le message n’a pas été modifié : $why"
+        .Edit { message, .. } => { s.edits.retain { e => e.1 != message }; s.screen.notice = "Le message n’a pas été modifié : $why" }
         .React { .. } => s.screen.notice = "La réaction a été refusée : $why"
         .Delete { .. } => s.screen.notice = "Le message n’a pas été supprimé : $why"
         .Search { room, text } => if room == s.screen.room && s.screen.shelf is .Found && text == s.screen.sought { no_list(mut s, why) }
@@ -566,8 +574,8 @@ priv fn shut_lost(mut s: Store) {
     shut(mut s)
 }
 
-/// A message dated far ahead must not have the catch-up ask for the future.
-priv fn sober(mut s: Store, now: i64) { if s.heard > now + 86_400_000 { s.heard = now - 60_000 } }
+/// The link brought a message of this time. One dated far ahead does not count: the catch-up would ask for the future.
+priv fn heard(mut s: Store, at: i64, now: i64) { if at > s.heard && at <= now + 86_400_000 { s.heard = at } }
 
 priv fn down(mut s: Store, link: rocketchat.model.Link) {
     s.signs = []
@@ -585,7 +593,6 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
     match move news {
         .Connecting => s.screen.link = .Connecting
         .Offline { why } => {
-            sober(mut s, now)
             down(mut s, .Offline)
             // Without any room yet, the reason is all there is to show.
             if !s.screen.ready && s.trouble != why { s.trouble = why.clone(); s.screen.notice = why }
@@ -595,7 +602,7 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             s.screen.link = .Live
             if s.screen.notice == s.trouble { s.screen.notice = "" }
             s.trouble = ""
-            s.jobs.push(.Me)
+            if s.screen.me.id.is_empty() { s.jobs.push(.Me) }
             s.jobs.push(.Rooms)
             s.jobs.push(.Presences)
             if s.screen.room.is_empty() { return }
@@ -667,11 +674,12 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
         }
         .Page { room, messages, more } => {
             // Later pages come while the link may be dead, so they do not tell what it brought.
-            if s.heard == 0 && !messages.is_empty() { s.heard = messages[messages.len() - 1].at }
+            if s.heard == 0 { for m in messages { heard(mut s, m.at, now) } }
             for m in messages { s.unsent.retain { o => o.id != m.id } }
             if room == s.screen.room {
                 let known = std.mem.replace(mut s.screen.timeline, rocketchat.model.Timeline {})
                 s.screen.timeline = join(known, messages, more)
+                show_unsent(mut s)
                 s.since = from_now(s, s.since)
             } else if s.kept.remove(room) is .Some(k) {
                 // The person went on to another room meanwhile.
@@ -679,7 +687,7 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             }
         }
         .Synced { room, messages, removed } => {
-            for m in move messages { take(mut s, m) }
+            for m in move messages { take(mut s, m, now) }
             for id in removed { forget(mut s, room, id) }
             if room == s.screen.room {
                 s.screen.timeline.broken = false
@@ -695,7 +703,7 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
         .Message { message } => {
             s.signs.retain { t => t.room != message.room || t.username != message.author.username }
             show_typing(mut s)
-            take(mut s, message)
+            take(mut s, message, now)
         }
         .Alert { .. } | .Picture { .. } => {}
         .Saved { url, .. } => s.screen.saving.retain { u => u != url }
@@ -703,7 +711,7 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             s.unsent.retain { o => o.id != id }
             s.parcels.retain { p => p.id != id }
             forget(mut s, message.room, id)
-            take(mut s, message)
+            take(mut s, message, now)
         }
         .Removed { room, message } => forget(mut s, room, message)
         .Pinned { message, on } => {
@@ -718,7 +726,8 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             show_typing(mut s)
         }
         .Refused { job, why } => refused(mut s, job, why)
-        .Paused { secs } => s.screen.notice = "Le serveur demande une pause de $secs s. Ce que tu as fait partira ensuite."
+        .Paused { secs, list: true } => if !s.screen.ready { s.screen.notice = "$NO_ROOMS : le serveur demande une pause de $secs s." }
+        .Paused { secs, .. } => s.screen.notice = "Le serveur demande une pause de $secs s. Ce que tu as fait partira ensuite."
     }
 }
 
@@ -737,12 +746,12 @@ pub fn Store.tick(mut s: Store, now: i64) -> bool {
     true
 }
 
-/// Our messages that the server does not have, but for the pasted files: they are on no disk.
+/// Our messages that the server does not have. A pasted file is on no disk, so its message keeps only its words.
 pub fn Store.waiting(s: Store) -> Vec<rocketchat.memory.Unsent> {
     let out: Vec<rocketchat.memory.Unsent> = []
     for m in s.unsent {
         let u = rocketchat.memory.Unsent { id: m.id.clone(), room: m.room.clone(), thread: m.thread.clone(), text: m.text.clone(), at: m.at, quotes: m.quotes.map { q => rocketchat.memory.Quoted { author: q.author.clone(), text: q.text.clone(), link: q.link.clone() } }, name: "", file: "" }
-        if s.parcel(m.id) is .Some((name, source)) { if source is .Disk { path } { u.name = name; u.file = path } else { continue } }
+        if s.parcel(m.id) is .Some((name, source)) { if source is .Disk { path } { u.name = name; u.file = path } else if m.text.is_empty() { continue } }
         out.push(u)
     }
     out
@@ -767,4 +776,7 @@ pub fn Store.recall(mut s: Store, all: Vec<rocketchat.memory.Unsent>) {
 }
 
 /// A message is on its way to the server.
-pub fn Store.is_sending(s: Store) -> bool { s.unsent.any { m => m.delivery is .Sending } }
+pub fn Store.is_sending(s: Store) -> bool { !s.edits.is_empty() || s.unsent.any { m => m.delivery is .Sending } }
+
+/// The changes whose answer has not come: the room, the message and its new text.
+pub fn Store.changing(s: Store) -> Vec<(str, str, str)> { s.edits.clone() }

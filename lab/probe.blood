@@ -45,7 +45,7 @@ priv fn pump(mut b: Bench, news: std.sync.Channel<rocketchat.desk.Told>, tasks: 
         if left <= 0 { return false }
         if news.recv_timeout(left.to_u64() * 1_000_000) is .Ok(told) {
             if told.news is .Refused { why, .. } { std.sys.Stdio.eprintln("      account ${told.number}: $why") }
-            if told.news is .Paused { secs: rest } { std.sys.Stdio.eprintln("      account ${told.number}: the server allows no more calls for $rest s. Run the probe again in a minute.") }
+            if told.news is .Paused { secs: rest, .. } { std.sys.Stdio.eprintln("      account ${told.number}: the server allows no more calls for $rest s. Run the probe again in a minute.") }
             if told.news is .Picture { w, h, .. } { b.picture = "$w by $h" }
             if told.number == b.account.number { b.store.hear(told.news.clone(), rocketchat.desk.now()) }
         }
