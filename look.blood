@@ -117,6 +117,10 @@ priv fn Wall.at(w: Wall, dark: bool, i: u64, y: f32) -> ui.Color {
     ui.Color { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: 1.0 }
 }
 
+/// Moves the inner columns off the grid of pixels, in points. In a window of 8 by 5, as at the first start, the shared
+/// edge of two triangles would run through the middle of pixels, and rounding left some to neither: dark lines.
+priv const ASIDE: f32 = 0.13
+
 /// Paints the wall between two heights of the open box, from one strength to another. The box is as large as the window.
 /// Drawn once whole, and once more over the text that has to fade out before an edge.
 pub fn paint_wall(mut v: ui.View<ergol.app.Msg>, w: Wall, dark: bool, size: ui.Size, from: f32, to: f32, a: f32, b: f32, rows: u64 = WALL_ROWS) {
@@ -126,7 +130,8 @@ pub fn paint_wall(mut v: ui.View<ergol.app.Msg>, w: Wall, dark: bool, size: ui.S
         for i in 0..WALL_COLS + 1 {
             let (x, t) = (i.to_f32() / WALL_COLS.to_f32(), j.to_f32() / rows.to_f32())
             let y = from + (to - from) * t
-            points.push((x * size.w, y, w.at(dark, i, y / size.h).with_alpha(a + (b - a) * t)))
+            let aside = if i > 0 && i < WALL_COLS { ASIDE } else { 0.0 }
+            points.push((x * size.w + aside, y, w.at(dark, i, y / size.h).with_alpha(a + (b - a) * t)))
         }
     }
     let wide = WALL_COLS + 1
