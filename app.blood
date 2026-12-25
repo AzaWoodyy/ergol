@@ -320,3 +320,10 @@ pub fn State.look_around(mut s: State) {
 pub fn State.open_named(mut s: State, name: str) {
     for r in s.store.screen.rooms.clone() { if r.name == name { intend(mut s, .OpenRoom { room: r.id.clone() }); return } }
 }
+
+/// Opens the last thread of the open room. Returns whether there was one.
+pub fn State.open_last_thread(mut s: State) -> bool {
+    let found: Option<rocketchat.model.Intent> = .None
+    for m in s.store.screen.timeline.messages { if m.replies > 0 { found = .Some(.OpenThread { room: m.room.clone(), message: m.id.clone() }) } }
+    if found is .Some(intent) { intend(mut s, intent); true } else { false }
+}

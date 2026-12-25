@@ -5,8 +5,8 @@ namespace rocketchat
 priv const LEAVE_MS: i64 = 3_000
 
 /// `--shot FILE` saves the window as a PNG after some seconds and quits. `--after SECS` says how many, `--room NAME`
-/// opens a room first, `--light` and `--dark` pick the theme.
-priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", dark: Option<bool> = .None }
+/// opens a room first and `--thread` its last thread, `--light` and `--dark` pick the theme.
+priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", thread: bool = false, dark: Option<bool> = .None }
 
 priv fn options(args: Vec<str>) -> Options {
     let o = Options {}
@@ -16,6 +16,7 @@ priv fn options(args: Vec<str>) -> Options {
             "--shot" => o.shot = next
             "--after" => o.after = (std.num.parse_u64(next ?? "") catch { std.Malformed { .. } => 4, std.Overflow { .. } => 4 }).to_i64()
             "--room" => o.room = next ?? ""
+            "--thread" => o.thread = true
             "--light" => o.dark = .Some(false)
             "--dark" => o.dark = .Some(true)
             _ => {}
@@ -129,6 +130,7 @@ pub fn main() -> u8 {
                 if settle(mut r, mut s.thread_feed, rocketchat.view.feed_id(true)) || moved { r.invalidate(ui.app.MAIN) }
                 s.look_around()
                 if !o.room.is_empty() && s.store.screen.room.is_empty() { s.open_named(o.room) }
+                if o.thread && s.open_last_thread() { o.thread = false }
                 if o.shot is .Some(path) && s.now > opened + o.after * 1000 {
                     let saved = false
                     let _ = r.with_window(ui.app.MAIN) { mut w => saved = w.screenshot(path) }
