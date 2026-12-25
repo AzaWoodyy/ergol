@@ -1,0 +1,216 @@
+/// The markdown of Rocket.Chat, read into blocks and pieces the window can draw. One star is bold here and one
+/// underscore italic. No sign is lost: what does not close stays as it was typed.
+namespace rocketchat.markup
+
+@derive(Eq, Show, Copy)
+pub struct Marks { pub bold: bool = false, pub italic: bool = false, pub strike: bool = false, pub code: bool = false }
+
+@derive(Eq, Show)
+pub enum Link {
+    None
+    /// A page on the web.
+    Page { url: str }
+    /// A person, without the @.
+    Person { username: str }
+    /// A channel, without the #.
+    Room { name: str }
+}
+
+/// A run of text that looks the same.
+@derive(Eq, Show)
+pub struct Piece { pub text: str, pub marks: Marks = Marks {}, pub link: Link = .None }
+
+@derive(Eq, Show)
+pub enum Block {
+    Line { pieces: Vec<Piece> }
+    Heading { level: u64, pieces: Vec<Piece> }
+    Quote { pieces: Vec<Piece> }
+    /// `mark` is a bullet, a number or a box.
+    Item { mark: str, pieces: Vec<Piece> }
+    Code { text: str }
+}
+
+/// The start of a list entry: its mark and where its text begins.
+priv fn item(line: str) -> Option<(str, u64)> {
+    let at: u64 = 0
+    while at < line.len() && line.byte(at) == ' ' { at += 1 }
+    let rest: str = line[at..line.len()]
+    if rest.starts_with("- [ ] ") { return .Some(("☐", at + 6)) }
+    if rest.starts_with("- [x] ") { return .Some(("☑", at + 6)) }
+    if rest.starts_with("- ") || rest.starts_with("* ") { return .Some(("•", at + 2)) }
+    let digits: u64 = 0
+    while digits < rest.len() && rest.byte(digits) >= '0' && rest.byte(digits) <= '9' { digits += 1 }
+    if digits > 0 && digits < 10 && rest[digits..rest.len()].starts_with(". ") { return .Some((rest[0..digits + 1].clone(), at + digits + 2)) }
+    .None
+}
+
+pub fn blocks(text: str) -> Vec<Block> {
+    let out: Vec<Block> = []
+    let lines = text.split("\n")
+    let i: u64 = 0
+    while i < lines.len() {
+        let line = lines[i]
+        i += 1
+        if line.trim().starts_with("```") {
+            let end = i
+            while end < lines.len() && lines[end].trim() != "```" { end += 1 }
+            if end < lines.len() {
+                out.push(.Code { text: std.text.join(lines[i..end].to_vec(), "\n") })
+                i = end + 1
+                continue
+            }
+        }
+        let level: u64 = 0
+        while level < line.len() && line.byte(level) == '#' { level += 1 }
+        if level > 0 && level <= 4 && level < line.len() && line.byte(level) == ' ' { out.push(.Heading { level, pieces: pieces(line[level + 1..line.len()].clone()) }) }
+        else if line.starts_with(">") { out.push(.Quote { pieces: pieces(line[1..line.len()].trim()) }) }
+        else if item(line) is .Some((mark, at)) { out.push(.Item { mark, pieces: pieces(line[at..line.len()].clone()) }) }
+        else { out.push(.Line { pieces: pieces(line) }) }
+    }
+    out
+}
+
+priv fn is_word(b: u8) -> bool { (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b >= 128 }
+priv fn is_name(b: u8) -> bool { is_word(b) || b == '.' || b == '-' || b == '_' }
+
+/// Where the closing `sign` is for text that starts at `from`, on the same line and around at least one letter.
+priv fn close(s: str, from: u64, sign: str) -> Option<u64> {
+    if from >= s.len() || s.byte(from) == ' ' { return .None }
+    let at = s.find_from(sign, from) catch { NotFound { .. } => return .None }
+    if at == from { return .None }
+    // An underscore inside a word, as in some_name, is a letter.
+    if sign.byte(0) == '_' && at + sign.len() < s.len() && is_word(s.byte(at + sign.len())) { return close_after(s, from, at + sign.len(), sign) }
+    .Some(at)
+}
+
+priv fn close_after(s: str, from: u64, next: u64, sign: str) -> Option<u64> {
+    let at = next
+    loop {
+        at = s.find_from(sign, at) catch { NotFound { .. } => return .None }
+        let end = at + sign.len()
+        if end >= s.len() || !is_word(s.byte(end)) { return if at > from { .Some(at) } else { .None } }
+        at = end
+    }
+}
+
+/// The end of the address that starts at `at`. What closes a sentence is not part of it.
+priv fn address_end(s: str, at: u64) -> u64 {
+    let end = at
+    let open: u64 = 0
+    while end < s.len() {
+        let b = s.byte(end)
+        if b <= ' ' || b == '<' || b == '>' || b == '"' || b == '`' || b == '|' { break }
+        if b == '(' { open += 1 }
+        if b == ')' { if open == 0 { break }; open -= 1 }
+        end += 1
+    }
+    while end > at {
+        let b = s.byte(end - 1)
+        if !(b == '.' || b == ',' || b == ';' || b == ':' || b == '!' || b == '?' || b == '*' || b == '_' || b == '~' || b == '\'') { break }
+        end -= 1
+    }
+    end
+}
+
+priv fn web(s: str) -> bool { s.starts_with("https://") || s.starts_with("http://") }
+
+/// The pieces of one line.
+pub fn pieces(line: str) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    read(line, Marks {}, mut out)
+    out
+}
+
+priv fn read(s: str, marks: Marks, mut out: Vec<Piece>) {
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let b = s.byte(at)
+        // Inside a letter of several bytes, where nothing starts.
+        if b >= 128 { at += 1; continue }
+        let before: u8 = if at == 0 { ' ' } else { s.byte(at - 1) }
+        let rest: str = s[at..s.len()]
+        let next = at
+        let got: Vec<Piece> = []
+        if b == '`' {
+            if close(s, at + 1, "`") is .Some(end) {
+                let code = marks
+                code.code = true
+                got.push(Piece { text: s[at + 1..end].clone(), marks: code })
+                next = end + 1
+            }
+        } else if b == '*' || b == '~' || (b == '_' && !is_word(before)) {
+            let sign: str = s[at..at + 1]
+            let twice = "$sign$sign"
+            let wide: u64 = if rest.starts_with(twice) { 2 } else { 1 }
+            if close(s, at + wide, if wide == 2 { twice } else { sign.clone() }) is .Some(end) {
+                let inner = marks
+                if b == '*' { inner.bold = true } else if b == '~' { inner.strike = true } else { inner.italic = true }
+                read(s[at + wide..end].clone(), inner, mut got)
+                next = end + wide
+            }
+        } else if b == '[' {
+            if close(s, at + 1, "](") is .Some(mid) {
+                let end = address_end(s, mid + 2)
+                let url: str = s[mid + 2..end]
+                if end < s.len() && s.byte(end) == ')' && web(url) {
+                    let label: str = s[at + 1..mid]
+                    // A label that looks like an address must not hide another one.
+                    got.push(Piece { text: if label.contains("://") || label.starts_with("www.") { url.clone() } else { label.clone() }, marks, link: .Page { url: url.clone() } })
+                    next = end + 1
+                }
+            }
+        } else if b == 'h' && !is_word(before) && web(rest) {
+            let end = address_end(s, at)
+            if end > at + 8 {
+                let url: str = s[at..end]
+                got.push(Piece { text: url.clone(), marks, link: .Page { url: url.clone() } })
+                next = end
+            }
+        } else if (b == '@' || b == '#') && !is_name(before) && before != '/' {
+            let end = at + 1
+            while end < s.len() && is_name(s.byte(end)) { end += 1 }
+            while end > at + 1 && s.byte(end - 1) == '.' { end -= 1 }
+            if end > at + 1 {
+                let name: str = s[at + 1..end]
+                got.push(Piece { text: s[at..end].clone(), marks, link: if b == '@' { .Person { username: name.clone() } } else { .Room { name: name.clone() } } })
+                next = end
+            }
+        }
+        if next == at { at += 1; continue }
+        if at > from { out.push(Piece { text: rocketchat.emoji.show(s[from..at].clone()), marks }) }
+        for p in got { out.push(p.clone()) }
+        at = next
+        from = next
+    }
+    if from < s.len() { out.push(Piece { text: rocketchat.emoji.show(s[from..s.len()].clone()), marks }) }
+}
+
+/// Whether every piece looks like plain text, so that nothing has to be set piece by piece.
+pub fn is_plain(pieces: Vec<Piece>) -> bool { pieces.len() == 0 || (pieces.len() == 1 && pieces[0].marks == Marks {} && pieces[0].link is .None) }
+
+/// The text alone.
+pub fn words(pieces: Vec<Piece>) -> str {
+    let out = ""
+    for p in pieces { out.push(p.text) }
+    out
+}
+
+/// `text` without its signs, for a place that shows no marks.
+pub fn flat(text: str) -> str {
+    let lines: Vec<str> = []
+    for b in blocks(text) {
+        lines.push(match b {
+            .Line { pieces } | .Heading { pieces, .. } | .Quote { pieces } => words(pieces)
+            .Item { mark, pieces } => "$mark ${words(pieces)}"
+            .Code { text: code } => code.clone()
+        })
+    }
+    std.text.join(lines, "\n")
+}
+
+/// The first `n` lines of `text`, and a sign when there are more.
+pub fn some(text: str, n: u64) -> str {
+    let lines = text.split("\n")
+    if lines.len() <= n { text.clone() } else { "${std.text.join(lines[0..n].to_vec(), "\n")}…" }
+}

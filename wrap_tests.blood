@@ -1,0 +1,47 @@
+namespace rocketchat.wrap
+
+/// Every letter is one point wide.
+priv fn wide(s: str) -> f32 {
+    let n: f32 = 0.0
+    for _ in s.chars() { n += 1.0 }
+    n
+}
+
+priv fn shown(text: str, width: f32) -> str {
+    let all: Vec<str> = []
+    for l in lines(text, width, { s => wide(s) }) { all.push(text[l.start..l.end].clone()) }
+    std.text.join(all, "|")
+}
+
+test "lines break at spaces, and a word longer than a line between letters" {
+    assert shown("", 5.0) == ""
+    assert shown("one two three", 7.0) == "one two |three"
+    assert shown("one\n\ntwo", 7.0) == "one||two"
+    assert shown("éééééééé a", 5.0) == "ééééé|ééé a"
+    assert shown("a bcdefgh", 4.0) == "a |bcde|fgh"
+}
+
+test "a caret and a click meet at the same place" {
+    let text = "one two three"
+    let all = lines(text, 7.0, { s => wide(s) })
+    assert line_at(all, 7) == 0
+    assert line_at(all, 8) == 1
+    assert x_of(text, all[1], 10, { s => wide(s) }) == 2.0
+    assert nearest(stops(text, all[1], { s => wide(s) }), 2.2) == 10
+    assert nearest(stops(text, all[1], { s => wide(s) }), 99.0) == 13
+    // The space that ends a line leads to the next one, so a click stops before it.
+    assert nearest(stops(text, all[0], { s => wide(s) }), 99.0) == 7
+}
+
+test "pieces share a line, and marks do not cut a word" {
+    let set = flow(rocketchat.markup.pieces("un *gras*, fin"), 9.0, { s, _ => wide(s) })
+    let all: Vec<str> = []
+    for line in set { all.push(std.text.join(line.map({ r => "${r.piece}${r.text}" }), "/")) }
+    assert all == ["0un /1gras/2, ", "2fin"]
+}
+
+test "a long address goes on over several lines" {
+    let set = flow(rocketchat.markup.pieces("https://example.com/a/long/address"), 16.0, { s, _ => wide(s) })
+    assert set.len() == 3
+    for line in set { let w: f32 = 0.0; for r in line { w += r.width }; assert w <= 16.0 }
+}

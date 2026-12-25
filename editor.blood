@@ -1,0 +1,168 @@
+/// A text of several lines and its caret. Every place is a count of UTF-8 bytes and lies between two letters. The window
+/// knows where the lines break, so it turns a click or an arrow up into a place before it asks for a [[Step]].
+namespace rocketchat.editor
+
+/// How many steps back are kept.
+priv const PAST: u64 = 100
+/// Letters typed this close together, in milliseconds, are undone together.
+priv const TOGETHER_MS: i64 = 750
+
+@derive(Eq)
+pub enum Step {
+    Type { text: str }
+    /// Letters an input method still works on. They are not part of the text.
+    Compose { text: str }
+    /// Puts the caret somewhere. With `hold`, it then follows [[Step.Drag]] until [[Step.Release]].
+    Place { at: u64, extend: bool, hold: bool }
+    Span { from: u64, to: u64 }
+    Drag { at: u64 }
+    Release
+    Go { unit: ui.CaretUnit, right: bool, extend: bool }
+    Erase { unit: ui.CaretUnit, right: bool }
+    All
+    /// Removes what is selected.
+    Cut
+    Undo
+    Redo
+    Focus { on: bool }
+}
+
+@derive(Eq)
+priv struct Past { text: str, anchor: u64, caret: u64 }
+
+pub struct Editor {
+    pub text: str = ""
+    pub anchor: u64 = 0
+    pub caret: u64 = 0
+    pub composing: str = ""
+    pub focused: bool = false
+    /// The mouse is down and selects.
+    pub held: bool = false
+    /// The first line in sight, when there are more than fit.
+    pub top: u64 = 0
+    priv undo: Vec<Past> = []
+    priv redo: Vec<Past> = []
+    priv typed_at: i64 = 0
+}
+
+pub fn Editor.new() -> Editor { Editor {} }
+
+pub fn Editor.start(e: Editor) -> u64 { std.num.min(e.anchor, e.caret) }
+pub fn Editor.end(e: Editor) -> u64 { std.num.max(e.anchor, e.caret) }
+pub fn Editor.selected(e: Editor) -> str { e.text[e.start()..e.end()].clone() }
+
+/// Starts over with `text`, the caret at its end.
+pub fn Editor.set(mut e: Editor, text: str) {
+    e.text = clean(text)
+    e.anchor = e.text.len()
+    e.caret = e.anchor
+    e.composing = ""
+    e.top = 0
+    e.undo = []
+    e.redo = []
+    e.typed_at = 0
+}
+
+/// One kind of line end, and nothing a person cannot see.
+pub fn clean(text: str) -> str {
+    let out = ""
+    for c in text.replace("\r\n", "\n").replace("\r", "\n").chars() {
+        if c == '\t' { out.push("    ") } else if c == '\n' || (c >= 32 && (c < 127 || c >= 160)) { out.push_char(c) }
+    }
+    out
+}
+
+/// The line that holds `at`, without its end.
+pub fn line_of(text: str, at: u64) -> (u64, u64) {
+    let start = at
+    while start > 0 && text.byte(start - 1) != '\n' { start -= 1 }
+    let end = at
+    while end < text.len() && text.byte(end) != '\n' { end += 1 }
+    (start, end)
+}
+
+priv fn Editor.go(e: Editor, right: bool, unit: ui.CaretUnit) -> u64 {
+    if unit is .Line {
+        let (start, end) = line_of(e.text, e.caret)
+        return if right { end } else { start }
+    }
+    ui.edit_step(e.text, 0, e.text.len(), e.caret, right, unit)
+}
+
+/// Puts `text` in the place of `from..to`.
+pub fn Editor.replace(mut e: Editor, from: u64, to: u64, text: str, now: i64 = 0) {
+    if from == to && text.is_empty() { return }
+    let typing = now > 0 && from == to && now - e.typed_at < TOGETHER_MS && text != "\n"
+    if !typing {
+        e.undo.push(Past { text: e.text.clone(), anchor: e.anchor, caret: e.caret })
+        if e.undo.len() > PAST { e.undo = e.undo[1..e.undo.len()].to_vec() }
+    }
+    e.typed_at = if from == to { now } else { 0 }
+    e.redo = []
+    e.text = "${e.text[0..from]}$text${e.text[to..e.text.len()]}"
+    e.caret = from + text.len()
+    e.anchor = e.caret
+}
+
+priv fn Editor.travel(mut e: Editor, back: bool) {
+    let here = Past { text: e.text.clone(), anchor: e.anchor, caret: e.caret }
+    let there = if back { e.undo.pop() catch { NotFound { .. } => return } } else { e.redo.pop() catch { NotFound { .. } => return } }
+    if back { e.redo.push(here) } else { e.undo.push(here) }
+    e.text = there.text
+    e.anchor = there.anchor
+    e.caret = there.caret
+    e.typed_at = 0
+}
+
+/// `now` is in Unix milliseconds.
+pub fn Editor.step(mut e: Editor, step: Step, now: i64) {
+    if !(step is .Type { .. } | .Compose { .. }) { e.typed_at = 0 }
+    if !(step is .Compose { .. }) { e.composing = "" }
+    match step {
+        .Type { text } => e.replace(e.start(), e.end(), clean(text), now)
+        .Compose { text } => e.composing = clean(text)
+        .Place { at, extend, hold } => {
+            e.caret = ui.edit_snap(e.text, 0, e.text.len(), at)
+            if !extend { e.anchor = e.caret }
+            e.held = hold
+        }
+        .Span { from, to } => { e.anchor = from; e.caret = to; e.held = false }
+        .Drag { at } => if e.held { e.caret = ui.edit_snap(e.text, 0, e.text.len(), at) }
+        .Release => e.held = false
+        .Go { unit, right, extend } => {
+            // An arrow leaves a selection at its edge.
+            let to = if !extend && unit is .Grapheme && e.anchor != e.caret { if right { e.end() } else { e.start() } } else { e.go(right, unit) }
+            e.caret = to
+            if !extend { e.anchor = to }
+        }
+        .Erase { unit, right } => {
+            if e.anchor != e.caret { e.replace(e.start(), e.end(), ""); return }
+            let to = e.go(right, unit)
+            // At the edge of a line already, it takes the line break.
+            if to == e.caret { to = e.go(right, .Grapheme) }
+            e.replace(std.num.min(to, e.caret), std.num.max(to, e.caret), "")
+        }
+        .All => { e.anchor = 0; e.caret = e.text.len() }
+        .Cut => e.replace(e.start(), e.end(), "")
+        .Undo => e.travel(true)
+        .Redo => e.travel(false)
+        .Focus { on } => e.focused = on
+    }
+}
+
+/// The word right before the caret when it starts with `sign`, such as the `@al` someone is typing. The place is that
+/// of the sign.
+pub fn Editor.word_after(e: Editor, sign: u8) -> Option<(u64, str)> {
+    if e.anchor != e.caret { return .None }
+    let at = e.caret
+    while at > 0 {
+        let b = e.text.byte(at - 1)
+        if b == sign {
+            let alone = at == 1 || e.text.byte(at - 2) == ' ' || e.text.byte(at - 2) == '\n' || e.text.byte(at - 2) == '('
+            return if alone { .Some((at - 1, e.text[at..e.caret].clone())) } else { .None }
+        }
+        if b == ' ' || b == '\n' { return .None }
+        at -= 1
+    }
+    .None
+}

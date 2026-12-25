@@ -1,0 +1,65 @@
+namespace rocketchat.markup
+
+/// The pieces in one line: `b`, `i`, `s` and `c` for the marks, then the text.
+priv fn shown(line: str) -> str {
+    let all: Vec<str> = []
+    for p in pieces(line) {
+        let m = "${if p.marks.bold { "b" } else { "" }}${if p.marks.italic { "i" } else { "" }}${if p.marks.strike { "s" } else { "" }}${if p.marks.code { "c" } else { "" }}"
+        let l = match p.link { .None => "", .Page { url } => "->$url", .Person { username } => "->@$username", .Room { name } => "->#$name" }
+        all.push("$m[${p.text}]$l")
+    }
+    std.text.join(all, "")
+}
+
+test "one sign or two mean the same, as on the server" {
+    assert shown("Un *gras* et **gras**, _ital_ et __ital__") == "[Un ]b[gras][ et ]b[gras][, ]i[ital][ et ]i[ital]"
+    assert shown("~barré~ ~~barré~~") == "s[barré][ ]s[barré]"
+    assert shown("*a b*c 2*3*4") == "b[a b][c 2]b[3][4]"
+    assert shown("*_les deux_*") == "bi[les deux]"
+}
+
+test "signs that do not close stay" {
+    assert shown("2 * 3 * 4 et snake_case_name et _a_b") == "[2 * 3 * 4 et snake_case_name et _a_b]"
+    assert shown("a ` b ** ~") == "[a ` b ** ~]"
+}
+
+test "nothing is read inside code" {
+    assert shown("`code *x*` fin") == "c[code *x*][ fin]"
+}
+
+test "addresses, people and channels are found and end where they should" {
+    assert shown("[un lien](https://example.com/a_b), fin https://example.com/x_y_z.") == "[un lien]->https://example.com/a_b[, fin ][https://example.com/x_y_z]->https://example.com/x_y_z[.]"
+    assert shown("(voir http://a.example/b)") == "[(voir ][http://a.example/b]->http://a.example/b[)]"
+    assert shown("@alice, #general et bob@mail.example") == "[@alice]->@alice[, ][#general]->#general[ et bob@mail.example]"
+    assert shown("[clic](javascript:alert(1)) [x](file:///etc/passwd)") == "[[clic](javascript:alert(1)) [x](file:///etc/passwd)]"
+}
+
+test "short names become emoji, but not in code" {
+    assert shown(":tada: `:tada:`") == "[🎉 ]c[:tada:]"
+}
+
+test "blocks follow the lines" {
+    let b = blocks("# Titre\n> cité *fort*\n- un\n2. deux\n```js\nlet a = *1*\n\nfin\n```\nfin\n#tag")
+    assert b == [
+        Block.Heading { level: 1, pieces: pieces("Titre") }
+        Block.Quote { pieces: pieces("cité *fort*") }
+        Block.Item { mark: "•", pieces: pieces("un") }
+        Block.Item { mark: "2.", pieces: pieces("deux") }
+        Block.Code { text: "let a = *1*\n\nfin" }
+        Block.Line { pieces: pieces("fin") }
+        Block.Line { pieces: pieces("#tag") }
+    ]
+}
+
+test "an open code block is text" {
+    assert blocks("```\na").len() == 2
+}
+
+test "a label cannot pass for another address" {
+    assert shown("[https://bank.example](https://evil.example)") == "[https://evil.example]->https://evil.example"
+}
+
+test "a long quote is cut" {
+    assert some("a\nb", 2) == "a\nb"
+    assert some("a\nb\nc", 2) == "a\nb…"
+}

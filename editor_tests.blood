@@ -1,0 +1,83 @@
+namespace rocketchat.editor
+
+priv fn with(text: str) -> Editor {
+    let e = Editor {}
+    e.set(text)
+    e
+}
+
+test "typing goes on the line, a break starts another, and one undo takes a whole word" {
+    let e = with("")
+    for letter in ["h", "e", "y"] { e.step(.Type { text: letter.clone() }, 1_000) }
+    e.step(.Type { text: "\n" }, 1_100)
+    e.step(.Type { text: "é" }, 1_200)
+    assert e.text == "hey\né"
+    e.step(.Undo, 0)
+    assert e.text == "hey"
+    e.step(.Undo, 0)
+    assert e.text == ""
+    e.step(.Redo, 0)
+    e.step(.Redo, 0)
+    assert e.text == "hey\né"
+}
+
+test "a caret never lands inside a letter" {
+    let e = with("a👩‍🚀b")
+    e.step(.Go { unit: .Grapheme, right: false, extend: false }, 0)
+    e.step(.Go { unit: .Grapheme, right: false, extend: false }, 0)
+    assert e.caret == 1
+    e.step(.Place { at: 3, extend: false, hold: false }, 0)
+    assert e.caret == 1
+    e.step(.Erase { unit: .Grapheme, right: true }, 0)
+    assert e.text == "ab"
+}
+
+test "the edges of a line are its own, and a delete at its start joins it to the one above" {
+    let e = with("one\ntwo\nthree")
+    e.step(.Place { at: 5, extend: false, hold: false }, 0)
+    e.step(.Go { unit: .Line, right: true, extend: false }, 0)
+    assert e.caret == 7
+    e.step(.Go { unit: .Line, right: false, extend: true }, 0)
+    assert e.selected() == "two"
+    e.step(.Go { unit: .Grapheme, right: false, extend: false }, 0)
+    assert e.caret == 4
+    e.step(.Erase { unit: .Line, right: false }, 0)
+    assert e.text == "onetwo\nthree"
+}
+
+test "what is typed or pasted replaces the selection, without tabs and hidden signs" {
+    let e = with("old text")
+    e.step(.All, 0)
+    e.step(.Type { text: "a\tb\r\nc\u{7}" }, 0)
+    assert e.text == "a    b\nc"
+    e.step(.Undo, 0)
+    assert e.selected() == "old text"
+}
+
+test "letters being composed stay out of the text" {
+    let e = with("caf")
+    e.step(.Compose { text: "´" }, 0)
+    assert e.text == "caf"
+    assert e.composing == "´"
+    e.step(.Type { text: "é" }, 0)
+    assert e.text == "café"
+    assert e.composing == ""
+}
+
+test "a name is being typed only right after a sign that stands alone" {
+    assert with("hello @al").word_after('@') == .Some((6, "al"))
+    assert with("@").word_after('@') == .Some((0, ""))
+    assert with("me@al").word_after('@') == .None
+    assert with("@al ").word_after('@') == .None
+}
+
+test "a held mouse selects, and a loose one does not" {
+    let e = with("one two")
+    e.step(.Drag { at: 2 }, 0)
+    assert e.caret == 7
+    e.step(.Place { at: 0, extend: false, hold: true }, 0)
+    e.step(.Drag { at: 3 }, 0)
+    e.step(.Release, 0)
+    e.step(.Drag { at: 5 }, 0)
+    assert e.selected() == "one"
+}
