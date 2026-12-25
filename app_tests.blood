@@ -555,6 +555,12 @@ test "a quiet second changes nothing, and a second that does something says so" 
     assert !s.tick()
     s.now += 60_000
     assert s.tick() && s.store.screen.typing.is_empty() && !s.tick()
+    // Behind another server, that shows nowhere.
+    s.shown = false
+    tell(mut s, .Typing { room: "a", username: "bob", on: true })
+    s.now += 60_000
+    assert !s.tick() && s.store.screen.typing.is_empty()
+    s.shown = true
     // The dates of the messages move at midnight.
     s.now += 86_400_000
     assert s.tick() && !s.tick()

@@ -992,7 +992,10 @@ pub fn State.tick(mut s: State) -> bool {
     if s.ask_rooms_at > 0 && s.now >= s.ask_rooms_at { s.ask_rooms_at = 0; s.store.jobs.push(.Rooms) }
     // At midnight, « Aujourd’hui » becomes « Hier ».
     let day = std.mem.replace(mut s.day, rocketchat.clock.day(s.now, s.zone_ms))
-    typing || s.day != day || s.count != asked
+    let differs = typing || s.day != day || s.count != asked
+    if differs { watch(mut s) }
+    // A server in the back changes nothing on screen here.
+    differs && s.shown
 }
 
 /// Whether [[Msg.Tick]] has to come often.

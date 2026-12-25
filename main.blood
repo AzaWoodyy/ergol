@@ -259,15 +259,16 @@ pub fn main() -> u8 {
             let last: u64 = 0
             // When the clocks ran last. A quiet window wakes for them, and draws nothing.
             let ticked: u64 = 0
-            r.set_idle_wait_ms(TICK_MS)
             loop {
                 if (try ui.desktop.Host.poll_notification_click()) is .Ok(.Some(id)) { h.go_to(id); r.invalidate(ui.app.MAIN); rocketchat.bell.ring(pipe.write) }
                 h.look(rocketchat.desk.now(), rocketchat.mac.is_active())
-                // A wait may end a little early.
-                if std.sys.Clock.now() - ticked >= TICK_MS * 900_000 {
+                let since = (std.sys.Clock.now() - ticked) / 1_000_000
+                if since >= TICK_MS {
                     ticked = std.sys.Clock.now()
+                    since = 0
                     if h.tick() { rocketchat.bell.ring(pipe.write) }
                 }
+                r.set_idle_wait_ms(TICK_MS - since)
                 if h.badge() != badge {
                     badge = h.badge()
                     if (try ui.desktop.Host.set_dock_badge(if badge.is_empty() { .None } else { .Some(badge.clone()) })).is_err() { std.sys.Stdio.eprintln("rocketchat: the Dock took no badge") }
@@ -275,7 +276,8 @@ pub fn main() -> u8 {
                 for (slot, e) in h.errands() {
                     if h.servers.find_index({ s => s.slot == slot }) is .Some(i) { use_window(e, mut r, mut h.servers[i]) } else { let_go(e, mut r) }
                     run_errand(e, mut h, orders[slot], place)
-                    r.invalidate(ui.app.MAIN)
+                    // Drafts of the last run may show now.
+                    if e is .Recall { .. } { r.invalidate(ui.app.MAIN) }
                 }
                 if h.servers[h.at].dark != dark {
                     dark = h.servers[h.at].dark

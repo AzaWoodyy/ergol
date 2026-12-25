@@ -142,8 +142,7 @@ pub fn Hub.receive(mut h: Hub, told: rocketchat.desk.Told) {
     }
 }
 
-/// Lets every server do what is due. Returns whether the window has to change for it. Those that do not show have clocks
-/// too, and their badges show.
+/// Lets every server do what is due, also those that do not show. Returns whether the window has to change for it.
 pub fn Hub.tick(mut h: Hub) -> bool {
     let out = false
     for s in mut h.servers { if s.tick() { out = true } }
