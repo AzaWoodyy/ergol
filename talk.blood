@@ -23,6 +23,8 @@ priv fn id_of(s: rocketchat.app.State, username: str) -> str {
 priv enum Part {
     Lines { pieces: Vec<rocketchat.markup.Piece>, lines: Vec<Vec<rocketchat.wrap.Run>>, size: f32, bar: bool, mark: str }
     Code { text: str, width: f32 }
+    /// Empty lines in a row, as one space: a message can be thousands of them.
+    Gap { lines: u64 }
 }
 
 /// The text of a message cut into lines, and how wide the widest is.
@@ -50,7 +52,10 @@ priv fn is_hot(s: rocketchat.app.State, username: str) -> bool { username == s.s
 
 priv fn lay(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, text: str, width: f32) -> Laid {
     let out = Laid { parts: [], width: 0.0 }
-    for b in rocketchat.markup.blocks(rocketchat.emoji.show(text)) {
+    let empty: u64 = 0
+    for b in rocketchat.markup.blocks(text) {
+        if b is .Line { pieces } && pieces.is_empty() { empty += 1; continue }
+        if empty > 0 { out.parts.push(.Gap { lines: empty }); empty = 0 }
         let (pieces, size, bar, mark): (Vec<rocketchat.markup.Piece>, f32, bool, str) = match b {
             .Code { text: code } => {
                 let w: f32 = 0.0
@@ -75,6 +80,7 @@ priv fn lay(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, text: s
         for l in lines { let w: f32 = aside; for r in l { w += r.width }; out.width = std.num.max(out.width, std.f32.ceil(w)) }
         out.parts.push(.Lines { pieces, lines, size, bar, mark })
     }
+    if empty > 0 { out.parts.push(.Gap { lines: empty }) }
     out
 }
 
@@ -87,6 +93,7 @@ priv fn draw_text(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l
     v.col("text", ui.Box { w: .Hug }) { mut v =>
         for i in 0..laid.parts.len() {
             match laid.parts[i] {
+                .Gap { lines } => v.row_ix(i, ui.Box { w: .Fixed(1.0), h: .Fixed(22.0 * lines.to_f32()) }) { _ => }
                 .Code { text, width } => v.col_ix(i, ui.Box { w: .Fixed(width), pad: ui.Insets.xy(0.0, 4.0) }) { mut v =>
                     v.col("c", ui.Box { w: .Fill, pad: ui.Insets.xy(12.0, 8.0), style: fill(mut v, t.code, 10.0) }) { mut v => v.text_box("t", text, .Fill, .Hug, ink(mut v, 13.0, ui.FACE_MONO, t.ink)) }
                 }
@@ -128,7 +135,7 @@ priv fn only_emoji(text: str) -> bool {
 }
 
 priv fn together(a: rocketchat.model.Message, b: rocketchat.model.Message, zone_ms: i64) -> bool {
-    !a.system && !b.system && a.author.username == b.author.username && b.at - a.at <= TOGETHER_MS && a.replies == 0 && rocketchat.clock.day(a.at, zone_ms) == rocketchat.clock.day(b.at, zone_ms)
+    !a.system && !b.system && a.author.username == b.author.username && b.at.saturating_sub(a.at) <= TOGETHER_MS && a.replies == 0 && rocketchat.clock.day(a.at, zone_ms) == rocketchat.clock.day(b.at, zone_ms)
 }
 
 priv fn answers(n: u64) -> str { if n == 1 { "1 réponse" } else { "$n réponses" } }

@@ -533,7 +533,7 @@ pub fn State.holds(s: State, thread: bool) -> Vec<(u64, str)> {
 pub fn State.waiting(s: State) -> (u64, bool) {
     let n: u64 = 0
     let some = false
-    for r in s.store.screen.rooms { if !r.muted { n += r.unread; some = some || r.alert } }
+    for r in s.store.screen.rooms { if !r.muted { n = n.saturating_add(r.unread); some = some || r.alert } }
     (n, some)
 }
 

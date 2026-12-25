@@ -6,12 +6,12 @@ priv const DAY_MS: i64 = 86_400_000
 priv const DAYS: [str; 7] = ["Jeudi", "Vendredi", "Samedi", "Dimanche", "Lundi", "Mardi", "Mercredi"]
 priv const MONTHS: [str; 12] = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
 
-pub fn day(at: i64, zone_ms: i64) -> i64 { (at + zone_ms) / DAY_MS }
+pub fn day(at: i64, zone_ms: i64) -> i64 { at.saturating_add(zone_ms) / DAY_MS }
 
 priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
 
 pub fn hour(at: i64, zone_ms: i64) -> str {
-    let minutes = ((at + zone_ms) % DAY_MS) / 60_000
+    let minutes = ((at.saturating_add(zone_ms) % DAY_MS + DAY_MS) % DAY_MS) / 60_000
     "${two(minutes / 60)}:${two(minutes % 60)}"
 }
 
@@ -20,9 +20,9 @@ pub fn date(at: i64, now: i64, zone_ms: i64) -> str {
     let ago = day(now, zone_ms) - day(at, zone_ms)
     if ago <= 0 { return "Aujourd’hui" }
     if ago == 1 { return "Hier" }
-    if ago < 7 { return DAYS[(day(at, zone_ms) % 7).to_u64()].clone() }
+    if ago < 7 { return DAYS[std.num.max(day(at, zone_ms) % 7, 0).to_u64()].clone() }
     // Such as 2026-12-25T10:00:00Z.
-    let parts = std.time.format_rfc3339(std.time.Timestamp { ns: (at + zone_ms) * 1_000_000 }).split("T")[0].split("-")
+    let parts = std.time.format_rfc3339(std.time.Timestamp { ns: std.num.clamp(at.saturating_add(zone_ms), 0, rocketchat.wire.LATEST) * 1_000_000 }).split("T")[0].split("-")
     if parts.len() != 3 { return "" }
     let month = std.num.parse_u64(parts[1]) catch { std.Malformed { .. } => 1, std.Overflow { .. } => 1 }
     let day = std.num.parse_u64(parts[2]) catch { std.Malformed { .. } => 1, std.Overflow { .. } => 1 }

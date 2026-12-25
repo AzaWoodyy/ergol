@@ -137,7 +137,7 @@ priv fn talk(session: rocketchat.web.Obj, a: rocketchat.desk.Account, orders: st
                 for (id, stream, key) in streams { say(line, rocketchat.ddp.subscribe(id, stream, key), orders)? }
             }
             .Ready { ids } => {
-                for (id, _, _) in streams { if ids.contains(id) { missing -= 1; if missing == 0 {
+                for (id, _, _) in streams { if ids.contains(id) { missing = missing.saturating_sub(1); if missing == 0 && !lived {
                     lived = true
                     follow(line, watched, rooms, orders)?
                     watched = rooms.clone()

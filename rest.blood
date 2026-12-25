@@ -20,7 +20,7 @@ priv fn param(s: str) -> str {
 }
 
 /// The server reads dates as text.
-priv fn date(ms: i64) -> str { param(std.time.format_rfc3339(std.time.Timestamp { ns: ms * 1_000_000 })) }
+priv fn date(ms: i64) -> str { param(std.time.format_rfc3339(std.time.Timestamp { ns: std.num.clamp(ms, 0, rocketchat.wire.LATEST) * 1_000_000 })) }
 
 priv fn family(kind: rocketchat.model.RoomKind) -> str { match kind { .Channel => "channels", .Private => "groups", .Direct => "im" } }
 

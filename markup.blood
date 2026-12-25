@@ -48,6 +48,8 @@ pub fn blocks(text: str) -> Vec<Block> {
     let out: Vec<Block> = []
     let lines = text.split("\n")
     let i: u64 = 0
+    // No fence closes from here on, so none is looked for again.
+    let open = false
     while i < lines.len() {
         let line = lines[i]
         i += 1
@@ -56,7 +58,7 @@ pub fn blocks(text: str) -> Vec<Block> {
             out.push(.Code { text: bare[3..bare.len() - 3].clone() })
             continue
         }
-        if bare.starts_with("```") {
+        if !open && bare.starts_with("```") {
             let end = i
             while end < lines.len() && lines[end].trim() != "```" { end += 1 }
             if end < lines.len() {
@@ -64,6 +66,7 @@ pub fn blocks(text: str) -> Vec<Block> {
                 i = end + 1
                 continue
             }
+            open = true
         }
         let level: u64 = 0
         while level < line.len() && line.byte(level) == '#' { level += 1 }
@@ -78,13 +81,18 @@ pub fn blocks(text: str) -> Vec<Block> {
 priv fn is_word(b: u8) -> bool { (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b >= 128 }
 priv fn is_name(b: u8) -> bool { is_word(b) || b == '.' || b == '-' || b == '_' }
 
-/// Where the closing `sign` is for text that starts at `from`, on the same line and around at least one letter.
-priv fn close(s: str, from: u64, sign: str) -> Option<u64> {
-    if from >= s.len() || s.byte(from) == ' ' { return .None }
-    let at = s.find_from(sign, from) catch { NotFound { .. } => return .None }
+/// Where the closing `sign` is for text that starts at `from`, on the same line and around at least one letter. A sign
+/// that does not close from there on goes in `lone`: a line of a thousand of them is read once, not a thousand times.
+priv fn close(s: str, from: u64, sign: str, mut lone: Vec<str>) -> Option<u64> {
+    if from >= s.len() || s.byte(from) == ' ' || lone.contains(sign) { return .None }
+    let at = s.find_from(sign, from) catch { NotFound { .. } => { lone.push(sign.clone()); return .None } }
     if at == from { return .None }
     // An underscore inside a word, as in some_name, is a letter.
-    if sign.byte(0) == '_' && at + sign.len() < s.len() && is_word(s.byte(at + sign.len())) { return close_after(s, from, at + sign.len(), sign) }
+    if sign.byte(0) == '_' && at + sign.len() < s.len() && is_word(s.byte(at + sign.len())) {
+        let end = close_after(s, from, at + sign.len(), sign)
+        if end is .None { lone.push(sign.clone()) }
+        return end
+    }
     .Some(at)
 }
 
@@ -102,7 +110,8 @@ priv fn close_after(s: str, from: u64, next: u64, sign: str) -> Option<u64> {
 priv fn address_end(s: str, at: u64) -> u64 {
     let end = at
     let open: u64 = 0
-    while end < s.len() {
+    let most = std.num.min(s.len(), at + LONGEST)
+    while end < most {
         let b = s.byte(end)
         if b <= ' ' || b == '<' || b == '>' || b == '"' || b == '`' || b == '|' { break }
         if b == '(' { open += 1 }
@@ -117,16 +126,37 @@ priv fn address_end(s: str, at: u64) -> u64 {
     end
 }
 
+/// No address is longer.
+priv const LONGEST: u64 = 4_096
+/// Marks inside marks, as deep as they are read.
+priv const DEEPEST: u64 = 8
+
 priv fn web(s: str) -> bool { s.starts_with("https://") || s.starts_with("http://") }
 
 /// The pieces of one line.
 pub fn pieces(line: str) -> Vec<Piece> {
     let out: Vec<Piece> = []
-    read(line, Marks {}, mut out)
+    read(line, Marks {}, mut out, 0)
     out
 }
 
-priv fn read(s: str, marks: Marks, mut out: Vec<Piece>) {
+/// The host of a web address.
+priv fn host(url: str) -> str {
+    let rest = url.replace("https://", "").replace("http://", "")
+    let end: u64 = 0
+    while end < rest.len() && !(rest.byte(end) == '/' || rest.byte(end) == '?' || rest.byte(end) == '#') { end += 1 }
+    rest[0..end].clone()
+}
+
+/// What a link shows. A label that looks like an address must not hide another one.
+priv fn label_of(move label: str, move url: str) -> str {
+    if label.contains("://") || label.starts_with("www.") { return url }
+    let to = host(url)
+    if label.contains(".") && !label.trim().contains(" ") && host(label.trim().lower()) != to.lower() { "$label ($to)" } else { label }
+}
+
+priv fn read(s: str, marks: Marks, mut out: Vec<Piece>, deep: u64) {
+    let lone: Vec<str> = []
     let from: u64 = 0
     let at: u64 = 0
     while at < s.len() {
@@ -138,30 +168,29 @@ priv fn read(s: str, marks: Marks, mut out: Vec<Piece>) {
         let next = at
         let got: Vec<Piece> = []
         if b == '`' {
-            if close(s, at + 1, "`") is .Some(end) {
+            if close(s, at + 1, "`", mut lone) is .Some(end) {
                 let code = marks
                 code.code = true
                 got.push(Piece { text: s[at + 1..end].clone(), marks: code })
                 next = end + 1
             }
-        } else if b == '*' || b == '~' || (b == '_' && !is_word(before)) {
+        } else if deep < DEEPEST && (b == '*' || b == '~' || (b == '_' && !is_word(before))) {
             let sign: str = s[at..at + 1]
             let twice = "$sign$sign"
             let wide: u64 = if rest.starts_with(twice) { 2 } else { 1 }
-            if close(s, at + wide, if wide == 2 { twice } else { sign.clone() }) is .Some(end) {
+            if close(s, at + wide, if wide == 2 { twice } else { sign.clone() }, mut lone) is .Some(end) {
                 let inner = marks
                 if b == '*' { inner.bold = true } else if b == '~' { inner.strike = true } else { inner.italic = true }
-                read(s[at + wide..end].clone(), inner, mut got)
+                read(s[at + wide..end].clone(), inner, mut got, deep + 1)
                 next = end + wide
             }
         } else if b == '[' {
-            if close(s, at + 1, "](") is .Some(mid) {
+            if close(s, at + 1, "](", mut lone) is .Some(mid) && web(s[mid + 2..s.len()]) {
                 let end = address_end(s, mid + 2)
                 let url: str = s[mid + 2..end]
-                if end < s.len() && s.byte(end) == ')' && web(url) {
+                if end < s.len() && s.byte(end) == ')' {
                     let label: str = s[at + 1..mid]
-                    // A label that looks like an address must not hide another one.
-                    got.push(Piece { text: if label.contains("://") || label.starts_with("www.") { url.clone() } else { label.clone() }, marks, link: .Page { url: url.clone() } })
+                    got.push(Piece { text: label_of(label.clone(), url.clone()), marks, link: .Page { url: url.clone() } })
                     next = end + 1
                 }
             }

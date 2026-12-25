@@ -60,7 +60,8 @@ pub fn kind_of(name: str) -> str {
 pub fn size_of(bytes: u64) -> str {
     if bytes < 1000 { return "$bytes o" }
     if bytes < 1_000_000 { return "${(bytes + 500) / 1000} Ko" }
-    let tenths = (bytes + 50_000) / 100_000
+    // A stranger wrote this number.
+    let tenths = bytes.saturating_add(50_000) / 100_000
     "${tenths / 10},${tenths % 10} Mo"
 }
 

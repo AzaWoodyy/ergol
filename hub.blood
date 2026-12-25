@@ -146,7 +146,7 @@ priv fn Hub.list(mut h: Hub) {
 pub fn Hub.badge(h: Hub) -> str {
     let all: u64 = 0
     let any = false
-    for s in h.servers { let (n, some) = s.waiting(); all += n; any = any || some }
+    for s in h.servers { let (n, some) = s.waiting(); all = all.saturating_add(n); any = any || some }
     rocketchat.app.badge(all, any)
 }
 

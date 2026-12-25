@@ -324,7 +324,7 @@ priv fn find_people(mut s: Store, text: str) {
 priv fn compose(s: Store, move m: rocketchat.model.Message) -> rocketchat.model.Message {
     let t = if m.thread.is_empty() { s.screen.timeline } else { s.screen.replies }
     // Below everything, also when this Mac's clock is behind the server's.
-    if !t.messages.is_empty() { m.at = std.num.max(m.at, t.messages[t.messages.len() - 1].at + 1) }
+    if !t.messages.is_empty() { m.at = std.num.max(m.at, t.messages[t.messages.len() - 1].at.saturating_add(1)) }
     m.in_room = m.thread.is_empty()
     m.delivery = .Sending
     m
@@ -543,6 +543,9 @@ priv fn shut_lost(mut s: Store) {
     shut(mut s)
 }
 
+/// A message dated far ahead must not have the catch-up ask for the future.
+priv fn sober(mut s: Store, now: i64) { if s.heard > now + 86_400_000 { s.heard = now - 60_000 } }
+
 priv fn down(mut s: Store, link: rocketchat.model.Link) {
     s.signs = []
     s.screen.typing = []
@@ -559,6 +562,7 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
     match move news {
         .Connecting => s.screen.link = .Connecting
         .Offline { why } => {
+            sober(mut s, now)
             down(mut s, .Offline)
             // Without any room yet, the reason is all there is to show.
             if !s.screen.ready && s.trouble != why { s.trouble = why.clone(); s.screen.notice = why }

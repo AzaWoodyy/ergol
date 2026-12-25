@@ -39,11 +39,16 @@ priv fn count(v: std.json.Value, key: str) -> u64 { if v.get_view(key) is .Some(
 priv fn has(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(f) { !f.is_null() } else { false } }
 
 /// Unix milliseconds. REST writes a date as text, the realtime link as `{"$date": ms}`.
+/// Between 1970 and [[LATEST]], whatever the server says: what counts with it has room to.
 pub fn time(v: std.json.Value, key: str) -> i64 {
     let .Some(f) = v.get_view(key) else { return 0 }
-    if f.as_str_view() is .Some(iso) { return (std.time.parse_rfc3339(iso) catch { std.Malformed { .. } => return 0 }).ns / 1_000_000 }
-    if f.get_view("$$date") is .Some(ms) { ms.as_i64() ?? 0 } else { f.as_i64() ?? 0 }
+    let ms = if f.as_str_view() is .Some(iso) { (std.time.parse_rfc3339(iso) catch { std.Malformed { .. } => return 0 }).ns / 1_000_000 }
+        else if f.get_view("$$date") is .Some(ms) { ms.as_i64() ?? 0 } else { f.as_i64() ?? 0 }
+    std.num.clamp(ms, 0, LATEST)
 }
+
+/// The year 2200.
+pub const LATEST: i64 = 7_258_118_400_000
 
 /// Reads each entry of the list `v.key` with `read`, and leaves out those it refuses.
 priv fn each<T>(v: std.json.Value, key: str, read: std.json.Value -> Option<T>) -> Vec<T> {
@@ -74,7 +79,7 @@ pub fn seat(v: std.json.Value) -> Option<Seat> {
     .Some(Seat {
         room, kind, name: if label.is_empty() { text(v, "name") } else { label }
         open: !has(v, "open") || flag(v, "open")
-        unread: count(v, "unread"), mentions: count(v, "userMentions") + count(v, "groupMentions")
+        unread: count(v, "unread"), mentions: count(v, "userMentions").saturating_add(count(v, "groupMentions"))
         favorite: flag(v, "f"), muted: flag(v, "disableNotifications"), alert: flag(v, "alert"), seen_at: time(v, "ls")
     })
 }
@@ -159,12 +164,12 @@ priv fn reactions(v: std.json.Value) -> Vec<rocketchat.model.Reaction> {
 
 /// A quoting message starts with an empty link to the quoted one, which its attachment shows.
 pub fn without_quote_link(s: str) -> str {
-    let rest = s.clone()
-    while rest.starts_with("[ ](") {
-        let end = rest.find(")") catch { NotFound { .. } => break }
-        rest = rest[end + 1..rest.len()].trim()
+    let at: u64 = 0
+    while s[at..s.len()].starts_with("[ ](") {
+        at = 1 + (s.find_from(")", at) catch { NotFound { .. } => break })
+        while at < s.len() && s.byte(at) <= ' ' { at += 1 }
     }
-    rest
+    if at == 0 { s.clone() } else { s[at..s.len()].trim() }
 }
 
 /// `me` is the id of the person signed in: a star is theirs alone.
