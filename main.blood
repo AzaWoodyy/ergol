@@ -1,0 +1,21 @@
+namespace rocketchat
+
+@derive(Copy, Eq) enum Msg { Quit }
+@derive(Copy) struct State {}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(24.0) })
+    v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =>
+        v.text("title", "Rocket.Chat client", ui.StyleId.none())
+        v.button("quit", "Quit", .Quit)
+    }
+}
+
+fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg { .Quit => cmds.quit() }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } { ui.app.run("Rocket.Chat", 640.0, 400.0, State {}, draw, on) }
+}

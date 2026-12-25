@@ -1,0 +1,34 @@
+# Local Rocket.Chat test server, on the long-term support line 8.5.
+# Reachable from this Mac only. Wipe everything: docker compose down -v
+name: rocketchat-lab
+services:
+  mongo:
+    image: mongo:8.0
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.5"]
+    volumes: ["mongo:/data/db"]
+    healthcheck:
+      # Starts the one-node replica set on first run, then reports when it is primary.
+      test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status() } catch (e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}) }; if (!db.hello().isWritablePrimary) quit(1)"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+  rocketchat:
+    image: rocketchat/rocket.chat:8.5.7
+    depends_on:
+      mongo: { condition: service_healthy }
+    ports: ["127.0.0.1:3300:3000"]
+    environment:
+      ROOT_URL: http://localhost:3300
+      PORT: "3000"
+      MONGO_URL: mongodb://mongo:27017/rocketchat?replicaSet=rs0
+      ADMIN_USERNAME: labadmin
+      ADMIN_NAME: Lab Admin
+      ADMIN_EMAIL: labadmin@example.test
+      ADMIN_PASS: ${ADMIN_PASSWORD}
+      OVERWRITE_SETTING_Show_Setup_Wizard: completed
+      # No reverse proxy in front: the image expects one, and real-time login fails without this.
+      HTTP_FORWARDED_COUNT: "0"
+      # No mail server here, so email login codes could never arrive.
+      OVERWRITE_SETTING_Accounts_TwoFactorAuthentication_By_Email_Enabled: "false"
+volumes:
+  mongo:

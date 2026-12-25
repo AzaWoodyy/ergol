@@ -1,0 +1,95 @@
+/// What the network side produces and the window draws. The only file both sides share.
+/// No Rocket.Chat JSON, no colours, no layout here.
+namespace rocketchat.model
+
+@derive(Copy, Eq, Show)
+pub enum Presence { Online, Away, Busy, Offline }
+
+@derive(Copy, Eq, Show)
+pub enum RoomKind { Channel, Private, Direct }
+
+/// The state of the live link to one server.
+@derive(Copy, Eq, Show)
+pub enum Link { Connecting, Live, Offline, SignedOut }
+
+/// A message we sent goes `Sending`, then `Sent` or `Failed`.
+@derive(Copy, Eq, Show)
+pub enum Delivery { Sending, Sent, Failed }
+
+@derive(Eq, Show)
+pub struct Person {
+    pub id: str
+    pub username: str
+    pub name: str
+    pub presence: Presence = .Offline
+}
+
+@derive(Eq, Show)
+pub struct Room {
+    pub id: str
+    pub kind: RoomKind
+    pub name: str
+    pub topic: str = ""
+    pub unread: u64 = 0
+    pub mentions: u64 = 0
+    pub favorite: bool = false
+    pub muted: bool = false
+    /// Unix time in milliseconds of the last message.
+    pub last_at: i64 = 0
+    pub last_text: str = ""
+}
+
+@derive(Eq, Show)
+pub struct Reaction {
+    /// The short name with its colons, such as `:tada:`.
+    pub emoji: str
+    pub usernames: Vec<str>
+}
+
+@derive(Eq, Show)
+pub struct Attachment {
+    pub title: str
+    pub url: str
+    pub is_image: bool = false
+    pub width: u64 = 0
+    pub height: u64 = 0
+}
+
+@derive(Eq, Show)
+pub struct Message {
+    pub id: str
+    pub room: str
+    pub author: Person
+    /// Markdown, as typed.
+    pub text: str
+    /// Unix time in milliseconds.
+    pub at: i64
+    pub edited: bool = false
+    /// "Alice joined", not something a person wrote.
+    pub system: bool = false
+    /// The first message of the thread this one replies in, or "".
+    pub thread: str = ""
+    /// On the first message of a thread.
+    pub replies: u64 = 0
+    pub last_reply_at: i64 = 0
+    pub reactions: Vec<Reaction> = []
+    pub attachments: Vec<Attachment> = []
+    pub delivery: Delivery = .Sent
+}
+
+/// Everything a person can ask for. The window sends these, the network side answers them.
+@derive(Eq, Show)
+pub enum Intent {
+    OpenRoom { room: str }
+    LoadOlder { room: str }
+    MarkRead { room: str }
+    /// `thread` is "" outside a thread.
+    Send { room: str, thread: str, text: str }
+    Edit { room: str, message: str, text: str }
+    Delete { room: str, message: str }
+    React { message: str, emoji: str, on: bool }
+    OpenThread { room: str, message: str }
+    Search { room: str, text: str }
+    StartDirect { username: str }
+    Typing { room: str, on: bool }
+}

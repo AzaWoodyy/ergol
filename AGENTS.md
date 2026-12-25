@@ -1,0 +1,24 @@
+# Rocket.Chat client
+
+A native desktop client for Rocket.Chat, written only in Blood. It covers channels, private groups, direct messages and threads. No audio or video calls.
+
+Read `.claude/skills/blood/SKILL.md` before you write Blood. `package.blood` pins the compiler; `~/.blood/bin/blood` switches to it by itself. `~/dev/Perso/systol` is a finished app by the same owner with the same stack: copy its patterns for background work, keychain, demo mode and window screenshots. Do not change it.
+
+## Layout
+
+- `model.blood` is the contract between the network side and the window. It holds no JSON, colour or layout. Change it in its own commit and say why in the message.
+- Work on the network goes on background tasks. The window's thread never waits for it.
+- `lab/` is a local Rocket.Chat 8.5.7 on http://localhost:3300. `docker compose up -d` in the main checkout's `lab/` starts it, `node --env-file=.env check.mjs` seeds it and proves the API. Users: alice, bob, chloe. `lab/.env` holds their password and stays out of Git: read it by path from the main checkout, never print it.
+
+## Rules
+
+- Test only against the lab. Never contact a real Rocket.Chat server.
+- Blood's TLS is unaudited. Refuse `https` servers until the owner decides how to handle that.
+- A token lives in the macOS keychain. It never reaches a log, a file, a screenshot or a commit.
+- REST allows 10 calls a minute for each endpoint and IP by default. Load once, cache, then follow the WebSocket. On HTTP 429, wait for `x-ratelimit-reset`.
+- Send, edit and delete through REST: the WebSocket methods for these are gone in Rocket.Chat 9.
+- Server text is untrusted: never let it open a file, run a command or load a page without a click.
+
+## Checks
+
+`blood test` while you work. Before a commit: `blood check`, `blood lint`, `blood build`.
