@@ -1,0 +1,181 @@
+/// The composer: a field of several lines. The toolkit's own field holds one line, so this one breaks its lines, draws
+/// its caret and turns keys and clicks into [[editor.Step]]s.
+namespace rocketchat.view
+
+priv const LINE_H: f32 = 19.0
+priv const LINES: u64 = 8
+priv const PAD: f32 = 9.0
+priv const SIZE: f32 = 14.0
+
+/// What a key or a click needs to know of the lines on screen.
+priv struct Sheet {
+    thread: bool
+    text: str
+    caret: u64
+    held: bool
+    lines: Vec<rocketchat.wrap.Line>
+    /// The first line in sight, and the line and distance of the caret.
+    top: u64
+    row: u64
+    x: f32
+    /// The places of the lines from `first` on.
+    first: u64
+    stops: Vec<Vec<(u64, f32)>>
+    offers: u64
+    choice: u64
+}
+
+priv fn Sheet.edit(s: Sheet, move step: rocketchat.editor.Step) -> ui.Reply<rocketchat.app.Msg> { .Send(.Edit { thread: s.thread, step, top: s.top }) }
+
+/// The place under a point of the field.
+priv fn Sheet.at(s: Sheet, x: f32, y: f32) -> u64 {
+    let down = (y - PAD) / LINE_H
+    let row = s.top + (if down > 0.0 { down.to_u64() } else { 0 })
+    s.on_line(std.num.min(row, s.lines.len() - 1), x - PAD)
+}
+
+priv fn Sheet.on_line(s: Sheet, row: u64, x: f32) -> u64 {
+    if row < s.first || row - s.first >= s.stops.len() { return s.lines[row].start }
+    rocketchat.wrap.nearest(s.stops[row - s.first], x)
+}
+
+priv fn Sheet.up_down(s: Sheet, down: bool, mods: ui.Mods) -> ui.Reply<rocketchat.app.Msg> {
+    let last = s.lines.len() - 1
+    let at = if mods.cmd || (down && s.row == last) || (!down && s.row == 0) { if down { s.text.len() } else { 0 } }
+        else { s.on_line(if down { s.row + 1 } else { s.row - 1 }, s.x) }
+    s.edit(.Place { at, extend: mods.shift, hold: false })
+}
+
+priv fn Sheet.key(s: Sheet, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<rocketchat.app.Msg> {
+    let bare = mods == ui.Mods {}
+    if s.offers > 0 && bare {
+        match key {
+            .Up | .Down => return .Send(.OfferNext { thread: s.thread, down: key is .Down })
+            .Enter | .Tab => return .Send(.OfferTake { thread: s.thread, index: s.choice })
+            .Escape => return .Send(.OfferShut)
+            _ => {}
+        }
+    }
+    match key {
+        .Enter => return if mods.shift || mods.opt { s.edit(.Type { text: "\n" }) } else { .Send(.Submit { thread: s.thread }) }
+        .Space if !mods.cmd && !mods.ctrl => return s.edit(.Type { text: " " })
+        .Up | .Down if !mods.ctrl => return s.up_down(key is .Down, mods)
+        _ => {}
+    }
+    match ui.edit_key(key, mods) {
+        .Pass => .Pass
+        .Move { unit, right, extend } => s.edit(.Go { unit, right, extend })
+        .Delete { unit, right } => s.edit(.Erase { unit, right })
+        .SelectAll => s.edit(.All)
+        .Copy => .Send(.Copy { thread: s.thread, cut: false })
+        .Cut => .Send(.Copy { thread: s.thread, cut: true })
+        .Paste => .Send(.Paste { thread: s.thread })
+        .Undo => s.edit(.Undo)
+        .Redo => s.edit(.Redo)
+    }
+}
+
+priv fn Sheet.hear(s: Sheet, e: ui.InputEvent) -> ui.Reply<rocketchat.app.Msg> {
+    match e.kind {
+        .Key { key, .. } => s.key(key, e.mods)
+        .Text { text } => s.edit(.Type { text: text.clone() })
+        .Composing { text, .. } => s.edit(.Compose { text: text.clone() })
+        .Focus => s.edit(.Focus { on: true })
+        .Blur => s.edit(.Focus { on: false })
+        .Down { clicks, .. } => {
+            let at = s.at(e.x, e.y)
+            if clicks == 1 { return s.edit(.Place { at, extend: e.mods.shift, hold: true }) }
+            let (from, to) = if clicks == 2 { ui.edit_run(s.text, 0, s.text.len(), at) } else { rocketchat.editor.line_of(s.text, at) }
+            s.edit(.Span { from, to })
+        }
+        .Move if s.held => s.edit(.Drag { at: s.at(e.x, e.y) })
+        .Up { .. } | .Cancel => s.edit(.Release)
+        _ => .Pass
+    }
+}
+
+/// `width` is that of the whole field.
+priv fn composer(mut v: ui.View<rocketchat.app.Msg>, l: rocketchat.look.Look, key: str, label: str, e: rocketchat.editor.Editor, width: f32, thread: bool, offers: u64, choice: u64) {
+    let font = ui.Font.sized(SIZE, ui.FACE_REGULAR)
+    let text = if e.composing.is_empty() { e.text.clone() } else { "${e.text[0..e.start()]}${e.composing}${e.text[e.end()..e.text.len()]}" }
+    let caret = if e.composing.is_empty() { e.caret } else { e.start() + e.composing.len() }
+    let (from, to) = if e.composing.is_empty() { (e.start(), e.end()) } else { (e.start(), caret) }
+    let lines = rocketchat.wrap.lines(text, width - 2.0 * PAD, { w => v.measure_text(w, font) })
+    let row = rocketchat.wrap.line_at(lines, caret)
+    let shown = std.num.min(lines.len(), LINES)
+    // The first line stays while the caret is in sight.
+    let top = std.num.min(std.num.clamp(e.top, (row + 1).saturating_sub(LINES), row), lines.len() - shown)
+    // An arrow can lead one line out of sight.
+    let first = top.saturating_sub(1)
+    let stops: Vec<Vec<(u64, f32)>> = []
+    for i in first..std.num.min(top + shown + 1, lines.len()) { stops.push(rocketchat.wrap.stops(text, lines[i], { w => v.measure_text(w, font) })) }
+    let x = rocketchat.wrap.x_of(text, lines[row], caret, { w => v.measure_text(w, font) })
+    // From where to where each line in sight is selected.
+    let marked: Vec<(f32, f32)> = []
+    for i in top..top + shown {
+        let line = lines[i]
+        if from >= to || from > line.end || to <= line.start { marked.push((0.0, 0.0)); continue }
+        let a = rocketchat.wrap.x_of(text, line, std.num.max(from, line.start), { w => v.measure_text(w, font) })
+        let b = rocketchat.wrap.x_of(text, line, std.num.min(to, line.end), { w => v.measure_text(w, font) })
+        marked.push((a, std.num.max(b, a + 4.0)))
+    }
+    let ground = v.style(ui.Style {
+        bg: .Some(l.raised), radius: 7.0, border_w: 1.0, border: .Some(if e.focused { l.accent } else { l.line }), clip_children: true, pad: ui.Insets.all(PAD)
+        focus_for: v.scope_id().child(key)
+    })
+    let ink = style(mut v, SIZE, ui.FACE_REGULAR, if text.is_empty() { l.muted } else { l.ink })
+    let lit = v.style(ui.Style { bg: .Some(l.accent.with_alpha(0.35)), radius: 2.0 })
+    let bar = v.style(ui.Style { bg: .Some(l.ink) })
+    v.col(key, ui.Box { h: .Fixed(shown.to_f32() * LINE_H + 2.0 * PAD), style: ground }) { mut v =>
+        for i in top..top + shown {
+            let line = lines[i]
+            v.stack_ix(i - top, ui.Box { h: .Fixed(LINE_H) }) { mut v =>
+                let (a, b) = marked[i - top]
+                if b > 0.0 {
+                    v.row("lit", ui.Box { h: .Fill, pad: ui.Insets { left: a, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("r", ui.Box { style: lit, w: .Fixed(b - a), h: .Fill }) }
+                }
+                v.text_box("t", if text.is_empty() { label.clone() } else { text[line.start..line.end].clone() }, .Fixed(width), .Fixed(LINE_H), ink)
+                if e.focused && i == row {
+                    v.row("caret", ui.Box { h: .Fill, pad: ui.Insets { left: x, top: 1.0, right: 0.0, bottom: 1.0 } }) { mut v => v.rect("r", ui.Box { style: bar, w: .Fixed(1.5), h: .Fill }) }
+                }
+            }
+        }
+    }
+    let sheet = Sheet { thread, text: e.text.clone(), caret, held: e.held, lines, top, row, x, first, stops, offers, choice }
+    v.on_input({ move ev => sheet.hear(ev) })
+    v.describe(0, if text.is_empty() { label.clone() } else { text })
+}
+
+/// The names that can end the one being typed.
+priv fn offers(mut v: ui.View<rocketchat.app.Msg>, l: rocketchat.look.Look, all: Vec<rocketchat.app.Offer>, choice: u64, thread: bool) {
+    if all.is_empty() { return }
+    let ground = v.style(ui.Style { bg: .Some(l.raised), radius: 7.0, border_w: 1.0, border: .Some(l.line), pad: ui.Insets.all(4.0) })
+    v.col("offers", ui.Box { style: ground }) { mut v =>
+        for i in 0..all.len() {
+            let o = all[i]
+            v.stack_ix(i, ui.Box { h: .Fixed(26.0) }) { mut v =>
+                let hit = v.style(ui.Style { font: ui.Font.sized(0.0, 0), radius: 5.0, focus_for: v.scope_id().child("hit"), bg: .Some(if i == choice { l.line } else { l.raised }), hover_bg: .Some(l.line) })
+                v.button_box("hit", "${o.name}, ${o.username}", .Fill, .Fill, hit, .OfferTake { thread, index: i })
+                v.row("in", ui.Box { h: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                    v.decorative()
+                    let st = style(mut v, 13.0, ui.FACE_MEDIUM, l.ink)
+                    v.text("n", o.name, st)
+                    let st = style(mut v, 13.0, ui.FACE_REGULAR, l.muted)
+                    v.text("u", "@${o.username}", st)
+                }
+            }
+        }
+    }
+}
+
+/// The message the next one quotes.
+priv fn quoting(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: rocketchat.look.Look, id: str, width: f32, thread: bool) {
+    if id.is_empty() { return }
+    let .Some(m) = s.message(id) else { return }
+    v.row("quoting", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        let bar = v.style(ui.Style { bg: .Some(l.accent), radius: 1.0 })
+        v.rect("bar", ui.Box { style: bar, w: .Fixed(3.0), h: .Fixed(16.0) })
+        v.row("q", ui.Box { w: .Fill }) { mut v => line(mut v, "t", "${m.author.name}: ${rocketchat.markup.flat(rocketchat.wire.summary(m))}", width - 90.0, 12.0, ui.FACE_REGULAR, l.muted) }
+        small(mut v, l, "stop", "Cancel", l.muted, .StopQuote { thread })
+    }
+}

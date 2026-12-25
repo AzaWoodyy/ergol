@@ -11,10 +11,17 @@ pub enum Msg {
     TokenText { shown: str }
     SignIn
     SignOut
-    Draft { text: str }
-    Submit
-    ReplyDraft { text: str }
-    SubmitReply
+    /// A change in the composer of the room or of the thread. `top` is the first of its lines in sight.
+    Edit { thread: bool, step: rocketchat.editor.Step, top: u64 }
+    Copy { thread: bool, cut: bool }
+    Paste { thread: bool }
+    Submit { thread: bool }
+    /// Moves through the names on offer, takes one, or puts them away.
+    OfferNext { thread: bool, down: bool }
+    OfferTake { thread: bool, index: u64 }
+    OfferShut
+    StartQuote { message: str, thread: bool }
+    StopQuote { thread: bool }
     Wheel { thread: bool, dy: f32 }
     ToEnd { thread: bool }
     /// Shows or hides what can be done with a message.
@@ -37,7 +44,15 @@ pub enum Errand {
     Keep { sign_in: rocketchat.keychain.SignIn }
     Forget
     Browse { url: str }
+    /// Puts text on the clipboard.
+    Clip { text: str }
+    /// Asks for the text on the clipboard, for [[State.paste]].
+    Paste { thread: bool }
 }
+
+/// A name that can end the one being typed.
+@derive(Eq)
+pub struct Offer { pub username: str, pub name: str }
 
 pub struct Form {
     pub server: str = ""
@@ -54,8 +69,15 @@ pub struct State {
     /// The server has said yes to this sign-in.
     pub signed_in: bool = false
     pub form: Form = Form {}
-    pub draft: str = ""
-    pub reply: str = ""
+    pub draft: rocketchat.editor.Editor = rocketchat.editor.Editor.new()
+    pub reply: rocketchat.editor.Editor = rocketchat.editor.Editor.new()
+    /// The message the next one quotes, or "", in the room and in the thread.
+    pub quoting: str = ""
+    pub reply_quoting: str = ""
+    /// Which name on offer Enter takes.
+    pub choice: u64 = 0
+    /// Escape put the names away for this word.
+    priv no_offers: bool = false
     pub filter: str = ""
     /// The message whose actions show, or "".
     pub picked: str = ""
@@ -137,9 +159,11 @@ priv fn leave(mut s: State, why: str) {
     s.account = .None
     s.signed_in = false
     s.store = rocketchat.store.Store.new("")
-    s.draft = ""
+    s.draft = rocketchat.editor.Editor.new()
     s.aside = ""
-    s.reply = ""
+    s.reply = rocketchat.editor.Editor.new()
+    s.quoting = ""
+    s.reply_quoting = ""
     s.drafts = []
     s.filter = ""
     s.picked = ""
@@ -178,7 +202,7 @@ pub fn State.receive(mut s: State, told: rocketchat.desk.Told) {
     let room = s.store.screen.room.clone()
     s.store.hear(told.news.clone(), s.now)
     // The room can be gone.
-    if s.store.screen.room != room { s.draft = ""; s.aside = ""; s.editing = ""; s.picked = "" }
+    if s.store.screen.room != room { s.draft.set(""); s.aside = ""; s.editing = ""; s.picked = ""; s.quoting = "" }
     refresh(mut s)
 }
 
@@ -193,7 +217,8 @@ priv fn refresh(mut s: State) {
 priv fn end_edit(mut s: State) {
     if s.editing.is_empty() { return }
     s.editing = ""
-    s.draft = std.mem.replace(mut s.aside, "")
+    let was = std.mem.replace(mut s.aside, "")
+    s.draft.set(was)
 }
 
 priv fn intend(mut s: State, intent: rocketchat.model.Intent) {
@@ -203,15 +228,17 @@ priv fn intend(mut s: State, intent: rocketchat.model.Intent) {
     s.store.ask(intent, s.now, "${s.salt}${s.count}")
     if s.store.screen.room != was {
         end_edit(mut s)
-        s.drafts.insert(was, s.draft.clone())
-        s.draft = s.drafts.lookup(s.store.screen.room) ?? ""
+        s.drafts.insert(was, s.draft.text.clone())
+        let kept = s.drafts.lookup(s.store.screen.room) ?? ""
+        s.draft.set(kept)
+        s.quoting = ""
         s.picked = ""
         s.doomed = ""
         s.filter = ""
         s.typing_at = 0
         s.feed = rocketchat.feed.Feed.new()
     }
-    if s.store.screen.thread != thread { s.reply = ""; s.thread_feed = rocketchat.feed.Feed.new() }
+    if s.store.screen.thread != thread { s.reply = rocketchat.editor.Editor.new(); s.reply_quoting = ""; s.thread_feed = rocketchat.feed.Feed.new() }
     refresh(mut s)
 }
 
@@ -229,6 +256,92 @@ pub fn State.message(s: State, id: str) -> Option<rocketchat.model.Message> {
     for m in s.store.screen.timeline.messages { if m.id == id { return .Some(m.clone()) } }
     for m in s.store.screen.replies.messages { if m.id == id { return .Some(m.clone()) } }
     .None
+}
+
+/// How many names are on offer at once.
+priv const OFFERS: u64 = 6
+
+/// Whether one of the words of `name` starts with `wanted`.
+priv fn starts(name: str, wanted: str) -> bool { name.lower().split(" ").any { w => w.starts_with(wanted) } }
+
+/// The people whose name starts like the word after the @ at the caret.
+pub fn State.offers(s: State, thread: bool) -> Vec<Offer> {
+    let out: Vec<Offer> = []
+    let e = if thread { s.reply } else { s.draft }
+    if s.no_offers || !e.focused { return out }
+    let .Some((_, typed)) = e.word_after('@') else { return out }
+    let wanted = typed.lower()
+    let all = s.store.screen.people.clone()
+    // The server may not tell who is in the room, but those who wrote here are.
+    for m in s.store.screen.timeline.messages { if !m.system { all.push(m.author.clone()) } }
+    for p in all {
+        if out.len() == OFFERS { return out }
+        if p.username.is_empty() || p.username == s.store.screen.me.username || out.any({ o => o.username == p.username }) { continue }
+        if p.username.lower().starts_with(wanted) || starts(p.name, wanted) { out.push(Offer { username: p.username.clone(), name: p.name.clone() }) }
+    }
+    for (word, name) in [("all", "Everyone in the room"), ("here", "Everyone who is online")] {
+        if out.len() < OFFERS && word.starts_with(wanted) { out.push(Offer { username: word.clone(), name: name.clone() }) }
+    }
+    out
+}
+
+/// Types `text` in the composer of the room, for a picture.
+pub fn State.fill(mut s: State, text: str) {
+    edit(mut s, false, .Focus { on: true })
+    edit(mut s, false, .Type { text: text.clone() })
+}
+
+/// Takes a composer out of the state, to put it back changed.
+priv fn lift(mut s: State, thread: bool) -> rocketchat.editor.Editor {
+    if thread { std.mem.replace(mut s.reply, rocketchat.editor.Editor.new()) } else { std.mem.replace(mut s.draft, rocketchat.editor.Editor.new()) }
+}
+
+/// Puts the text of the clipboard in a composer.
+pub fn State.paste(mut s: State, thread: bool, text: str) { edit(mut s, thread, .Type { text: text.clone() }) }
+
+priv fn edit(mut s: State, thread: bool, step: rocketchat.editor.Step) {
+    let e = lift(mut s, thread)
+    e.step(step, s.now)
+    let typed = e.word_after('@')
+    let empty = e.text.trim().is_empty()
+    if thread { s.reply = e } else { s.draft = e }
+    if typed.is_none() { s.no_offers = false }
+    if !(step is .Type { .. } | .Erase { .. } | .Cut) { return }
+    s.choice = 0
+    if typed is .Some((_, text)) { let room = s.store.screen.room.clone(); intend(mut s, .FindPeople { room, text }) }
+    if !thread && s.editing.is_empty() { tell_typing(mut s, !empty) }
+}
+
+priv fn submit(mut s: State, thread: bool) {
+    let text = if thread { s.reply.text.clone() } else { s.draft.text.clone() }
+    if text.trim().is_empty() { return }
+    let room = s.store.screen.room.clone()
+    if thread {
+        let quote = std.mem.replace(mut s.reply_quoting, "")
+        intend(mut s, .Send { room, thread: s.store.screen.thread.clone(), text, quote })
+        s.thread_feed.to_end()
+        s.reply.set("")
+        return
+    }
+    tell_typing(mut s, false)
+    if s.editing.is_empty() {
+        let quote = std.mem.replace(mut s.quoting, "")
+        intend(mut s, .Send { room, thread: "", text, quote })
+        s.feed.to_end()
+        s.draft.set("")
+    } else {
+        intend(mut s, .Edit { room, message: s.editing.clone(), text })
+        end_edit(mut s)
+    }
+}
+
+priv fn take_offer(mut s: State, thread: bool, index: u64) {
+    let offers = s.offers(thread)
+    if index >= offers.len() { return }
+    let e = lift(mut s, thread)
+    if e.word_after('@') is .Some((at, _)) { let to = e.caret; e.replace(at, to, "@${offers[index].username} ") }
+    if thread { s.reply = e } else { s.draft = e }
+    s.choice = 0
 }
 
 /// The rooms the filter leaves, in their order.
@@ -275,38 +388,35 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             }
         }
         .SignOut => { if !s.guest { s.errands.push(.Forget) }; leave(mut s, "") }
-        .Draft { text } => { s.draft = text; if s.editing.is_empty() { let on = !s.draft.trim().is_empty(); tell_typing(mut s, on) } }
-        .Submit => {
-            let text = s.draft.clone()
-            if text.trim().is_empty() { return }
-            let room = s.store.screen.room.clone()
-            tell_typing(mut s, false)
-            if s.editing.is_empty() {
-                intend(mut s, .Send { room, thread: "", text })
-                s.feed.to_end()
-                s.draft = ""
-            } else {
-                let message = s.editing.clone()
-                intend(mut s, .Edit { room, message, text })
-                end_edit(mut s)
-            }
+        .Edit { thread, step, top } => { if thread { s.reply.top = top } else { s.draft.top = top }; edit(mut s, thread, step) }
+        .Copy { thread, cut } => {
+            let text = if thread { s.reply.selected() } else { s.draft.selected() }
+            if text.is_empty() { return }
+            s.errands.push(.Clip { text })
+            if cut { edit(mut s, thread, .Cut) }
         }
-        .ReplyDraft { text } => s.reply = text
-        .SubmitReply => {
-            let text = s.reply.clone()
-            if text.trim().is_empty() { return }
-            let (room, thread) = (s.store.screen.room.clone(), s.store.screen.thread.clone())
-            intend(mut s, .Send { room, thread, text })
-            s.thread_feed.to_end()
-            s.reply = ""
+        .Paste { thread } => s.errands.push(.Paste { thread })
+        .Submit { thread } => submit(mut s, thread)
+        .OfferNext { thread, down } => {
+            let n = s.offers(thread).len()
+            if n > 0 { s.choice = (s.choice + (if down { 1 } else { n - 1 })) % n }
         }
+        .OfferTake { thread, index } => take_offer(mut s, thread, index)
+        .OfferShut => s.no_offers = true
+        .StartQuote { message, thread } => {
+            if thread { s.reply_quoting = message } else { end_edit(mut s); s.quoting = message }
+            s.picked = ""
+            cmds.focus(if thread { rocketchat.view.reply_id() } else { rocketchat.view.composer_id() })
+        }
+        .StopQuote { thread } => if thread { s.reply_quoting = "" } else { s.quoting = "" }
         .Wheel { thread, dy } => if thread { let _ = s.thread_feed.wheel(dy) } else { let _ = s.feed.wheel(dy) }
         .ToEnd { thread } => if thread { s.thread_feed.to_end() } else { s.feed.to_end() }
         .Pick { message } => { s.picked = if s.picked == message { "" } else { message }; s.doomed = "" }
         .StartEdit { message } => if s.message(message) is .Some(m) {
-            if s.editing.is_empty() { s.aside = s.draft.clone() }
-            s.draft = m.text.clone()
+            if s.editing.is_empty() { s.aside = s.draft.text.clone() }
+            s.draft.set(m.text)
             s.editing = message
+            s.quoting = ""
             s.picked = ""
             cmds.focus(rocketchat.view.composer_id())
         }
@@ -325,6 +435,8 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if !s.doomed.is_empty() { s.doomed = "" }
             else if !s.picked.is_empty() { s.picked = "" }
             else if !s.editing.is_empty() { end_edit(mut s) }
+            else if !s.quoting.is_empty() { s.quoting = "" }
+            else if !s.reply_quoting.is_empty() { s.reply_quoting = "" }
             else if !s.filter.is_empty() { s.filter = "" }
             else if !s.store.screen.thread.is_empty() { intend(mut s, .CloseThread) }
         }

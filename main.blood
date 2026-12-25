@@ -5,8 +5,8 @@ namespace rocketchat
 priv const LEAVE_MS: i64 = 3_000
 
 /// `--shot FILE` saves the window as a PNG after some seconds and quits. `--after SECS` says how many, `--room NAME`
-/// opens a room first and `--thread` its last thread, `--light` and `--dark` pick the theme.
-priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", thread: bool = false, dark: Option<bool> = .None }
+/// opens a room first and `--thread` its last thread, `--type TEXT` fills the composer, `--light` and `--dark` pick the theme.
+priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", text: str = "", thread: bool = false, dark: Option<bool> = .None }
 
 priv fn options(args: Vec<str>) -> Options {
     let o = Options {}
@@ -16,6 +16,7 @@ priv fn options(args: Vec<str>) -> Options {
             "--shot" => o.shot = next
             "--after" => o.after = (std.num.parse_u64(next ?? "") catch { std.Malformed { .. } => 4, std.Overflow { .. } => 4 }).to_i64()
             "--room" => o.room = next ?? ""
+            "--type" => o.text = next ?? ""
             "--thread" => o.thread = true
             "--light" => o.dark = .Some(false)
             "--dark" => o.dark = .Some(true)
@@ -51,7 +52,19 @@ priv fn run_errand(e: app.Errand, orders: std.sync.Channel<link.Order>) needs { 
         .Stop => { let _ = orders.send(.Stop) }
         .Keep { sign_in } => if (try keychain.write(keychain.SERVICE, sign_in)).is_err() { std.sys.Stdio.eprintln("rocketchat: the keychain did not save the sign-in, so the next start will ask again") }
         .Forget => if (try keychain.forget(keychain.SERVICE)).is_err() { std.sys.Stdio.eprintln("rocketchat: the keychain still holds the last sign-in") }
+        .Clip { .. } | .Paste { .. } => {}
         .Browse { url } => if (try ui.desktop.Host.open_url(url)).is_err() { std.sys.Stdio.eprintln("rocketchat: no browser opened the link") }
+    }
+}
+
+/// The clipboard belongs to the window.
+priv fn clip(e: app.Errand, mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut s: app.State) needs { ui.WindowHost } {
+    if e is .Clip { text } { let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.clipboard_write(text) } }
+    if e is .Paste { thread } {
+        let got = ""
+        let _ = r.with_window(ui.app.MAIN) { mut w => got = w.clipboard_read() ?? "" }
+        s.paste(thread, got)
+        r.invalidate(ui.app.MAIN)
     }
 }
 
@@ -110,11 +123,12 @@ pub fn main() -> u8 {
             s.now = rocketchat.desk.now()
             s.zone_ms = (std.sys.Clock.zone_offset(std.sys.Clock.wall()) catch { std.sys.IoError { .. } => 0 }) * 1000
             s.dark = o.dark ?? is_dark()
+            r.font(rocketchat.view.FACE_ITALIC, "HelveticaNeue-Italic")
             begin(mut s)
             let opened = s.now
             let code: u8 = 0
             loop {
-                for e in std.mem.take(mut s.errands) { run_errand(e, orders) }
+                for e in std.mem.take(mut s.errands) { clip(e, mut r, mut s); run_errand(e, orders) }
                 send_out(mut s, reads, writes, orders)
                 let going = r.next(mut s, { s, mut sh => shell(s, pipe.read, mut sh) }, { _, s, mut v => rocketchat.view.draw(s, mut v) },
                     { mut s, move msg, mut cmds =>
@@ -129,6 +143,7 @@ pub fn main() -> u8 {
                 s.look_around()
                 if !o.room.is_empty() && s.store.screen.room.is_empty() { s.open_named(o.room) }
                 if o.thread && s.open_last_thread() { o.thread = false }
+                if !o.text.is_empty() && !s.store.screen.timeline.messages.is_empty() { s.fill(std.mem.take(mut o.text)); r.invalidate(ui.app.MAIN) }
                 if o.shot is .Some(path) && s.now > opened + o.after * 1000 {
                     let saved = false
                     let _ = r.with_window(ui.app.MAIN) { mut w => saved = w.screenshot(path) }

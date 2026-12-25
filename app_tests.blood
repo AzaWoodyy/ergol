@@ -61,13 +61,13 @@ test "a click on a room opens it, and its draft waits for the way back" {
     let s = ready()
     let b = show(s)
     let cmds = ui.Cmds.new<Msg>()
-    update(mut s, .Draft { text: "half a thought" }, mut cmds)
+    update(mut s, .Edit { thread: false, step: .Type { text: "half a thought" }, top: 0 }, mut cmds)
     let rooms = ui.key("root").child("side").child("rooms")
     b.press(mut s, rooms.child("b").child("hit"))
     assert s.store.screen.room == "b"
-    assert s.draft == ""
+    assert s.draft.text == ""
     b.press(mut s, rooms.child("a").child("hit"))
-    assert s.draft == "half a thought"
+    assert s.draft.text == "half a thought"
 }
 
 test "a click on a message offers what can be done with it, and deleting asks twice" {
@@ -87,11 +87,12 @@ test "an edit fills the composer and goes out as an edit" {
     let s = ready()
     let cmds = ui.Cmds.new<Msg>()
     update(mut s, .StartEdit { message: "m2" }, mut cmds)
-    assert s.draft == "text of m2"
-    update(mut s, .Draft { text: "better" }, mut cmds)
-    update(mut s, .Submit, mut cmds)
+    assert s.draft.text == "text of m2"
+    update(mut s, .Edit { thread: false, step: .All, top: 0 }, mut cmds)
+    update(mut s, .Edit { thread: false, step: .Type { text: "better" }, top: 0 }, mut cmds)
+    update(mut s, .Submit { thread: false }, mut cmds)
     assert s.store.jobs == [rocketchat.store.Job.Edit { room: "a", message: "m2", text: "better" }]
-    assert s.draft == ""
+    assert s.draft.text == ""
 }
 
 test "a token never shows, whatever is typed, pasted or deleted" {
@@ -135,7 +136,6 @@ test "a link must be a page on the web" {
     s.errands = []
     for url in ["file:///etc/passwd", "javascript:alert(1)", "ssh://host", "/Applications/Mail.app"] { update(mut s, .Link { url: url.clone() }, mut cmds) }
     assert s.errands.is_empty()
-    assert rocketchat.view.links("see (https://a.example/x), file:///etc/passwd and http://b.example.") == ["https://a.example/x", "http://b.example"]
 }
 
 test "a room is read only while its end is in sight" {
@@ -187,9 +187,9 @@ test "what is typed leaves with Enter, in the room and in the thread" {
     let s = ready()
     let b = show(s)
     b.type_in(mut s, rocketchat.view.composer_id(), "hello all")
-    assert s.draft == "hello all"
+    assert s.draft.text == "hello all"
     b.scene.input_with(mut s, .Key { key: .Enter }, rocketchat.view.draw, on)
-    assert s.draft == ""
+    assert s.draft.text == ""
     assert s.store.jobs.any({ j => j is .Send { thread: "", text: "hello all", .. } })
     b.press(mut s, row("m1").child("body"))
     b.press(mut s, row("m1").child("actions").child("reply"))
@@ -233,17 +233,17 @@ test "the form signs in with what was typed, and only on this Mac" {
 test "an edit gives the half-typed message back" {
     let s = ready()
     let cmds = ui.Cmds.new<Msg>()
-    update(mut s, .Draft { text: "half" }, mut cmds)
+    update(mut s, .Edit { thread: false, step: .Type { text: "half" }, top: 0 }, mut cmds)
     update(mut s, .StartEdit { message: "m2" }, mut cmds)
     update(mut s, .StopEdit, mut cmds)
-    assert s.draft == "half"
+    assert s.draft.text == "half"
     update(mut s, .StartEdit { message: "m2" }, mut cmds)
-    update(mut s, .Submit, mut cmds)
-    assert s.draft == "half"
+    update(mut s, .Submit { thread: false }, mut cmds)
+    assert s.draft.text == "half"
     update(mut s, .StartEdit { message: "m2" }, mut cmds)
     update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut cmds)
     update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
-    assert s.draft == "half"
+    assert s.draft.text == "half"
 }
 
 test "a saved sign-in survives a server that stumbles, and asks again" {
@@ -262,4 +262,91 @@ test "a saved address that would show the token to others gets nothing" {
     assert !s.resume(rocketchat.keychain.SignIn { server: "http://chat.example.com", user: "alice", token: "secret" }, false)
     assert s.account.is_none()
     assert s.errands.is_empty()
+}
+
+priv fn Bench.tap(mut b: Bench, mut s: State, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+    b.scene.input_with(mut s, .Key { key, mods }, rocketchat.view.draw, on)
+    b.frame(s)
+}
+
+test "Shift and Enter starts a line, and the composer grows with it" {
+    let s = ready()
+    let b = show(s)
+    let id = rocketchat.view.composer_id()
+    b.type_in(mut s, id, "one")
+    let before = (b.scene.rect_of(id) ?? ui.Rect.zero()).h
+    b.tap(mut s, .Enter, ui.Mods { shift: true })
+    b.scene.input_with(mut s, .Commit { text: "two" }, rocketchat.view.draw, on)
+    b.frame(s)
+    assert s.draft.text == "one\ntwo"
+    assert (b.scene.rect_of(id) ?? ui.Rect.zero()).h > before
+    b.tap(mut s, .Up)
+    b.tap(mut s, .Space)
+    assert s.draft.text == "one \ntwo"
+    b.tap(mut s, .Char { ch: 'a' }, ui.Mods { cmd: true })
+    b.tap(mut s, .Char { ch: 'x' }, ui.Mods { cmd: true })
+    assert s.draft.text == ""
+    assert s.errands.any({ e => e is .Clip { text: "one \ntwo" } })
+    b.tap(mut s, .Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert s.draft.text == "one \ntwo"
+}
+
+test "the mouse puts the caret and selects" {
+    let s = ready()
+    let b = show(s)
+    let id = rocketchat.view.composer_id()
+    b.type_in(mut s, id, "hello all")
+    let r = b.scene.rect_of(id) ?? ui.Rect.zero()
+    let y = r.y + r.h / 2.0
+    b.scene.input_with(mut s, .Down { x: r.x + 10.0, y }, rocketchat.view.draw, on)
+    b.frame(s)
+    assert s.draft.caret == 0
+    b.scene.input_with(mut s, .Move { x: r.x + r.w - 5.0, y }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Up { x: r.x + r.w - 5.0, y }, rocketchat.view.draw, on)
+    assert s.draft.selected() == "hello all"
+}
+
+test "a name after @ is offered, and Enter takes it instead of sending" {
+    let s = ready()
+    let b = show(s)
+    b.type_in(mut s, rocketchat.view.composer_id(), "hi @c")
+    assert s.store.jobs.any({ j => j is .People { room: "a", text: "", .. } })
+    assert s.offers(false).is_empty()
+    tell(mut s, .People { room: "a", people: [rocketchat.model.Person { id: "u3", username: "chloe", name: "Chloé Petit" }, rocketchat.model.Person { id: "u4", username: "dan", name: "Dan Costa" }], all: true })
+    b.frame(s)
+    assert s.offers(false).map({ o => o.username.clone() }) == ["chloe", "dan"]
+    b.tap(mut s, .Down)
+    b.tap(mut s, .Enter)
+    assert s.draft.text == "hi @dan "
+    assert !s.store.jobs.any({ j => j is .Send { .. } })
+    b.scene.input_with(mut s, .Commit { text: "@" }, rocketchat.view.draw, on)
+    b.frame(s)
+    b.tap(mut s, .Escape)
+    assert s.offers(false).is_empty()
+    b.tap(mut s, .Enter)
+    assert s.store.jobs.any({ j => j is .Send { text: "hi @dan @", .. } })
+}
+
+test "a quote goes out with the next message only" {
+    let s = ready()
+    let b = show(s)
+    b.press(mut s, row("m1").child("body"))
+    b.press(mut s, row("m1").child("actions").child("quote"))
+    assert s.quoting == "m1"
+    b.type_in(mut s, rocketchat.view.composer_id(), "yes")
+    b.tap(mut s, .Enter)
+    assert s.store.jobs.any({ j => j is .Send { text: "[ ](http://localhost:3300/channel/a?msg=m1) yes", .. } })
+    assert s.quoting == ""
+}
+
+test "a link in a message opens on a click, and only a page" {
+    let s = ready()
+    let m = msg("m3", 3_000)
+    m.text = "[the plan](https://a.example/x) [no](file:///etc/passwd)"
+    tell(mut s, .Message { message: m })
+    let b = show(s)
+    s.errands = []
+    b.press(mut s, row("m3").child("body").child("text").index(0).child("p").index(0).index(0))
+    assert s.errands.any({ e => e is .Browse { url: "https://a.example/x" } })
+    assert s.errands.len() == 1
 }

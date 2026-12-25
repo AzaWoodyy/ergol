@@ -11,8 +11,9 @@ Read `.claude/skills/blood/SKILL.md` before you write Blood. `package.blood` pin
 - `lab/` is a local Rocket.Chat 8.5.7 on http://localhost:3300. `docker compose up -d` in the main checkout's `lab/` starts it, `node --env-file=.env check.mjs` seeds it and proves the API. Users: alice, bob, chloe. `lab/.env` holds their password and stays out of Git: read it by path from the main checkout, never print it.
 
 - `store.blood` is the state, `rest.blood` and `link.blood` the network threads, `wire.blood` and `ddp.blood` read the server's JSON. The pure parts have tests beside them.
-- `view.blood`, `parts.blood` and `look.blood` draw. They read `model.Screen` and send `model.Intent`.
-- `node --env-file=<main checkout>/lab/.env lab/open.mjs alice` opens the built app on the lab without touching the keychain. Add `--room NAME --shot FILE --after SECS` for a picture.
+- `view.blood`, `compose.blood`, `rich.blood`, `parts.blood` and `look.blood` draw. They read `model.Screen` and send `model.Intent`.
+- `editor.blood` is the text and caret of a composer, `markup.blood` reads Rocket.Chat's markdown (one star is bold), `wrap.blood` breaks lines. All three are pure.
+- `node --env-file=<main checkout>/lab/.env lab/open.mjs alice` opens the built app on the lab without touching the keychain. Add `--room NAME --shot FILE --after SECS` for a picture, and `--type TEXT` to fill the composer.
 - `lab/probe.blood` proves the client without its window. Its head says how to run it.
 
 ## Rules
