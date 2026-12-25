@@ -84,7 +84,6 @@ priv fn session(a: rocketchat.desk.Account, orders: std.sync.Channel<Order>, des
     let streams = [("messages", "stream-room-messages", "__my_messages__"), ("seats", "stream-notify-user", "$me/subscriptions-changed"),
         ("places", "stream-notify-user", "$me/rooms-changed"), ("people", "stream-notify-logged", "user-status")]
     let missing = streams.len()
-    let username = ""
     let begun = std.sys.Clock.now()
     let last = begun
     let asked = false
@@ -152,13 +151,13 @@ pub fn run(orders: std.sync.Channel<Order>, desk: rocketchat.desk.Desk)
     let tries: u64 = 0
     loop {
         let a = if account is .Some(a) { a.clone() } else {
-            let order = orders.recv() catch { _ => return }
+            let order = orders.recv() catch { std.sync.ChannelClosed { .. } => return }
             if order is .Start { account: next } { account = .Some(next.clone()); rooms = []; tries = 0 }
             continue
         }
         desk.tell(a.number, .Connecting)
         let lived = false
-        let end = session(a, orders, desk, mut rooms, mut lived) catch { _ => .Cut { why: "The server does not answer." } }
+        let end = session(a, orders, desk, mut rooms, mut lived) catch { http.WsConnError.Transport(_) => .Cut { why: "The server does not answer." }, http.WsConnError.Protocol(_) => .Cut { why: "The server's answer makes no sense." } }
         if lived { tries = 0 }
         let wait: u64 = 0
         match end {

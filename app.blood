@@ -1,0 +1,322 @@
+/// What the window remembers besides the server's [[model.Screen]], and what each press does.
+namespace rocketchat.app
+
+pub enum Msg {
+    /// The network threads have news.
+    Drain
+    Tick
+    Do { intent: rocketchat.model.Intent }
+    ServerText { text: str }
+    UserText { text: str }
+    TokenText { shown: str }
+    SignIn
+    SignOut
+    Draft { text: str }
+    Submit
+    ReplyDraft { text: str }
+    SubmitReply
+    Wheel { thread: bool, dy: f32 }
+    ToEnd { thread: bool }
+    /// Shows or hides what can be done with a message.
+    Pick { message: str }
+    StartEdit { message: str }
+    StopEdit
+    AskDelete { message: str }
+    Filter { text: str }
+    /// Opens the first room the filter leaves.
+    FilterGo
+    FocusFilter
+    Escape
+    Link { url: str }
+}
+
+/// Something only the main thread may do.
+pub enum Errand {
+    Start { account: rocketchat.desk.Account }
+    Stop
+    Keep { sign_in: rocketchat.keychain.SignIn }
+    Forget
+    Browse { url: str }
+}
+
+pub struct Form {
+    pub server: str = ""
+    pub user: str = ""
+    priv token: str = ""
+    pub trouble: str = ""
+    /// A sign-in is on its way.
+    pub busy: bool = false
+}
+
+pub struct State {
+    pub store: rocketchat.store.Store
+    pub account: Option<rocketchat.desk.Account> = .None
+    /// The server has said yes to this sign-in.
+    pub signed_in: bool = false
+    pub form: Form = Form {}
+    pub draft: str = ""
+    pub reply: str = ""
+    pub filter: str = ""
+    /// The message whose actions show, or "".
+    pub picked: str = ""
+    /// The message the composer changes, or "".
+    pub editing: str = ""
+    /// The message about to be deleted, or "".
+    pub doomed: str = ""
+    pub feed: rocketchat.feed.Feed = rocketchat.feed.Feed.new()
+    pub thread_feed: rocketchat.feed.Feed = rocketchat.feed.Feed.new()
+    pub dark: bool = true
+    /// Unix milliseconds, and how far local time is ahead of UTC.
+    pub now: i64 = 0
+    pub zone_ms: i64 = 0
+    pub errands: Vec<Errand> = []
+    /// Drafts of the rooms that are not open.
+    priv drafts: Map<str, str> = []
+    priv typing_at: i64 = 0
+    /// Tells this run's messages from those of every other client.
+    priv salt: str = ""
+    priv count: u64 = 0
+    /// Not kept in the keychain.
+    priv guest: bool = false
+}
+
+pub fn State.new(salt: str) -> State { State { store: rocketchat.store.Store.new(""), salt: salt.clone() } }
+
+/// How the token shows: its length and nothing else.
+pub fn Form.dots(f: Form) -> str { "•".repeat(f.token.len()) }
+
+/// Takes what the token field shows after a change. What is not a dot was just typed or pasted, between the dots before
+/// it and those after it.
+pub fn Form.type_token(mut f: Form, shown: str) {
+    let parts = shown.split("•")
+    let before: u64 = 0
+    while before < parts.len() && parts[before].is_empty() { before += 1 }
+    if before == parts.len() {
+        // Only dots: some were deleted, and nobody can tell which, so the last ones go.
+        let dots = parts.len() - 1
+        if dots < f.token.len() { f.token = f.token[0..dots].clone() }
+        return
+    }
+    let fresh = shown.replace("•", "").trim()
+    let after = parts.len() - 1 - before
+    for c in std.bytes.of_str(fresh) { if c <= 32 || c >= 127 { f.trouble = "A token holds only letters, digits, - and _."; return } }
+    let n = f.token.len()
+    let head: str = f.token[0..std.num.min(before, n)]
+    let tail: str = f.token[std.num.max(n.saturating_sub(after), head.len())..n]
+    f.token = "$head$fresh$tail"
+}
+
+/// Opens the link of an account. A `guest` leaves no trace in the keychain.
+pub fn State.enter(mut s: State, sign_in: rocketchat.keychain.SignIn, guest: bool) {
+    s.count += 1
+    s.guest = guest
+    s.signed_in = false
+    s.store = rocketchat.store.Store.new(sign_in.server)
+    let account = rocketchat.desk.Account { number: s.count, server: sign_in.server.clone(), user: sign_in.user.clone(), token: sign_in.token.clone() }
+    s.account = .Some(account.clone())
+    s.errands.push(.Start { account })
+}
+
+priv fn leave(mut s: State, why: str) {
+    s.errands.push(.Stop)
+    if s.account is .Some(a) { s.form = Form { server: a.server.clone(), user: a.user.clone(), trouble: why.clone() } }
+    s.account = .None
+    s.signed_in = false
+    s.store = rocketchat.store.Store.new("")
+    s.draft = ""
+    s.reply = ""
+    s.drafts = []
+    s.filter = ""
+    s.picked = ""
+    s.editing = ""
+    s.doomed = ""
+}
+
+/// News from the network, for the account `number`.
+pub fn State.receive(mut s: State, told: rocketchat.desk.Told) {
+    let .Some(a) = s.account else { return }
+    // A late answer to a sign-in that is over.
+    if a.number != told.number { return }
+    let a = a.clone()
+    if !s.signed_in {
+        match told.news {
+            .Me { .. } => {
+                s.signed_in = true
+                s.form = Form {}
+                if !s.guest { s.errands.push(.Keep { sign_in: rocketchat.keychain.SignIn { server: a.server.clone(), user: a.user.clone(), token: a.token.clone() } }) }
+            }
+            .Refused { job: .Me, why } => { leave(mut s, "The sign-in failed: $why."); return }
+            .Offline { why } if s.form.busy => { leave(mut s, why); return }
+            _ => {}
+        }
+    }
+    if told.news is .SignedOut { why } {
+        // The saved token is of no use any more.
+        if !s.guest { s.errands.push(.Forget) }
+        leave(mut s, why)
+        return
+    }
+    let room = s.store.screen.room.clone()
+    s.store.hear(told.news.clone(), s.now)
+    // The room can be gone.
+    if s.store.screen.room != room { s.draft = ""; s.editing = ""; s.picked = "" }
+    refresh(mut s)
+}
+
+priv fn keys(t: rocketchat.model.Timeline) -> Vec<str> { t.messages.map { m => m.id.clone() } }
+
+priv fn refresh(mut s: State) {
+    s.feed.show(keys(s.store.screen.timeline))
+    s.thread_feed.show(keys(s.store.screen.replies))
+}
+
+priv fn intend(mut s: State, intent: rocketchat.model.Intent) {
+    let was = s.store.screen.room.clone()
+    let thread = s.store.screen.thread.clone()
+    s.count += 1
+    s.store.ask(intent, s.now, "${s.salt}${s.count}")
+    if s.store.screen.room != was {
+        s.drafts.insert(was, if s.editing.is_empty() { s.draft.clone() } else { "" })
+        s.draft = s.drafts.lookup(s.store.screen.room) ?? ""
+        s.editing = ""
+        s.picked = ""
+        s.doomed = ""
+        s.filter = ""
+        s.typing_at = 0
+        s.feed = rocketchat.feed.Feed.new()
+    }
+    if s.store.screen.thread != thread { s.reply = ""; s.thread_feed = rocketchat.feed.Feed.new() }
+    refresh(mut s)
+}
+
+/// Tells the others once in a while, not at each letter.
+priv fn tell_typing(mut s: State, on: bool) {
+    if on && s.now - s.typing_at < 5_000 { return }
+    if !on && s.typing_at == 0 { return }
+    s.typing_at = if on { s.now } else { 0 }
+    let room = s.store.screen.room.clone()
+    if !room.is_empty() { intend(mut s, .Typing { room, on }) }
+}
+
+/// The message `id` in the open room or thread.
+pub fn State.message(s: State, id: str) -> Option<rocketchat.model.Message> {
+    for m in s.store.screen.timeline.messages { if m.id == id { return .Some(m.clone()) } }
+    for m in s.store.screen.replies.messages { if m.id == id { return .Some(m.clone()) } }
+    .None
+}
+
+/// The rooms the filter leaves, in their order.
+pub fn State.rooms(s: State) -> Vec<rocketchat.model.Room> {
+    let wanted = s.filter.trim().lower()
+    let out: Vec<rocketchat.model.Room> = []
+    for r in s.store.screen.rooms { if wanted.is_empty() || r.name.lower().contains(wanted) { out.push(r.clone()) } }
+    out
+}
+
+pub const COMPOSER: str = "composer"
+pub const REPLY: str = "reply"
+pub const FILTER: str = "filter"
+
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Drain => {}
+        .Tick => { let _ = s.store.tick(s.now) }
+        .Do { intent } => {
+            let opens = intent is .OpenRoom { .. }
+            let threads = intent is .OpenThread { .. }
+            intend(mut s, intent)
+            if opens { cmds.focus(rocketchat.view.composer_id()) }
+            if threads { s.picked = ""; cmds.focus(rocketchat.view.reply_id()) }
+        }
+        .ServerText { text } => s.form.server = text
+        .UserText { text } => s.form.user = text
+        .TokenText { shown } => { s.form.trouble = ""; s.form.type_token(shown) }
+        .SignIn => {
+            if s.form.busy { return }
+            match rocketchat.address.check(s.form.server) {
+                .Bad { why } => s.form.trouble = why
+                .Good { server } => {
+                    let user = s.form.user.trim()
+                    if user.is_empty() || s.form.token.is_empty() { s.form.trouble = "Type your user id and your token."; return }
+                    let sign_in = rocketchat.keychain.SignIn { server, user, token: s.form.token.clone() }
+                    s.form.trouble = ""
+                    s.form.busy = true
+                    s.enter(sign_in, false)
+                }
+            }
+        }
+        .SignOut => { if !s.guest { s.errands.push(.Forget) }; leave(mut s, "") }
+        .Draft { text } => { s.draft = text; if s.editing.is_empty() { let on = !s.draft.trim().is_empty(); tell_typing(mut s, on) } }
+        .Submit => {
+            let text = s.draft.clone()
+            if text.trim().is_empty() { return }
+            let room = s.store.screen.room.clone()
+            tell_typing(mut s, false)
+            if s.editing.is_empty() {
+                intend(mut s, .Send { room, thread: "", text })
+                s.feed.to_end()
+            } else {
+                let message = s.editing.clone()
+                intend(mut s, .Edit { room, message, text })
+                s.editing = ""
+            }
+            s.draft = ""
+        }
+        .ReplyDraft { text } => s.reply = text
+        .SubmitReply => {
+            let text = s.reply.clone()
+            if text.trim().is_empty() { return }
+            let (room, thread) = (s.store.screen.room.clone(), s.store.screen.thread.clone())
+            intend(mut s, .Send { room, thread, text })
+            s.thread_feed.to_end()
+            s.reply = ""
+        }
+        .Wheel { thread, dy } => if thread { let _ = s.thread_feed.wheel(dy) } else { let _ = s.feed.wheel(dy) }
+        .ToEnd { thread } => if thread { s.thread_feed.to_end() } else { s.feed.to_end() }
+        .Pick { message } => { s.picked = if s.picked == message { "" } else { message }; s.doomed = "" }
+        .StartEdit { message } => if s.message(message) is .Some(m) {
+            s.draft = m.text.clone()
+            s.editing = message
+            s.picked = ""
+            cmds.focus(rocketchat.view.composer_id())
+        }
+        .StopEdit => { s.editing = ""; s.draft = "" }
+        .AskDelete { message } => s.doomed = message
+        .Filter { text } => s.filter = text
+        .FilterGo => {
+            let rooms = s.rooms()
+            if rooms.is_empty() { return }
+            intend(mut s, .OpenRoom { room: rooms[0].id.clone() })
+            s.filter = ""
+            cmds.focus(rocketchat.view.composer_id())
+        }
+        .FocusFilter => cmds.focus(rocketchat.view.filter_id())
+        .Escape => {
+            if !s.doomed.is_empty() { s.doomed = "" }
+            else if !s.picked.is_empty() { s.picked = "" }
+            else if !s.editing.is_empty() { s.editing = ""; s.draft = "" }
+            else if !s.filter.is_empty() { s.filter = "" }
+            else if !s.store.screen.thread.is_empty() { intend(mut s, .CloseThread) }
+        }
+        .Link { url } => if is_web(url) { s.errands.push(.Browse { url }) }
+    }
+}
+
+/// Only a page on the web. A message must not open a file or another app.
+pub fn is_web(url: str) -> bool { url.starts_with("https://") || url.starts_with("http://") }
+
+/// What the window needs after each frame: older messages near the top, and the room read once its end is in sight.
+pub fn State.look_around(mut s: State) {
+    let room = s.store.screen.room.clone()
+    if room.is_empty() || !s.signed_in { return }
+    let t = s.store.screen.timeline
+    if t.more && !t.loading && !t.broken && !t.messages.is_empty() && s.feed.nears_top() { intend(mut s, .LoadOlder { room: room.clone() }) }
+    if s.feed.follows && s.store.room(room) is .Some(r) {
+        if r.unread > 0 || r.mentions > 0 || r.alert { intend(mut s, .MarkRead { room }) }
+    }
+}
+
+/// Opens the room called `name` once it is known.
+pub fn State.open_named(mut s: State, name: str) {
+    for r in s.store.screen.rooms.clone() { if r.name == name { intend(mut s, .OpenRoom { room: r.id.clone() }); return } }
+}

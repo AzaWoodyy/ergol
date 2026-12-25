@@ -1,0 +1,12 @@
+namespace rocketchat.clock
+
+test "a day begins at local midnight" {
+    // 2026-12-25T23:30:00Z, half past midnight in Paris.
+    let at: i64 = 1_798_241_400_000
+    assert hour(at, 0) == "23:30"
+    assert hour(at, 3_600_000) == "00:30"
+    assert date(at, at, 3_600_000) == "Today"
+    assert date(at, at + 86_400_000, 0) == "Yesterday"
+    assert date(at, at + 5 * 86_400_000, 0) == "25 December 2026"
+    assert date(at, at + 5 * 86_400_000, 3_600_000) == "26 December 2026"
+}

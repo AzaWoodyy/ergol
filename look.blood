@@ -1,0 +1,12 @@
+/// The few colors and sizes of the window. Plain on purpose: the design has a thread of its own.
+namespace rocketchat.look
+
+pub struct Look { pub ground: ui.Color, pub raised: ui.Color, pub line: ui.Color, pub ink: ui.Color, pub muted: ui.Color, pub accent: ui.Color, pub bad: ui.Color, pub good: ui.Color }
+
+priv fn c(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+
+pub fn look(dark: bool) -> Look {
+    let t = if dark { ui.Theme.dark() } else { ui.Theme.light() }
+    if dark { Look { ground: t.bg, raised: t.surface, line: t.border, ink: t.text, muted: t.muted, accent: c(0x4c9dff), bad: c(0xff6b60), good: c(0x3ecf6a) } }
+    else { Look { ground: t.bg, raised: t.surface, line: t.border, ink: t.text, muted: t.muted, accent: c(0x0a5fd1), bad: c(0xc0271c), good: c(0x1c8a3c) } }
+}

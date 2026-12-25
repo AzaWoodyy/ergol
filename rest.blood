@@ -101,7 +101,7 @@ priv fn request(a: rocketchat.desk.Account, c: Call) -> http.ClientRequest fails
 }
 
 priv fn ask(a: rocketchat.desk.Account, c: Call, mut limits: rocketchat.limits.Limits) -> Answer needs { http.Client, std.sys.Clock } {
-    let req = request(a, c) catch { _ => return .No { status: 0, why: "the user id or the token holds a letter it cannot have" } }
+    let req = request(a, c) catch { http.InvalidHeader.BadValueByte { .. } | http.InvalidHeader.BadNameByte { .. } | http.InvalidHeader.EmptyName | http.InvalidHeader.EmptyBearerToken => return .No { status: 0, why: "the user id or the token holds a letter it cannot have" } }
     let resp = http.Client.execute(req) catch { e => return .No { status: 0, why: trouble(e) } }
     limits.note(c.endpoint, resp.status, number(resp, "x-ratelimit-remaining"), number(resp, "x-ratelimit-reset"), rocketchat.desk.now().to_u64())
     if resp.status == 429 { return .Later }
@@ -167,7 +167,7 @@ pub fn run(tasks: std.sync.Channel<Task>, desk: rocketchat.desk.Desk) needs { ht
             else if is_deed(t.job) { desk.tell(t.account.number, .Paused { secs: limits.wait(call(t.job).endpoint, now) / 1000 + 1 }) }
             continue
         }
-        if due.is_empty() { join(mut due, tasks.recv() catch { _ => return }) }
+        if due.is_empty() { join(mut due, tasks.recv() catch { std.sync.ChannelClosed { .. } => return }) }
         else if tasks.recv_timeout(least * 1_000_000) is .Ok(t) { join(mut due, t) }
     }
 }

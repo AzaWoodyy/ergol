@@ -1,21 +1,163 @@
+/// Rocket.Chat client. This file wires the window to the threads that do its work.
 namespace rocketchat
 
-@derive(Copy, Eq) enum Msg { Quit }
-@derive(Copy) struct State {}
+/// How long what was asked for just before quitting may take.
+priv const LEAVE_MS: i64 = 3_000
 
-fn draw(s: State, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
-    let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(24.0) })
-    v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =>
-        v.text("title", "Rocket.Chat client", ui.StyleId.none())
-        v.button("quit", "Quit", .Quit)
+/// `--shot FILE` saves the window as a PNG after some seconds and quits. `--after SECS` says how many, `--room NAME`
+/// opens a room first, `--light` and `--dark` pick the theme.
+priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", dark: Option<bool> = .None }
+
+priv fn options(args: Vec<str>) -> Options {
+    let o = Options {}
+    for i in 0..args.len() {
+        let next = args.get_cloned(i + 1)
+        match args[i] {
+            "--shot" => o.shot = next
+            "--after" => o.after = (std.num.parse_u64(next ?? "") catch { std.Malformed { .. } => 4, std.Overflow { .. } => 4 }).to_i64()
+            "--room" => o.room = next ?? ""
+            "--light" => o.dark = .Some(false)
+            "--dark" => o.dark = .Some(true)
+            _ => {}
+        }
+    }
+    o
+}
+
+/// macOS keeps this word only while it is in dark mode.
+priv fn is_dark() -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("/usr/bin/defaults")
+    for a in ["read", "-g", "AppleInterfaceStyle"] { std.sys.arg(mut cmd, a) }
+    let out = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return false }
+    out.stdout.trim() == "Dark"
+}
+
+/// A sign-in for tests, from the environment. It never reaches the keychain.
+priv fn guest() -> Option<keychain.SignIn> needs { std.sys.Env } {
+    let s = keychain.SignIn { server: std.os.env("ROCKETCHAT_SERVER") ?? "", user: std.os.env("ROCKETCHAT_USER") ?? "", token: std.os.env("ROCKETCHAT_TOKEN") ?? "" }
+    if s.user.is_empty() || s.token.is_empty() { return .None }
+    let rocketchat.address.Checked.Good { server } = rocketchat.address.check(s.server) else { return .None }
+    .Some(keychain.SignIn { server, ..s })
+}
+
+priv fn begin(mut s: app.State) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    if guest() is .Some(sign_in) { s.enter(sign_in, true); return }
+    let saved = keychain.read(keychain.SERVICE) catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("rocketchat: the keychain did not give the saved sign-in"); .None } }
+    if saved is .Some(sign_in) { s.enter(sign_in, false) }
+}
+
+priv fn run_errand(e: app.Errand, orders: std.sync.Channel<link.Order>) needs { std.sys.Process, std.sys.Stdio, ui.desktop.Host } {
+    match e {
+        .Start { account } => { let _ = orders.send(.Start { account: account.clone() }) }
+        .Stop => { let _ = orders.send(.Stop) }
+        .Keep { sign_in } => if (try keychain.write(keychain.SERVICE, sign_in)).is_err() { std.sys.Stdio.eprintln("rocketchat: the keychain did not save the sign-in, so the next start will ask again") }
+        .Forget => if (try keychain.forget(keychain.SERVICE)).is_err() { std.sys.Stdio.eprintln("rocketchat: the keychain still holds the last sign-in") }
+        .Browse { url } => if (try ui.desktop.Host.open_url(url)).is_err() { std.sys.Stdio.eprintln("rocketchat: no browser opened the link") }
     }
 }
 
-fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    match msg { .Quit => cmds.quit() }
+priv fn shell(s: app.State, bell: i32, mut sh: ui.app.Shell<ui.app.Main, app.Msg>) {
+    sh.window_with(ui.app.MAIN, "Rocket.Chat", ui.app.WindowSpec {
+        kind: .Standard { initial_size: ui.app.Size { w: 1120.0, h: 740.0 }, min: .Some(ui.app.Size { w: 820.0, h: 480.0 }) }
+        capacity: 1024
+        theme: if s.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+    })
+    sh.fd(bell, .Drain)
+    sh.every("tick", std.time.millis(1_000), .Tick)
+}
+
+/// Gives a list the heights of the last frame. Returns whether the next one would differ.
+priv fn settle(mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut feed: feed.Feed, id: ui.Id) -> bool {
+    let .Some(at) = r.find_slot(ui.app.MAIN) else { return false }
+    let leased = r.take_slot(at)
+    let .Some(slot) = move leased else { return false }
+    let slab = slot.session.scene.slab
+    let changed = if slab.v.decl.find(id) is .Some(node) { feed.settle(slab.v.decl, slab.laid, node) } else { false }
+    r.restore_slot(at, move slot)
+    changed
+}
+
+/// Sends what the state asks of the network. Writes have a lane of their own, so a page that loads never delays them.
+priv fn send_out(mut s: app.State, reads: std.sync.Channel<rest.Task>, writes: std.sync.Channel<rest.Task>, orders: std.sync.Channel<link.Order>) {
+    let .Some(a) = s.account else { return }
+    let account = a.clone()
+    for job in std.mem.take(mut s.store.jobs) {
+        let task = rest.Task { account: account.clone(), job: job.clone() }
+        let _ = if rocketchat.rest.is_deed(job) { writes.send(task) } else { reads.send(task) }
+    }
+    for order in std.mem.take(mut s.store.orders) { let _ = orders.send(.Do { order: order.clone() }) }
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost } { ui.app.run("Rocket.Chat", 640.0, 400.0, State {}, draw, on) }
+    provide {
+        bell.PipeSys, std.os.Libc, std.sys.Host, std.tasks.PoolTasks, http.DnsLookup
+        http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true })
+        ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live
+    } {
+        let o = options(std.os.args())
+        let pipe = rocketchat.bell.open() catch { std.os.Errno { .. } => { std.sys.Stdio.eprintln("rocketchat: macOS gave no pipe"); return 1 } }
+        let news = std.sync.Channel.new<desk.Told>(0)
+        let reads = std.sync.Channel.new<rest.Task>(0)
+        let writes = std.sync.Channel.new<rest.Task>(0)
+        let orders = std.sync.Channel.new<link.Order>(0)
+        let table = desk.Desk { news: news.sink(), bell: pipe.write }
+        let code: u8 = scope {
+            let linked = fork { rocketchat.link.run(orders, table) }
+            let reading = fork { rocketchat.rest.run(reads, table) }
+            let writing = fork { rocketchat.rest.run(writes, table) }
+            let r = ui.app.Runner.open<ui.app.Main, app.Msg>()
+            let salt = "${rocketchat.desk.now()}x${std.sys.Clock.now() % 1_000_000_007}x"
+            let s = app.State.new(salt)
+            s.now = rocketchat.desk.now()
+            s.zone_ms = (std.sys.Clock.zone_offset(std.sys.Clock.wall()) catch { std.sys.IoError { .. } => 0 }) * 1000
+            s.dark = o.dark ?? is_dark()
+            begin(mut s)
+            let opened = s.now
+            let code: u8 = 0
+            loop {
+                for e in std.mem.take(mut s.errands) { run_errand(e, orders) }
+                send_out(mut s, reads, writes, orders)
+                let going = r.next(mut s, { s, mut sh => shell(s, pipe.read, mut sh) }, { _, s, mut v => rocketchat.view.draw(s, mut v) },
+                    { mut s, move msg, mut cmds =>
+                        s.now = rocketchat.desk.now()
+                        if msg is .Drain { rocketchat.bell.hush(pipe.read) }
+                        while news.try_recv() is .Ok(told) { s.receive(told) }
+                        rocketchat.app.update(mut s, msg, mut cmds)
+                    })
+                if !going || !r.is_open(ui.app.MAIN) { break }
+                let moved = settle(mut r, mut s.feed, rocketchat.view.feed_id(false))
+                if settle(mut r, mut s.thread_feed, rocketchat.view.feed_id(true)) || moved { r.invalidate(ui.app.MAIN) }
+                s.look_around()
+                if !o.room.is_empty() && s.store.screen.room.is_empty() { s.open_named(o.room) }
+                if o.shot is .Some(path) && s.now > opened + o.after * 1000 {
+                    let saved = false
+                    let _ = r.with_window(ui.app.MAIN) { mut w => saved = w.screenshot(path) }
+                    if !saved { code = 1 }
+                    break
+                }
+            }
+            r.close()
+            for e in std.mem.take(mut s.errands) { run_errand(e, orders) }
+            send_out(mut s, reads, writes, orders)
+            // A message sent just before quitting still leaves.
+            let until = rocketchat.desk.now() + LEAVE_MS
+            while s.store.is_sending() && rocketchat.desk.now() < until {
+                if news.recv_timeout(200_000_000) is .Ok(told) { s.receive(told) }
+            }
+            std.sync.Channel.close(reads)
+            std.sync.Channel.close(writes)
+            std.sync.Channel.close(orders)
+            std.tasks.scope_token().cancel()
+            linked.join_ok()
+            reading.join_ok()
+            writing.join_ok()
+            code
+        }
+        desk.Desk.close(move table)
+        std.sync.Channel.release(move news)
+        std.sync.Channel.release(move reads)
+        std.sync.Channel.release(move writes)
+        std.sync.Channel.release(move orders)
+        code
+    }
 }

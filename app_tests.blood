@@ -1,0 +1,178 @@
+namespace rocketchat.app
+
+priv fn msg(id: str, at: i64, author: str = "bob") -> rocketchat.model.Message {
+    rocketchat.model.Message { id: id.clone(), room: "a", author: rocketchat.model.Person { id: author.clone(), username: author.clone(), name: author.clone() }, text: "text of $id", at }
+}
+
+priv fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    update(mut s, m, mut cmds)
+    cmds
+}
+
+priv fn tell(mut s: State, move news: rocketchat.store.News) { s.receive(rocketchat.desk.Told { number: 1, news }) }
+
+/// Alice is signed in, and room a is open with two messages, the second one hers.
+priv fn ready() -> State {
+    let s = State.new("t")
+    s.enter(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, false)
+    tell(mut s, .Live)
+    tell(mut s, .Me { person: rocketchat.model.Person { id: "alice", username: "alice", name: "Alice" } })
+    tell(mut s, .Rooms { seats: [rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha" }, rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta" }], places: [] })
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
+    tell(mut s, .Page { room: "a", messages: [msg("m1", 1_000), msg("m2", 2_000, "alice")], more: false })
+    s.store.jobs = []
+    s
+}
+
+priv struct Bench { scene: ui.Scene<Msg>, shell: ui.FakeShell }
+
+priv fn show(s: State) -> Bench {
+    let b = Bench { scene: ui.Scene.open<Msg>(1024, 1120.0, 740.0), shell: ui.FakeShell {} }
+    b.frame(s)
+    b
+}
+
+priv fn Bench.frame(mut b: Bench, s: State) { b.scene.invalidate(); let _ = b.scene.step_with(s, mut b.shell, ui.OutlineText {}, rocketchat.view.draw) }
+
+/// Frames until every row has its height, as the main loop does.
+priv fn Bench.rest(mut b: Bench, mut s: State) {
+    for _ in 0..8 {
+        b.frame(s)
+        let slab = b.scene.slab
+        let .Some(node) = slab.v.decl.find(rocketchat.view.feed_id(false)) else { return }
+        if !s.feed.settle(slab.v.decl, slab.laid, node) { return }
+    }
+}
+
+priv fn Bench.press(mut b: Bench, mut s: State, id: ui.Id) {
+    b.rest(mut s)
+    let r = b.scene.rect_of(id) ?? ui.Rect.zero()
+    assert r.w > 0.0
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    b.scene.input_with(mut s, .Down { x, y }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Up { x, y }, rocketchat.view.draw, on)
+    b.frame(s)
+}
+
+priv fn row(id: str) -> ui.Id { rocketchat.view.feed_id(false).child(id) }
+
+test "a click on a room opens it, and its draft waits for the way back" {
+    let s = ready()
+    let b = show(s)
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .Draft { text: "half a thought" }, mut cmds)
+    let rooms = ui.key("root").child("side").child("rooms")
+    b.press(mut s, rooms.child("b").child("hit"))
+    assert s.store.screen.room == "b"
+    assert s.draft == ""
+    b.press(mut s, rooms.child("a").child("hit"))
+    assert s.draft == "half a thought"
+}
+
+test "a click on a message offers what can be done with it, and deleting asks twice" {
+    let s = ready()
+    let b = show(s)
+    b.press(mut s, row("m2").child("body"))
+    assert s.picked == "m2"
+    b.press(mut s, row("m2").child("actions").child("delete"))
+    assert s.store.jobs.is_empty()
+    b.press(mut s, row("m2").child("actions").child("sure"))
+    assert s.store.jobs == [rocketchat.store.Job.Delete { room: "a", message: "m2" }]
+    b.press(mut s, row("m1").child("body"))
+    assert b.scene.rect_of(row("m1").child("actions").child("edit")).is_none()
+}
+
+test "an edit fills the composer and goes out as an edit" {
+    let s = ready()
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .StartEdit { message: "m2" }, mut cmds)
+    assert s.draft == "text of m2"
+    update(mut s, .Draft { text: "better" }, mut cmds)
+    update(mut s, .Submit, mut cmds)
+    assert s.store.jobs == [rocketchat.store.Job.Edit { room: "a", message: "m2", text: "better" }]
+    assert s.draft == ""
+}
+
+test "a token never shows, whatever is typed, pasted or deleted" {
+    let f = Form {}
+    f.type_token("abc")
+    assert f.dots() == "•••"
+    f.type_token("•••def")
+    assert f.token == "abcdef"
+    f.type_token("••X••••")
+    assert f.token == "abXcdef"
+    f.type_token("•••••")
+    assert f.token == "abXcd"
+    f.type_token("")
+    assert f.token == ""
+}
+
+test "the first yes of the server keeps the sign-in, and a guest leaves no trace" {
+    let me = rocketchat.model.Person { id: "alice", username: "alice", name: "Alice" }
+    for guest in [false, true] {
+        let s = State.new("t")
+        s.enter(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, guest)
+        s.errands = []
+        tell(mut s, .Me { person: me.clone() })
+        assert s.errands.len() == if guest { 0 } else { 1 }
+        tell(mut s, .SignedOut { why: "over" })
+        assert s.errands.any({ e => e is .Forget }) != guest
+        assert s.account.is_none()
+        assert s.form.trouble == "over"
+    }
+}
+
+test "news of an earlier sign-in is dropped" {
+    let s = ready()
+    s.receive(rocketchat.desk.Told { number: 0, news: .SignedOut { why: "late" } })
+    assert s.account.is_some()
+}
+
+test "a link must be a page on the web" {
+    let s = ready()
+    let cmds = ui.Cmds.new<Msg>()
+    s.errands = []
+    for url in ["file:///etc/passwd", "javascript:alert(1)", "ssh://host", "/Applications/Mail.app"] { update(mut s, .Link { url: url.clone() }, mut cmds) }
+    assert s.errands.is_empty()
+    assert rocketchat.view.links("see (https://a.example/x), file:///etc/passwd and http://b.example.") == ["https://a.example/x", "http://b.example"]
+}
+
+test "a room is read only while its end is in sight" {
+    let s = ready()
+    let many: Vec<rocketchat.model.Message> = []
+    for i in 0..60 { many.push(msg("n$i", 3_000 + i.to_i64())) }
+    let b = show(s)
+    tell(mut s, .Synced { room: "a", messages: many, removed: [] })
+    b.rest(mut s)
+    assert s.feed.follows
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .Wheel { thread: false, dy: -500.0 }, mut cmds)
+    assert !s.feed.follows
+    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 1 } })
+    s.store.jobs = []
+    s.look_around()
+    assert s.store.jobs.is_empty()
+    update(mut s, .ToEnd { thread: false }, mut cmds)
+    s.look_around()
+    assert s.store.jobs == [rocketchat.store.Job.Read { room: "a" }]
+}
+
+test "older messages above do not move the one on screen" {
+    let s = ready()
+    let many: Vec<rocketchat.model.Message> = []
+    for i in 0..60 { many.push(msg("n$i", 100_000 + i.to_i64())) }
+    tell(mut s, .Synced { room: "a", messages: many, removed: [] })
+    let b = show(s)
+    b.rest(mut s)
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .Wheel { thread: false, dy: -300.0 }, mut cmds)
+    b.rest(mut s)
+    assert b.scene.rect_of(row("n50")).is_some()
+    let before = (b.scene.rect_of(row("n50")) ?? ui.Rect.zero()).y
+    let older: Vec<rocketchat.model.Message> = []
+    for i in 0..50 { older.push(msg("o$i", 10_000 + i.to_i64())) }
+    tell(mut s, .Synced { room: "a", messages: older, removed: [] })
+    b.rest(mut s)
+    assert (b.scene.rect_of(row("n50")) ?? ui.Rect.zero()).y == before
+}

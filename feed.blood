@@ -1,0 +1,74 @@
+/// Where a list of messages is scrolled. Only the rows near the window are drawn, and a row on screen stays where it is
+/// when older ones come above it.
+namespace rocketchat.feed
+
+/// A guess for a row not drawn yet, in points.
+priv const GUESS: f32 = 48.0
+/// Rows drawn beyond each edge, in points.
+priv const OVER: f32 = 400.0
+/// This close to the end counts as the end, in points.
+priv const NEAR: f32 = 4.0
+/// This close to the top, older messages are worth asking for, in points.
+priv const TOP: f32 = 600.0
+
+pub struct Feed {
+    list: ui.VList
+    priv keys: Vec<str>
+    priv heights: Map<str, i64>
+    priv view: f32
+    /// The end stays in sight as messages come.
+    pub follows: bool
+}
+
+pub fn Feed.new() -> Feed { Feed { list: ui.VList.from(0, 0, [], [], 0.0, OVER), keys: [], heights: [], view: 0.0, follows: true } }
+
+/// Takes the rows as they are now, oldest first.
+pub fn Feed.show(mut f: Feed, move keys: Vec<str>) {
+    if keys == f.keys { return }
+    let top = if f.list.anchor.row < f.keys.len() { f.keys[f.list.anchor.row].clone() } else { "" }
+    let within = f.list.anchor.within
+    f.keys = keys
+    f.build()
+    if f.follows { f.to_end(); return }
+    if f.keys.find_index({ k => k == top }) is .Some(row) { f.list.anchor = ui.Anchor { row, within } }
+}
+
+priv fn Feed.build(mut f: Feed) {
+    let heights: Vec<i64> = []
+    let heads: Vec<bool> = []
+    for k in f.keys {
+        heights.push(f.heights.lookup(k) ?? ui.engine.units(GUESS))
+        heads.push(false)
+    }
+    f.list = ui.VList.from(f.keys.len(), 0, heights, heads, f.view, OVER)
+}
+
+pub fn Feed.to_end(mut f: Feed) {
+    f.follows = true
+    let _ = f.list.scroll_to(f.list.rows.total())
+}
+
+/// `dy` points down. Returns whether the list moved.
+pub fn Feed.wheel(mut f: Feed, dy: f32) -> bool {
+    let moved = f.list.scroll_by(dy)
+    f.follows = f.list.offset() + ui.engine.units(f.view + NEAR) >= f.list.rows.total()
+    moved
+}
+
+pub fn Feed.nears_top(f: Feed) -> bool { f.view > 0.0 && f.list.offset() < ui.engine.units(TOP) }
+
+/// Takes the heights that the last frame gave the list `node`. Returns whether the next frame would differ.
+pub fn Feed.settle(mut f: Feed, decl: ui.engine.Decl, laid: ui.engine.Laid, node: u32) -> bool {
+    let view = laid.target[node.to_u64()].h
+    let changed = f.list.measured(decl, laid, node)
+    if view != f.view {
+        f.view = view
+        f.list.view = ui.engine.units(view)
+        changed = true
+    }
+    if changed {
+        for i in 0..f.keys.len() { f.heights.insert(f.keys[i].clone(), f.list.rows.height(i)) }
+        if f.follows { f.to_end() }
+    }
+    changed
+}

@@ -5,6 +5,7 @@ namespace rocketchat.probe
 
 priv const HTTP: str = "http://localhost:3300"
 priv const ROOM: str = "equipe-web"
+priv const CHAIN: str = "blood-rocketchat-lab"
 
 @derive(std.Json) priv struct SignIn { user: str, password: str }
 @derive(std.Json) priv struct SignedIn { userId: str, authToken: str }
@@ -34,7 +35,7 @@ priv fn pump(mut b: Bench, news: std.sync.Channel<rocketchat.desk.Told>, tasks: 
         if left <= 0 { return false }
         if news.recv_timeout(left.to_u64() * 1_000_000) is .Ok(told) {
             if told.news is .Refused { why, .. } { std.sys.Stdio.eprintln("      account ${told.number}: $why") }
-            if told.news is .Paused { secs } { std.sys.Stdio.eprintln("      account ${told.number}: the server allows no more calls for $secs s. Run the probe again in a minute.") }
+            if told.news is .Paused { secs: rest } { std.sys.Stdio.eprintln("      account ${told.number}: the server allows no more calls for $rest s. Run the probe again in a minute.") }
             if told.number == b.account.number { b.store.hear(told.news.clone(), rocketchat.desk.now()) }
         }
     }
@@ -123,6 +124,16 @@ pub fn main() -> u8 {
                 let _ = bobs.send(rocketchat.rest.Task { account: bob.clone(), job: .Delete { room: room.clone(), message: missed.clone() } })
                 say(mut b, "events come live again", pump(mut b, news, tasks, orders, 60) { s => find(s.timeline, missed).is_none() })
             }
+            // An entry of its own, so the owner's sign-in stays as it is.
+            let kept = rocketchat.keychain.SignIn { server: HTTP, user: alice.user.clone(), token: "not \"a\" real token" }
+            let back = try {
+                rocketchat.keychain.write(CHAIN, kept)?
+                rocketchat.keychain.write(CHAIN, kept)?
+                let got = rocketchat.keychain.read(CHAIN)?
+                rocketchat.keychain.forget(CHAIN)?
+                got == .Some(kept.clone()) && rocketchat.keychain.read(CHAIN)?.is_none()
+            } catch { std.sys.IoError { .. } => false }
+            say(mut b, "the keychain gives the sign-in back, then forgets it", back)
             std.sync.Channel.close(tasks)
             std.sync.Channel.close(bobs)
             std.sync.Channel.close(orders)

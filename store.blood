@@ -97,9 +97,9 @@ pub fn Store.new(server: str) -> Store { Store { screen: rocketchat.model.Screen
 pub fn put(mut t: rocketchat.model.Timeline, move m: rocketchat.model.Message) {
     drop(mut t, m.id)
     if t.more && !t.messages.is_empty() && m.at < t.messages[0].at { return }
-    let at = t.messages.len()
-    while at > 0 && t.messages[at - 1].at > m.at { at -= 1 }
-    t.messages.insert(at, m) catch { std.NotFound { .. } => {} }
+    let i = t.messages.len()
+    t.messages.push(m)
+    while i > 0 && t.messages[i - 1].at > t.messages[i].at { t.messages.swap(i - 1, i); i -= 1 }
 }
 
 priv fn index_of(t: rocketchat.model.Timeline, id: str) -> Option<u64> { t.messages.find_index { m => m.id == id } }
@@ -195,7 +195,7 @@ priv fn open(mut s: Store, room: str) {
         s.left.push(s.screen.room.clone())
         if s.left.len() > KEPT {
             let _ = s.kept.remove(s.left[0])
-            let _ = s.left.remove(0) catch { std.NotFound { .. } => "" }
+            s.left = s.left[1..s.left.len()].to_vec()
         }
     }
     s.left.retain { r => r != room }
@@ -423,3 +423,6 @@ pub fn Store.tick(mut s: Store, now: i64) -> bool {
     show_typing(mut s)
     true
 }
+
+/// A message is on its way to the server.
+pub fn Store.is_sending(s: Store) -> bool { s.unsent.any { m => m.delivery is .Sending } }

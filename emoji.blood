@@ -1,0 +1,30 @@
+/// The short names Rocket.Chat writes for emoji, for the ones people use most.
+namespace rocketchat.emoji
+
+pub const QUICK: [str; 6] = [":thumbsup:", ":heart:", ":smile:", ":tada:", ":eyes:", ":white_check_mark:"]
+
+priv const ALL: [(str, str); 52] = [
+    (":thumbsup:", "👍"), (":+1:", "👍"), (":thumbsdown:", "👎"), (":-1:", "👎"), (":heart:", "❤️"), (":smile:", "😄"),
+    (":tada:", "🎉"), (":eyes:", "👀"), (":white_check_mark:", "✅"), (":x:", "❌"), (":joy:", "😂"), (":rofl:", "🤣"),
+    (":slight_smile:", "🙂"), (":smiley:", "😃"), (":grinning:", "😀"), (":grin:", "😁"), (":wink:", "😉"), (":blush:", "😊"),
+    (":heart_eyes:", "😍"), (":sunglasses:", "😎"), (":thinking:", "🤔"), (":neutral_face:", "😐"), (":sweat_smile:", "😅"), (":cry:", "😢"),
+    (":sob:", "😭"), (":rage:", "😡"), (":scream:", "😱"), (":sleeping:", "😴"), (":pray:", "🙏"), (":clap:", "👏"),
+    (":wave:", "👋"), (":ok_hand:", "👌"), (":muscle:", "💪"), (":raised_hands:", "🙌"), (":point_up:", "☝️"), (":fire:", "🔥"),
+    (":rocket:", "🚀"), (":star:", "⭐"), (":sparkles:", "✨"), (":zap:", "⚡"), (":boom:", "💥"), (":100:", "💯"),
+    (":bug:", "🐛"), (":wrench:", "🔧"), (":bulb:", "💡"), (":warning:", "⚠️"), (":question:", "❓"), (":exclamation:", "❗"),
+    (":coffee:", "☕"), (":pizza:", "🍕"), (":beer:", "🍺"), (":christmas_tree:", "🎄"),
+]
+
+/// The emoji of a short name with its colons, or the name itself.
+pub fn glyph(name: str) -> str {
+    for (known, sign) in ALL { if known == name { return sign.clone() } }
+    name.clone()
+}
+
+/// `text` with the short names it knows turned into emoji.
+pub fn show(text: str) -> str {
+    if !text.contains(":") { return text.clone() }
+    let out = text.clone()
+    for (known, sign) in ALL { if out.contains(known) { out = out.replace(known, sign) } }
+    out
+}

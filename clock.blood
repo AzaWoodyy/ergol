@@ -1,0 +1,27 @@
+/// Dates and hours as a person reads them. Times are Unix milliseconds, `zone_ms` is how far local time is ahead of UTC.
+namespace rocketchat.clock
+
+priv const DAY_MS: i64 = 86_400_000
+priv const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+pub fn day(at: i64, zone_ms: i64) -> i64 { (at + zone_ms) / DAY_MS }
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+pub fn hour(at: i64, zone_ms: i64) -> str {
+    let minutes = ((at + zone_ms) % DAY_MS) / 60_000
+    "${two(minutes / 60)}:${two(minutes % 60)}"
+}
+
+/// "Today", "Yesterday" or "25 December 2026".
+pub fn date(at: i64, now: i64, zone_ms: i64) -> str {
+    let ago = day(now, zone_ms) - day(at, zone_ms)
+    if ago == 0 { return "Today" }
+    if ago == 1 { return "Yesterday" }
+    // Such as 2026-12-25T10:00:00Z.
+    let parts = std.time.format_rfc3339(std.time.Timestamp { ns: (at + zone_ms) * 1_000_000 }).split("T")[0].split("-")
+    if parts.len() != 3 { return "" }
+    let month = std.num.parse_u64(parts[1]) catch { std.Malformed { .. } => 1, std.Overflow { .. } => 1 }
+    let day = std.num.parse_u64(parts[2]) catch { std.Malformed { .. } => 1, std.Overflow { .. } => 1 }
+    "$day ${MONTHS[std.num.clamp(month, 1, 12) - 1]} ${parts[0]}"
+}

@@ -1,0 +1,9 @@
+namespace rocketchat.keychain
+
+test "the line for security holds no readable letter of the token" {
+    let s = line("test", SignIn { server: "http://localhost:3300", user: "u1", token: "it's \"secret\" -w" })
+    assert !s.contains("secret")
+    assert !s.contains("\"")
+    assert s.ends_with("\n")
+    assert s.split("\n").len() == 2
+}

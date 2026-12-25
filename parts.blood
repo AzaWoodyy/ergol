@@ -1,0 +1,69 @@
+/// The small parts every pane is made of.
+namespace rocketchat.view
+
+priv fn style(mut v: ui.View<rocketchat.app.Msg>, size: f32, face: u8, ink: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(ink) })
+}
+
+/// Text on as many lines as it needs.
+priv fn words(mut v: ui.View<rocketchat.app.Msg>, key: str, text: str, size: f32, face: u8, ink: ui.Color) {
+    let st = style(mut v, size, face, ink)
+    v.text_box(key, text, .Fill, .Hug, st)
+}
+
+/// `text` cut to `width` points, with an ellipsis when it had to be cut.
+priv fn fit(mut v: ui.View<rocketchat.app.Msg>, text: str, width: f32, font: ui.Font) -> str {
+    let flat = text.replace("\n", " ")
+    if v.measure_text(flat, font) <= width { return flat }
+    let lo: u64 = 0
+    let hi = flat.len()
+    while lo < hi {
+        let mid = flat.floor_char_boundary((lo + hi + 1) / 2)
+        if mid <= lo { break }
+        if v.measure_text("${flat[0..mid]}…", font) <= width { lo = mid } else { hi = mid - 1 }
+    }
+    "${flat[0..flat.floor_char_boundary(lo)].trim()}…"
+}
+
+/// One line of `width` points.
+priv fn line(mut v: ui.View<rocketchat.app.Msg>, key: str, text: str, width: f32, size: f32, face: u8, ink: ui.Color) {
+    let shown = fit(mut v, text, width, ui.Font.sized(size, face))
+    let st = style(mut v, size, face, ink)
+    v.text(key, shown, st)
+}
+
+/// A small button among text.
+priv fn small(mut v: ui.View<rocketchat.app.Msg>, l: rocketchat.look.Look, key: str, label: str, ink: ui.Color, move msg: rocketchat.app.Msg) {
+    let st = v.style(ui.Style {
+        font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(ink), pad: ui.Insets.xy(8.0, 4.0), radius: 6.0, focus_for: v.scope_id().child(key)
+        bg: .Some(l.raised), hover_bg: .Some(l.line), border_w: 1.0, border: .Some(l.line)
+    })
+    v.button_styled(key, label, st, move msg)
+}
+
+priv fn strong(mut v: ui.View<rocketchat.app.Msg>, l: rocketchat.look.Look, key: str, label: str, move msg: rocketchat.app.Msg) {
+    let st = v.style(ui.Style {
+        font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center), color: .Some(l.ground), pad: ui.Insets.xy(14.0, 8.0), radius: 7.0, focus_for: v.scope_id().child(key)
+        bg: .Some(l.accent), hover_bg: .Some(ui.Color.mix_srgb(l.accent, l.ink, 0.15))
+    })
+    v.button_styled(key, label, st, move msg)
+}
+
+/// An empty field shows its label, which must not look like something typed.
+priv fn field_style(mut v: ui.View<rocketchat.app.Msg>, l: rocketchat.look.Look, key: str, value: str) -> ui.StyleId {
+    v.style(ui.Style {
+        font: ui.Font.sized(14.0, ui.FACE_REGULAR), color: .Some(if value.is_empty() { l.muted } else { l.ink }), caret_ink: .Some(l.ink), pad: ui.Insets.xy(10.0, 8.0), radius: 7.0, focus_for: v.scope_id().child(key)
+        bg: .Some(l.raised), border_w: 1.0, border: .Some(l.line)
+    })
+}
+
+/// A line across the pane.
+priv fn rule(mut v: ui.View<rocketchat.app.Msg>, key: str, ink: ui.Color) {
+    let st = v.style(ui.Style { bg: .Some(ink) })
+    v.rect(key, ui.Box { style: st, h: .Fixed(1.0) })
+}
+
+priv fn dot(mut v: ui.View<rocketchat.app.Msg>, key: str, side: f32, ink: ui.Color) {
+    let st = v.style(ui.Style { bg: .Some(ink), radius: side / 2.0 })
+    v.rect(key, ui.Box { style: st, w: .Fixed(side), h: .Fixed(side) })
+}
