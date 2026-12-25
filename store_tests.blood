@@ -176,3 +176,20 @@ test "a room that is gone closes" {
     assert s.screen.room == ""
     assert s.screen.rooms.len() == 1
 }
+
+test "a change to the oldest loaded message keeps it" {
+    let s = ready()
+    s.hear(.Message { message: msg("m1", 100_000) }, 0)
+    assert ids(s.screen.timeline) == "m1 m2"
+}
+
+test "trying again after a failed catch-up asks for what was missed" {
+    let s = ready()
+    s.hear(.Offline { why: "" }, 0)
+    s.hear(.Live, 0)
+    let job = Job.Sync { room: "a", since: 190_000 }
+    s.hear(.Refused { job: job.clone(), why: "no" }, 0)
+    s.jobs = []
+    s.ask(.LoadOlder { room: "a" }, 0, "")
+    assert s.jobs == [job]
+}

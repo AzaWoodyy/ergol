@@ -72,6 +72,10 @@ pub struct State {
     pub errands: Vec<Errand> = []
     /// Drafts of the rooms that are not open.
     priv drafts: Map<str, str> = []
+    /// What was in the composer before an edit took its place.
+    priv aside: str = ""
+    /// When to ask again who is signed in, or 0.
+    priv ask_me_at: i64 = 0
     priv typing_at: i64 = 0
     /// Tells this run's messages from those of every other client.
     priv salt: str = ""
@@ -111,10 +115,20 @@ pub fn State.enter(mut s: State, sign_in: rocketchat.keychain.SignIn, guest: boo
     s.count += 1
     s.guest = guest
     s.signed_in = false
+    s.ask_me_at = 0
     s.store = rocketchat.store.Store.new(sign_in.server)
     let account = rocketchat.desk.Account { number: s.count, server: sign_in.server.clone(), user: sign_in.user.clone(), token: sign_in.token.clone() }
     s.account = .Some(account.clone())
     s.errands.push(.Start { account })
+}
+
+/// Opens the link of a sign-in from outside the form. Its address passes the same check, because the token goes there.
+/// Returns whether it did.
+pub fn State.resume(mut s: State, sign_in: rocketchat.keychain.SignIn, guest: bool) -> bool {
+    match rocketchat.address.check(sign_in.server) {
+        .Good { server } => { s.enter(rocketchat.keychain.SignIn { server, user: sign_in.user.clone(), token: sign_in.token.clone() }, guest); true }
+        .Bad { why } => { s.form.trouble = why; false }
+    }
 }
 
 priv fn leave(mut s: State, why: str) {
@@ -124,6 +138,7 @@ priv fn leave(mut s: State, why: str) {
     s.signed_in = false
     s.store = rocketchat.store.Store.new("")
     s.draft = ""
+    s.aside = ""
     s.reply = ""
     s.drafts = []
     s.filter = ""
@@ -145,7 +160,11 @@ pub fn State.receive(mut s: State, told: rocketchat.desk.Told) {
                 s.form = Form {}
                 if !s.guest { s.errands.push(.Keep { sign_in: rocketchat.keychain.SignIn { server: a.server.clone(), user: a.user.clone(), token: a.token.clone() } }) }
             }
-            .Refused { job: .Me, why } => { leave(mut s, "The sign-in failed: $why."); return }
+            // A saved sign-in has worked before, so only a clear no of the server ends it.
+            .Refused { job: .Me, why } => {
+                if s.form.busy { leave(mut s, "The sign-in failed: $why."); return }
+                s.ask_me_at = s.now + 10_000
+            }
             .Offline { why } if s.form.busy => { leave(mut s, why); return }
             _ => {}
         }
@@ -159,7 +178,7 @@ pub fn State.receive(mut s: State, told: rocketchat.desk.Told) {
     let room = s.store.screen.room.clone()
     s.store.hear(told.news.clone(), s.now)
     // The room can be gone.
-    if s.store.screen.room != room { s.draft = ""; s.editing = ""; s.picked = "" }
+    if s.store.screen.room != room { s.draft = ""; s.aside = ""; s.editing = ""; s.picked = "" }
     refresh(mut s)
 }
 
@@ -170,15 +189,22 @@ priv fn refresh(mut s: State) {
     s.thread_feed.show(keys(s.store.screen.replies))
 }
 
+/// Gives the composer back what it held before the edit.
+priv fn end_edit(mut s: State) {
+    if s.editing.is_empty() { return }
+    s.editing = ""
+    s.draft = std.mem.replace(mut s.aside, "")
+}
+
 priv fn intend(mut s: State, intent: rocketchat.model.Intent) {
     let was = s.store.screen.room.clone()
     let thread = s.store.screen.thread.clone()
     s.count += 1
     s.store.ask(intent, s.now, "${s.salt}${s.count}")
     if s.store.screen.room != was {
-        s.drafts.insert(was, if s.editing.is_empty() { s.draft.clone() } else { "" })
+        end_edit(mut s)
+        s.drafts.insert(was, s.draft.clone())
         s.draft = s.drafts.lookup(s.store.screen.room) ?? ""
-        s.editing = ""
         s.picked = ""
         s.doomed = ""
         s.filter = ""
@@ -220,7 +246,10 @@ pub const FILTER: str = "filter"
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Drain => {}
-        .Tick => { let _ = s.store.tick(s.now) }
+        .Tick => {
+            let _ = s.store.tick(s.now)
+            if s.ask_me_at > 0 && s.now >= s.ask_me_at { s.ask_me_at = 0; s.store.jobs.push(.Me) }
+        }
         .Do { intent } => {
             let opens = intent is .OpenRoom { .. }
             let threads = intent is .OpenThread { .. }
@@ -255,12 +284,12 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if s.editing.is_empty() {
                 intend(mut s, .Send { room, thread: "", text })
                 s.feed.to_end()
+                s.draft = ""
             } else {
                 let message = s.editing.clone()
                 intend(mut s, .Edit { room, message, text })
-                s.editing = ""
+                end_edit(mut s)
             }
-            s.draft = ""
         }
         .ReplyDraft { text } => s.reply = text
         .SubmitReply => {
@@ -275,12 +304,13 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .ToEnd { thread } => if thread { s.thread_feed.to_end() } else { s.feed.to_end() }
         .Pick { message } => { s.picked = if s.picked == message { "" } else { message }; s.doomed = "" }
         .StartEdit { message } => if s.message(message) is .Some(m) {
+            if s.editing.is_empty() { s.aside = s.draft.clone() }
             s.draft = m.text.clone()
             s.editing = message
             s.picked = ""
             cmds.focus(rocketchat.view.composer_id())
         }
-        .StopEdit => { s.editing = ""; s.draft = "" }
+        .StopEdit => end_edit(mut s)
         .AskDelete { message } => s.doomed = message
         .Filter { text } => s.filter = text
         .FilterGo => {
@@ -294,7 +324,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Escape => {
             if !s.doomed.is_empty() { s.doomed = "" }
             else if !s.picked.is_empty() { s.picked = "" }
-            else if !s.editing.is_empty() { s.editing = ""; s.draft = "" }
+            else if !s.editing.is_empty() { end_edit(mut s) }
             else if !s.filter.is_empty() { s.filter = "" }
             else if !s.store.screen.thread.is_empty() { intend(mut s, .CloseThread) }
         }

@@ -229,3 +229,37 @@ test "the form signs in with what was typed, and only on this Mac" {
     assert s.account.is_none()
     assert s.form.trouble == "The server does not answer."
 }
+
+test "an edit gives the half-typed message back" {
+    let s = ready()
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .Draft { text: "half" }, mut cmds)
+    update(mut s, .StartEdit { message: "m2" }, mut cmds)
+    update(mut s, .StopEdit, mut cmds)
+    assert s.draft == "half"
+    update(mut s, .StartEdit { message: "m2" }, mut cmds)
+    update(mut s, .Submit, mut cmds)
+    assert s.draft == "half"
+    update(mut s, .StartEdit { message: "m2" }, mut cmds)
+    update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut cmds)
+    update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
+    assert s.draft == "half"
+}
+
+test "a saved sign-in survives a server that stumbles, and asks again" {
+    let s = State.new("t")
+    assert s.resume(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, false)
+    tell(mut s, .Refused { job: .Me, why: "the server took too long to answer" })
+    assert s.account.is_some()
+    s.now = 10_000
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .Tick, mut cmds)
+    assert s.store.jobs == [rocketchat.store.Job.Me]
+}
+
+test "a saved address that would show the token to others gets nothing" {
+    let s = State.new("t")
+    assert !s.resume(rocketchat.keychain.SignIn { server: "http://chat.example.com", user: "alice", token: "secret" }, false)
+    assert s.account.is_none()
+    assert s.errands.is_empty()
+}

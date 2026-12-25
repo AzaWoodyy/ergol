@@ -93,10 +93,11 @@ pub struct Store {
 pub fn Store.new(server: str) -> Store { Store { screen: rocketchat.model.Screen { server: server.clone(), link: .Connecting } } }
 
 /// Messages keep the order of their times. A changed one replaces itself.
-/// One from before the loaded part is left out: it will come with its page.
+/// A new one from before the loaded part is left out: it will come with its page.
 pub fn put(mut t: rocketchat.model.Timeline, move m: rocketchat.model.Message) {
+    let known = index_of(t, m.id).is_some()
     drop(mut t, m.id)
-    if t.more && !t.messages.is_empty() && m.at < t.messages[0].at { return }
+    if !known && t.more && !t.messages.is_empty() && m.at < t.messages[0].at { return }
     let i = t.messages.len()
     t.messages.push(m)
     while i > 0 && t.messages[i - 1].at > t.messages[i].at { t.messages.swap(i - 1, i); i -= 1 }
@@ -226,7 +227,9 @@ pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: st
         .OpenRoom { room } => open(mut s, room)
         .LoadOlder { room } => if room == s.screen.room && !s.screen.timeline.loading {
             let t = s.screen.timeline
-            if t.more || t.broken { load(mut s, if t.messages.is_empty() { 0 } else { t.messages[0].at }) }
+            // What broke was the catch-up after a cut.
+            if t.broken && s.since > 0 { catch_up(mut s) }
+            else if t.more || t.broken { load(mut s, if t.messages.is_empty() { 0 } else { t.messages[0].at }) }
         }
         .MarkRead { room } => if room == s.screen.room { read(mut s) }
         .Send { room, thread, text } => {

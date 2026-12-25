@@ -36,15 +36,13 @@ priv fn is_dark() -> bool needs { std.sys.Process } {
 /// A sign-in for tests, from the environment. It never reaches the keychain.
 priv fn guest() -> Option<keychain.SignIn> needs { std.sys.Env } {
     let s = keychain.SignIn { server: std.os.env("ROCKETCHAT_SERVER") ?? "", user: std.os.env("ROCKETCHAT_USER") ?? "", token: std.os.env("ROCKETCHAT_TOKEN") ?? "" }
-    if s.user.is_empty() || s.token.is_empty() { return .None }
-    let rocketchat.address.Checked.Good { server } = rocketchat.address.check(s.server) else { return .None }
-    .Some(keychain.SignIn { server, ..s })
+    if s.user.is_empty() || s.token.is_empty() { .None } else { .Some(s) }
 }
 
 priv fn begin(mut s: app.State) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
-    if guest() is .Some(sign_in) { s.enter(sign_in, true); return }
+    if guest() is .Some(sign_in) { let _ = s.resume(sign_in, true); return }
     let saved = keychain.read(keychain.SERVICE) catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("rocketchat: the keychain did not give the saved sign-in"); .None } }
-    if saved is .Some(sign_in) { s.enter(sign_in, false) }
+    if saved is .Some(sign_in) { let _ = s.resume(sign_in, false) }
 }
 
 priv fn run_errand(e: app.Errand, orders: std.sync.Channel<link.Order>) needs { std.sys.Process, std.sys.Stdio, ui.desktop.Host } {
