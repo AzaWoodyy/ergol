@@ -95,9 +95,10 @@ fn refuse_redirect(_self: std.ffi.Ptr<u8>, _selector: std.ffi.Ptr<u8>, _session:
 @derive(Copy)
 pub struct Slot { priv box: Obj, priv bell: Obj }
 
-/// `secs` is how long the server may stay silent, and `most_secs` how long the whole call may take. The headers hold the
+/// `secs` is how long the server may stay silent, `most_secs` how long the whole call may take, and `most`
+/// how many bytes its answer may hold. The headers hold the
 /// token, so nothing may print one.
-pub struct Request { pub method: str = "GET", pub url: str, pub headers: Vec<(str, str)> = [], pub body: Vec<u8> = [], pub secs: u64 = 30, pub most_secs: u64 = 60 }
+pub struct Request { pub method: str = "GET", pub url: str, pub headers: Vec<(str, str)> = [], pub body: Vec<u8> = [], pub secs: u64 = 30, pub most_secs: u64 = 60, pub most: u64 = LARGEST }
 
 pub struct Reply { pub status: u16, pub body: Vec<u8>, pub left: Option<u64>, pub reset: Option<u64> }
 
@@ -264,11 +265,11 @@ pub fn fetch(session: Obj, r: Request, goes_on: || -> bool) -> Reply needs { Coc
         waited += LOOK_MS
         if waited > r.most_secs * 1000 { Cocoa.cancel(task); fail .Slow }
         if !goes_on() { Cocoa.cancel(task); fail .Stopped }
-        if Cocoa.received(task) > LARGEST.to_i64() { Cocoa.cancel(task); fail .Garbled }
+        if Cocoa.received(task) > r.most.to_i64() { Cocoa.cancel(task); fail .Garbled }
     }
     if slot.get("error") is .Some(e) { fail trouble(Cocoa.code(e)) }
     let .Some(response) = slot.get("response") else { fail .Garbled }
-    let body = if slot.get("data") is .Some(d) { bytes_of(d) } else { [] }
+    let body: Vec<u8> = if slot.get("data") is .Some(d) { if Cocoa.length(d) > r.most { fail .Garbled }; bytes_of(d) } else { [] }
     Reply { status: Cocoa.status(response).to_u16(), body, left: number(response, "x-ratelimit-remaining"), reset: number(response, "x-ratelimit-reset") }
 }
 

@@ -56,7 +56,7 @@ priv fn viewer(s: rocketchat.app.State, a: rocketchat.model.Attachment, l: rocke
     v.col("viewer", ui.Box { h: .Fill, style: ground }) { mut v =>
         v.row("head", ui.Box { h: .Fixed(52.0), pad: ui.Insets.xy(SIDE, 0.0), gap: 10.0, align: .Center }) { mut v =>
             v.row("n", ui.Box { w: .Fill }) { mut v => line(mut v, "t", a.title, std.num.max(v.vp().w - 260.0, 100.0), 14.0, ui.FACE_SEMIBOLD, l.ink) }
-            if s.store.screen.saving.contains(a.url) { let st = style(mut v, 12.0, ui.FACE_REGULAR, l.muted); v.text("now", "Saving…", st) } else { small(mut v, l, "save", "Save…", l.ink, .SaveAs { file: a.clone() }) }
+            if s.store.screen.saving.contains(a.url) { let st = style(mut v, 12.0, ui.FACE_REGULAR, l.muted); v.text("now", "Saving…", st) } else if rocketchat.files.is_file(a.url) { small(mut v, l, "save", "Save…", l.ink, .SaveAs { file: a.clone() }) }
             small(mut v, l, "close", "Close", l.ink, .Escape)
         }
         rule(mut v, "rule", l.line)

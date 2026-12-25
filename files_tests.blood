@@ -2,7 +2,8 @@ namespace rocketchat.files
 
 test "the token goes only to where the server keeps its files" {
     assert is_file("/file-upload/6b2e/capture%20%C3%A9.png") && is_file("/ufs/GridFS:Uploads/1/a.png")
-    for url in ["/api/v1/logout", "https://evil.example/file-upload/1/a.png", "//evil.example/a", "/file-upload/../api/v1/logout", "/file-upload/%2E%2e/api/v1/logout", "/file-upload/..\\api", ""] { assert !is_file(url) }
+    assert is_file("/file-upload/1/report..final.pdf")
+    for url in ["/api/v1/logout", "https://evil.example/file-upload/1/a.png", "//evil.example/a", "/file-upload/../api/v1/logout", "/file-upload/%2E%2e/api/v1/logout", "/file-upload/..\\api", "/file-upload/..%2fapi/v1/logout", "/file-upload/1/..?x", ""] { assert !is_file(url) }
 }
 
 test "a stranger's file name cannot leave its folder or hide" {

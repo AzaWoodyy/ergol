@@ -531,3 +531,23 @@ test "a search for people waits until the typing rests, and the room is made wit
     update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
     assert s.draft.text == "draft"
 }
+
+test "a picture answered twice leaves nothing behind, and a large one goes when its page closes" {
+    let s = ready()
+    tell(mut s, .Message { message: photo("p", 3_000, "/file-upload/1/p.png") })
+    let b = show(s)
+    b.rest(mut s)
+    let _ = s.view_last_picture()
+    s.look_around()
+    let key = picture_key("/file-upload/1/p.png", LARGE)
+    s.shown(key, ui.ImageId { raw: 1 }, 1, 1)
+    s.errands = []
+    s.shown(key, ui.ImageId { raw: 2 }, 1, 1)
+    assert s.errands.len() == 1 && s.errands[0] is .Release { image: ui.ImageId { raw: 2 } }
+    tell(mut s, .Refused { job: .Picture { url: "/file-upload/1/p.png", side: LARGE }, why: "" })
+    assert s.picture("/file-upload/1/p.png", LARGE) is .Some(.Shown { .. })
+    s.errands = []
+    s.viewing = .None
+    s.look_around()
+    assert s.errands.any { e => e is .Release { image: ui.ImageId { raw: 1 } } }
+}

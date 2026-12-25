@@ -298,6 +298,8 @@ priv fn look_at_pictures(mut s: State) {
     else {
         for url in thumbs(s.store.screen.timeline, s.feed) { want(mut s, mut wanted, url, SMALL) }
         for url in thumbs(s.store.screen.replies, s.thread_feed) { want(mut s, mut wanted, url, SMALL) }
+        // One of these takes as much memory as thirty in a message.
+        forget_pictures(mut s, wanted) { k => k.starts_with("$LARGE ") }
     }
     if s.drawn.len() > PICTURES {
         let over = s.drawn[0..s.drawn.len() - PICTURES].to_vec()
@@ -323,10 +325,13 @@ priv fn want(mut s: State, mut wanted: Vec<str>, url: str, side: u64) {
     wanted.push(key)
 }
 
+/// A picture that came back to the screen can be asked for twice, and only the first answer counts.
+priv fn State.coming(s: State, key: str) -> bool { s.pictures.get_view(key) is .Some(.Coming) }
+
 /// The window took a picture in.
 pub fn State.shown(mut s: State, key: str, image: ui.ImageId, w: u64, h: u64) {
     // It left the screen, or its account, on the way.
-    if s.pictures.get_view(key).is_none() { s.errands.push(.Release { image }); return }
+    if !s.coming(key) { s.errands.push(.Release { image }); return }
     s.pictures.insert(key.clone(), if image.is_none() { .Missing } else { .Shown { image, w, h } })
 }
 
@@ -415,8 +420,8 @@ pub fn State.receive(mut s: State, told: rocketchat.desk.Told) {
         return
     }
     match told.news {
-        .Picture { url, side, w, h, rgba } => { s.errands.push(.Load { key: picture_key(url, side), w, h, rgba: rgba.clone() }); return }
-        .Refused { job: .Picture { url, side }, .. } => { let key = picture_key(url, side); if s.pictures.get_view(key).is_some() { s.pictures.insert(key, .Missing) }; return }
+        .Picture { url, side, w, h, rgba } => { let key = picture_key(url, side); if s.coming(key) { s.errands.push(.Load { key, w, h, rgba: rgba.clone() }) }; return }
+        .Refused { job: .Picture { url, side }, .. } => { let key = picture_key(url, side); if s.coming(key) { s.pictures.insert(key, .Missing) }; return }
         .Alert { alert } => { notify(mut s, alert); return }
         .Saved { path, .. } => s.errands.push(.Reveal { path: path.clone() })
         // What did not come while the link was down may come now.

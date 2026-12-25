@@ -347,7 +347,7 @@ pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: st
             s.screen.saving.push(url.clone())
             s.jobs.push(.Save { url: url.clone(), path: path.clone() })
         }
-        .Retry { message, .. } => if mark(mut s, message, .Sending) is .Some(m) {
+        .Retry { message, .. } => if s.unsent.any({ m => m.id == message && m.delivery is .Failed }) && mark(mut s, message, .Sending) is .Some(m) {
             let text = with_quotes(m.quotes, m.text)
             let job: Job = if s.parcels.find_index({ p => p.id == m.id }) is .Some(i) { .Upload { room: m.room.clone(), thread: m.thread.clone(), id: m.id.clone(), name: s.parcels[i].name.clone(), source: s.parcels[i].source.clone(), text } }
                 else { .Send { room: m.room.clone(), thread: m.thread.clone(), id: m.id.clone(), text } }
