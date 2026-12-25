@@ -153,7 +153,10 @@ pub fn main() -> u8 {
             let name = "probe-$stamp"
             say(mut b, "a new private group opens", pump(mut b, news, tasks, files, orders, 8) { s => s.rooms.any({ r => r.id == s.room && r.name == name }) })
             let made = b.store.screen.room.clone()
-            if made != room { let _ = try rocketchat.web.fetch(session, rocketchat.web.Request { method: "POST", url: "$HTTP/api/v1/groups.delete", headers: [("X-User-Id", alice.user.clone()), ("X-Auth-Token", alice.token.clone()), ("Content-Type", "application/json")], body: std.bytes.of_str("{\"roomId\":\"$made\"}") }) { true } }
+            if made != room {
+                let gone = rocketchat.web.Request { method: "POST", url: "$HTTP/api/v1/groups.delete", headers: [("X-User-Id", alice.user.clone()), ("X-Auth-Token", alice.token.clone()), ("Content-Type", "application/json")], body: std.bytes.of_str("{\"roomId\":\"$made\"}") }
+                if (try rocketchat.web.fetch(session, gone) { true }).is_err() { std.sys.Stdio.eprintln("      $name stays behind") }
+            }
             say(mut b, "and goes when it is deleted", pump(mut b, news, tasks, files, orders, 5) { s => s.room.is_empty() })
             b.store.ask(.OpenRoom { room: room.clone() }, rocketchat.desk.now(), "")
             let _ = pump(mut b, news, tasks, files, orders, 5) { s => !s.timeline.loading && !s.timeline.messages.is_empty() }
@@ -196,11 +199,11 @@ pub fn main() -> u8 {
             // An entry of its own, so the owner's sign-in stays as it is.
             let kept = rocketchat.keychain.SignIn { server: HTTP, user: alice.user.clone(), token: "not \"a\" real token" }
             let back = try {
-                rocketchat.keychain.write(CHAIN, kept)?
-                rocketchat.keychain.write(CHAIN, kept)?
+                rocketchat.keychain.write(CHAIN, [kept.clone()])?
+                rocketchat.keychain.write(CHAIN, [kept.clone()])?
                 let got = rocketchat.keychain.read(CHAIN)?
                 rocketchat.keychain.forget(CHAIN)?
-                got == .Some(kept.clone()) && rocketchat.keychain.read(CHAIN)?.is_none()
+                got == [kept.clone()] && rocketchat.keychain.read(CHAIN)?.is_empty()
             } catch { std.sys.IoError { .. } => false }
             say(mut b, "the keychain gives the sign-in back, then forgets it", back)
             std.sync.Channel.close(tasks)

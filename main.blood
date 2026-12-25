@@ -38,24 +38,42 @@ priv fn is_dark() -> bool needs { std.sys.Process } {
     out.stdout.trim() == "Dark"
 }
 
-/// A sign-in for tests, from the environment. It never reaches the keychain.
-priv fn guest() -> Option<keychain.SignIn> needs { std.sys.Env } {
-    let s = keychain.SignIn { server: std.os.env("ROCKETCHAT_SERVER") ?? "", user: std.os.env("ROCKETCHAT_USER") ?? "", token: std.os.env("ROCKETCHAT_TOKEN") ?? "" }
-    if s.user.is_empty() || s.token.is_empty() { .None } else { .Some(s) }
+/// Sign-ins for tests, from the environment: ROCKETCHAT_SERVER, _USER and _TOKEN, and a second one with _2 behind each.
+/// They never reach the keychain.
+priv fn guests() -> Vec<keychain.SignIn> needs { std.sys.Env } {
+    let out: Vec<keychain.SignIn> = []
+    for end in ["", "_2"] {
+        let s = keychain.SignIn { server: std.os.env("ROCKETCHAT_SERVER$end") ?? "", user: std.os.env("ROCKETCHAT_USER$end") ?? "", token: std.os.env("ROCKETCHAT_TOKEN$end") ?? "" }
+        if !s.user.is_empty() && !s.token.is_empty() { out.push(s) }
+    }
+    out
 }
 
-priv fn begin(mut s: app.State) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
-    if guest() is .Some(sign_in) { let _ = s.resume(sign_in, true); return }
-    let saved = keychain.read(keychain.SERVICE) catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("rocketchat: the keychain did not give the saved sign-in"); .None } }
-    if saved is .Some(sign_in) { let _ = s.resume(sign_in, false) }
+priv fn begin(mut h: hub.Hub) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let all = guests()
+    if !all.is_empty() { h.resume(all, true); return }
+    let saved = keychain.read(keychain.SERVICE) catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("rocketchat: the keychain did not give the saved sign-ins"); h.unread = true; return } }
+    h.resume(saved, false)
 }
 
-priv fn run_errand(e: app.Errand, orders: std.sync.Channel<link.Order>) needs { std.sys.Process, std.sys.Stdio, ui.desktop.Host } {
+/// Asks a keychain that did not answer at the start again, because [[save]] writes over all it holds.
+priv fn recall(mut h: hub.Hub) needs { std.sys.Process } {
+    if h.unread && (try keychain.read(keychain.SERVICE)) is .Ok(all) { h.recall(all) }
+}
+
+/// Writes the sign-ins as they are now.
+priv fn save(h: hub.Hub) needs { std.sys.Process, std.sys.Stdio } {
+    if h.unread { std.sys.Stdio.eprintln("rocketchat: the keychain does not answer, so it stays as it is") }
+    else if h.saved.is_empty() { if (try keychain.forget(keychain.SERVICE)).is_err() { std.sys.Stdio.eprintln("rocketchat: the keychain still holds the last sign-in") } }
+    else if (try keychain.write(keychain.SERVICE, h.saved)).is_err() { std.sys.Stdio.eprintln("rocketchat: the keychain did not save the sign-ins, so the next start may ask again") }
+}
+
+priv fn run_errand(e: app.Errand, mut h: hub.Hub, orders: std.sync.Channel<link.Order>) needs { std.sys.Process, std.sys.Stdio, ui.desktop.Host } {
     match e {
         .Start { account } => { let _ = orders.send(.Start { account: account.clone() }) }
         .Stop => { let _ = orders.send(.Stop) }
-        .Keep { sign_in } => if (try keychain.write(keychain.SERVICE, sign_in)).is_err() { std.sys.Stdio.eprintln("rocketchat: the keychain did not save the sign-in, so the next start will ask again") }
-        .Forget => if (try keychain.forget(keychain.SERVICE)).is_err() { std.sys.Stdio.eprintln("rocketchat: the keychain still holds the last sign-in") }
+        .Keep { sign_in } => { recall(mut h); h.keep(sign_in); save(h) }
+        .Forget { server, user } => { recall(mut h); h.forget(server, user); save(h) }
         .Reveal { path } => if (try ui.desktop.Host.reveal_file(path)).is_err() { std.sys.Stdio.eprintln("rocketchat: the Finder did not show the saved file") }
         // Without a bundle, or without the person's yes, macOS shows none. The Dock and the list of rooms still tell.
         .Notify { id, title, text } => if (try ui.desktop.Host.notify(ui.desktop.Notification { title: title.clone(), body: text.clone(), identifier: .Some(id.clone()) })).is_err() { std.sys.Stdio.eprintln("rocketchat: macOS did not take a notification") }
@@ -83,7 +101,13 @@ priv fn use_window(e: app.Errand, mut r: ui.app.Runner<ui.app.Main, app.Msg>, mu
     r.invalidate(ui.app.MAIN)
 }
 
-priv fn hold(thread: bool, paths: Vec<str>, mut s: app.State) { for p in paths { s.hold(thread, files.name_of(p), .Disk { path: p.clone() }) } }
+/// Frees the pictures of a server that is gone.
+priv fn let_go(e: app.Errand, mut r: ui.app.Runner<ui.app.Main, app.Msg>) needs { ui.WindowHost } {
+    if e is .Release { image } { let _ = r.with_window(ui.app.MAIN) { mut w => w.release_image(image) } }
+}
+
+/// A folder ends in "/" and cannot be sent.
+priv fn hold(thread: bool, paths: Vec<str>, mut s: app.State) { for p in paths { if !p.ends_with("/") { s.hold(thread, files.name_of(p), .Disk { path: p.clone() }) } } }
 
 /// Files first: the Finder also puts their names on the clipboard, as text.
 priv fn paste(thread: bool, mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut s: app.State) needs { ui.WindowHost, ui.desktop.Host } {
@@ -116,20 +140,28 @@ priv fn settle(mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut feed: feed.Feed, 
     changed
 }
 
+/// What a lane of a server does, by its number.
+priv const READS: u64 = 0
+priv const WRITES: u64 = 1
+priv const PICTURES: u64 = 2
+priv const TRANSFERS: u64 = 3
+priv const LANES: u64 = 4
+
 /// Sends what the state asks of the network. Each kind of work has a lane of its own, so a page that loads or a large
 /// file delays no message.
-priv fn send_out(mut s: app.State, reads: std.sync.Channel<rest.Task>, writes: std.sync.Channel<rest.Task>, pictures: std.sync.Channel<rest.Task>, transfers: std.sync.Channel<rest.Task>, orders: std.sync.Channel<link.Order>) {
+priv fn send_out(mut s: app.State, lanes: Vec<std.sync.Channel<rest.Task>>, orders: Vec<std.sync.Channel<link.Order>>) {
     let .Some(a) = s.account else { return }
     let account = a.clone()
     for job in std.mem.take(mut s.store.jobs) {
         let task = rest.Task { account: account.clone(), job: job.clone() }
-        let _ = match job {
-            .Picture { .. } => pictures.send(task)
-            .Save { .. } | .Upload { .. } => transfers.send(task)
-            _ => if rocketchat.rest.is_deed(job) { writes.send(task) } else { reads.send(task) }
+        let lane = match job {
+            .Picture { .. } => PICTURES
+            .Save { .. } | .Upload { .. } => TRANSFERS
+            _ => if rocketchat.rest.is_deed(job) { WRITES } else { READS }
         }
+        let _ = lanes[s.slot * LANES + lane].send(task)
     }
-    for order in std.mem.take(mut s.store.orders) { let _ = orders.send(.Do { order: order.clone() }) }
+    for order in std.mem.take(mut s.store.orders) { let _ = orders[s.slot].send(.Do { order: order.clone() }) }
 }
 
 pub fn main() -> u8 {
@@ -141,56 +173,54 @@ pub fn main() -> u8 {
         let pipe = rocketchat.bell.open() catch { std.os.Errno { .. } => { std.sys.Stdio.eprintln("rocketchat: macOS gave no pipe"); return 1 } }
         let .Some(session) = rocketchat.web.session() else { std.sys.Stdio.eprintln("rocketchat: macOS gave no network session"); return 1 }
         let news = std.sync.Channel.new<desk.Told>(0)
-        let reads = std.sync.Channel.new<rest.Task>(0)
-        let writes = std.sync.Channel.new<rest.Task>(0)
-        let pictures = std.sync.Channel.new<rest.Task>(0)
-        let transfers = std.sync.Channel.new<rest.Task>(0)
-        let orders = std.sync.Channel.new<link.Order>(0)
+        // Threads of its own for each server, so one that is slow or down delays no other.
+        let lanes: Vec<std.sync.Channel<rest.Task>> = Vec.new_linear<std.sync.Channel<rest.Task>>()
+        for _ in 0..rocketchat.app.SLOTS * LANES { lanes.push_linear(std.sync.Channel.new<rest.Task>(0)) }
+        let orders: Vec<std.sync.Channel<link.Order>> = Vec.new_linear<std.sync.Channel<link.Order>>()
+        for _ in 0..rocketchat.app.SLOTS { orders.push_linear(std.sync.Channel.new<link.Order>(0)) }
         let table = desk.Desk { news: news.sink(), bell: pipe.write }
         let code: u8 = scope {
-            let linked = fork { rocketchat.link.run(session, orders, table) }
-            let reading = fork { rocketchat.rest.run(session, reads, table) }
-            let writing = fork { rocketchat.rest.run(session, writes, table) }
-            let showing = fork { rocketchat.files.run(session, pictures, table) }
-            let carrying = fork { rocketchat.files.run(session, transfers, table) }
+            let running: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+            for slot in 0..rocketchat.app.SLOTS {
+                running.push_linear(fork { rocketchat.link.run(session, orders[slot], table) })
+                for lane in [READS, WRITES] { running.push_linear(fork { rocketchat.rest.run(session, lanes[slot * LANES + lane], table) }) }
+                for lane in [PICTURES, TRANSFERS] { running.push_linear(fork { rocketchat.files.run(session, lanes[slot * LANES + lane], table) }) }
+            }
             let r = ui.app.Runner.open<ui.app.Main, app.Msg>()
-            let salt = "${rocketchat.desk.now()}x${std.sys.Clock.now() % 1_000_000_007}x"
-            let s = app.State.new(salt)
-            s.now = rocketchat.desk.now()
-            s.zone_ms = (std.sys.Clock.zone_offset(std.sys.Clock.wall()) catch { std.sys.IoError { .. } => 0 }) * 1000
-            s.dark = o.dark ?? is_dark()
+            let h = hub.Hub.new("${rocketchat.desk.now()}x${std.sys.Clock.now() % 1_000_000_007}x")
+            let opened = rocketchat.desk.now()
+            h.servers[0].zone_ms = (std.sys.Clock.zone_offset(std.sys.Clock.wall()) catch { std.sys.IoError { .. } => 0 }) * 1000
+            h.servers[0].dark = o.dark ?? is_dark()
             r.font(rocketchat.view.FACE_ITALIC, "HelveticaNeue-Italic")
-            begin(mut s)
-            let opened = s.now
+            begin(mut h)
             let code: u8 = 0
             let badge = ""
             loop {
-                s.active = rocketchat.mac.is_active()
-                if (try ui.desktop.Host.poll_notification_click()) is .Ok(.Some(id)) { s.go_to(id); r.invalidate(ui.app.MAIN) }
-                if s.badge() != badge {
-                    badge = s.badge()
+                if (try ui.desktop.Host.poll_notification_click()) is .Ok(.Some(id)) { h.go_to(id); r.invalidate(ui.app.MAIN) }
+                h.look(rocketchat.desk.now(), rocketchat.mac.is_active())
+                if h.badge() != badge {
+                    badge = h.badge()
                     if (try ui.desktop.Host.set_dock_badge(if badge.is_empty() { .None } else { .Some(badge.clone()) })).is_err() { std.sys.Stdio.eprintln("rocketchat: the Dock took no badge") }
                 }
-                for e in std.mem.take(mut s.errands) { use_window(e, mut r, mut s); run_errand(e, orders) }
-                send_out(mut s, reads, writes, pictures, transfers, orders)
-                let going = r.next(mut s, { s, mut sh => shell(s, pipe.read, mut sh) }, { _, s, mut v => rocketchat.view.draw(s, mut v) },
-                    { mut s, move msg, mut cmds =>
-                        s.now = rocketchat.desk.now()
+                for (slot, e) in h.errands() {
+                    if h.servers.find_index({ s => s.slot == slot }) is .Some(i) { use_window(e, mut r, mut h.servers[i]) } else { let_go(e, mut r) }
+                    run_errand(e, mut h, orders[slot])
+                }
+                for s in mut h.servers { send_out(mut s, lanes, orders) }
+                let going = r.next(mut h, { h, mut sh => shell(h.servers[h.at], pipe.read, mut sh) }, { _, h, mut v => rocketchat.view.draw(h.servers[h.at], mut v) },
+                    { mut h, move msg, mut cmds =>
+                        h.look(rocketchat.desk.now(), rocketchat.mac.is_active())
                         if msg is .Drain { rocketchat.bell.hush(pipe.read) }
-                        while news.try_recv() is .Ok(told) { s.receive(told) }
-                        rocketchat.app.update(mut s, msg, mut cmds)
+                        while news.try_recv() is .Ok(told) { h.receive(told) }
+                        h.update(msg, mut cmds)
                     })
                 if !going || !r.is_open(ui.app.MAIN) { break }
-                let moved = settle(mut r, mut s.feed, rocketchat.view.feed_id(false))
-                if settle(mut r, mut s.thread_feed, rocketchat.view.feed_id(true)) || moved { r.invalidate(ui.app.MAIN) }
-                s.look_around()
-                if !o.room.is_empty() && s.store.screen.room.is_empty() { s.open_named(o.room) }
-                if o.thread && s.open_last_thread() { o.thread = false }
-                if !o.text.is_empty() && !s.store.screen.timeline.messages.is_empty() { s.fill(std.mem.take(mut o.text)); r.invalidate(ui.app.MAIN) }
-                if !o.attach.is_empty() && !s.store.screen.timeline.messages.is_empty() { hold(false, [std.mem.take(mut o.attach)], mut s); r.invalidate(ui.app.MAIN) }
-                if !o.panel.is_empty() && !s.store.screen.timeline.messages.is_empty() { s.open_panel(std.mem.take(mut o.panel)); r.invalidate(ui.app.MAIN) }
-                if o.view && s.view_last_picture() { o.view = false; r.invalidate(ui.app.MAIN) }
-                if o.shot is .Some(path) && s.now > opened + o.after * 1000 {
+                let at = h.at
+                let moved = settle(mut r, mut h.servers[at].feed, rocketchat.view.feed_id(false))
+                if settle(mut r, mut h.servers[at].thread_feed, rocketchat.view.feed_id(true)) || moved { r.invalidate(ui.app.MAIN) }
+                h.servers[at].look_around()
+                if pose(mut o, mut h.servers[at]) { r.invalidate(ui.app.MAIN) }
+                if o.shot is .Some(path) && rocketchat.desk.now() > opened + o.after * 1000 {
                     let saved = false
                     let _ = r.with_window(ui.app.MAIN) { mut w => saved = w.screenshot(path) }
                     if !saved { code = 1 }
@@ -198,33 +228,36 @@ pub fn main() -> u8 {
                 }
             }
             r.close()
-            for e in std.mem.take(mut s.errands) { run_errand(e, orders) }
-            send_out(mut s, reads, writes, pictures, transfers, orders)
+            for (slot, e) in h.errands() { run_errand(e, mut h, orders[slot]) }
+            for s in mut h.servers { send_out(mut s, lanes, orders) }
             // A message sent just before quitting still leaves.
             let until = rocketchat.desk.now() + LEAVE_MS
-            while s.store.is_sending() && rocketchat.desk.now() < until {
-                if news.recv_timeout(200_000_000) is .Ok(told) { s.receive(told) }
+            while h.servers.any({ s => s.store.is_sending() }) && rocketchat.desk.now() < until {
+                if news.recv_timeout(200_000_000) is .Ok(told) { h.receive(told) }
             }
-            std.sync.Channel.close(reads)
-            std.sync.Channel.close(writes)
-            std.sync.Channel.close(pictures)
-            std.sync.Channel.close(transfers)
-            std.sync.Channel.close(orders)
+            for i in 0..lanes.len() { std.sync.Channel.close(lanes[i]) }
+            for i in 0..orders.len() { std.sync.Channel.close(orders[i]) }
             std.tasks.scope_token().cancel()
-            linked.join_ok()
-            reading.join_ok()
-            writing.join_ok()
-            showing.join_ok()
-            carrying.join_ok()
+            running.drain_with { move t => t.join_ok() }
             code
         }
         desk.Desk.close(move table)
         std.sync.Channel.release(move news)
-        std.sync.Channel.release(move reads)
-        std.sync.Channel.release(move writes)
-        std.sync.Channel.release(move pictures)
-        std.sync.Channel.release(move transfers)
-        std.sync.Channel.release(move orders)
+        lanes.drain_with { move c => std.sync.Channel.release(move c) }
+        orders.drain_with { move c => std.sync.Channel.release(move c) }
         code
     }
+}
+
+/// Puts the window in the state that the options ask for, once its room is there. Returns whether it changed.
+priv fn pose(mut o: Options, mut s: app.State) -> bool {
+    if !o.room.is_empty() && s.store.screen.room.is_empty() { s.open_named(o.room) }
+    if o.thread && s.open_last_thread() { o.thread = false }
+    if s.store.screen.timeline.messages.is_empty() { return false }
+    let changed = false
+    if !o.text.is_empty() { s.fill(std.mem.take(mut o.text)); changed = true }
+    if !o.attach.is_empty() { hold(false, [std.mem.take(mut o.attach)], mut s); changed = true }
+    if !o.panel.is_empty() { s.open_panel(std.mem.take(mut o.panel)); changed = true }
+    if o.view && s.view_last_picture() { o.view = false; changed = true }
+    changed
 }

@@ -1,9 +1,18 @@
 namespace rocketchat.keychain
 
 test "the line for security holds no readable letter of the token" {
-    let s = line("test", SignIn { server: "http://localhost:3300", user: "u1", token: "it's \"secret\" -w" })
+    let s = line("test", [SignIn { server: "http://localhost:3300", user: "u1", token: "it's \"secret\" -w" }])
     assert !s.contains("secret")
     assert !s.contains("\"")
     assert s.ends_with("\n")
     assert s.split("\n").len() == 2
+}
+
+test "the entry of an older version is still read" {
+    let one = SignIn { server: "https://a.example", user: "u1", token: "t1" }
+    let two = SignIn { server: "https://b.example", user: "u2", token: "t2" }
+    assert parse(std.json.encode(one)) == [one.clone()]
+    let both: Vec<SignIn> = [one, two]
+    assert parse(std.json.encode(both)) == both
+    assert parse("nonsense").is_empty()
 }

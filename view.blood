@@ -49,7 +49,10 @@ priv fn sign_in(s: rocketchat.app.State, l: rocketchat.look.Look, ground: ui.Sty
             v.field("token", "Personal access token", s.form.dots(), ui.FieldSpec { style: st }) { move shown => .TokenText { shown } }
             v.on_key(.Enter, ui.Mods {}, .SignIn)
             if !s.form.trouble.is_empty() { words(mut v, "trouble", s.form.trouble, 13.0, ui.FACE_REGULAR, l.bad) }
-            if s.form.busy { words(mut v, "busy", "Signing in…", 13.0, ui.FACE_REGULAR, l.muted) } else { strong(mut v, l, "go", "Sign in", .SignIn) }
+            if s.form.busy { words(mut v, "busy", "Signing in…", 13.0, ui.FACE_REGULAR, l.muted) } else {
+                strong(mut v, l, "go", "Sign in", .SignIn)
+                if s.tabs.len() > 1 { v.row("back", ui.Box { justify: .Center }) { mut v => small(mut v, l, "b", "Back to the other servers", l.muted, .DropServer) } }
+            }
         }
     }
 }
@@ -92,21 +95,35 @@ priv fn side(s: rocketchat.app.State, l: rocketchat.look.Look, mut v: ui.View<ro
             if !sc.ready { words(mut v, "wait", "Loading the rooms…", 13.0, ui.FACE_REGULAR, l.muted) }
             else if last.is_empty() { words(mut v, "none", "No room has this name.", 13.0, ui.FACE_REGULAR, l.muted) }
         }
-        link(sc, l, mut v)
+        servers(s, l, mut v)
     }
 }
 
-/// Says when what the window shows may be old.
-priv fn link(sc: rocketchat.model.Screen, l: rocketchat.look.Look, mut v: ui.View<rocketchat.app.Msg>) {
-    let (text, ink) = match sc.link {
-        .Live => ("Connected to ${sc.server.replace("http://", "")}", l.good)
-        .Connecting => ("Connecting…", l.muted)
-        .Offline => ("No connection. Trying again…", l.bad)
-        .SignedOut => ("Signed out", l.bad)
-    }
-    v.row("link", ui.Box { pad: ui.Insets.all(12.0), gap: 8.0, align: .Center }) { mut v =>
-        dot(mut v, "d", 8.0, ink)
-        line(mut v, "t", text, SIDE_W - 50.0, 12.0, ui.FACE_REGULAR, l.muted)
+/// The servers, and whether what each shows may be old.
+priv fn servers(s: rocketchat.app.State, l: rocketchat.look.Look, mut v: ui.View<rocketchat.app.Msg>) {
+    v.col("servers", ui.Box { pad: ui.Insets.all(8.0), gap: 1.0 }) { mut v =>
+        for i in 0..s.tabs.len() {
+            let t = s.tabs[i]
+            let host = t.server.replace("https://", "").replace("http://", "")
+            let (text, ink) = match t.link {
+                _ if t.server.is_empty() => ("New server", l.muted)
+                .Live => (if s.tabs.len() == 1 { "Connected to $host" } else { host }, l.good)
+                .Connecting => ("$host: connecting…", l.muted)
+                .Offline => ("$host: no connection, trying again…", l.bad)
+                .SignedOut => ("$host: signed out", l.bad)
+            }
+            v.stack_ix(i, ui.Box { h: .Fixed(26.0) }) { mut v =>
+                let hit = v.style(ui.Style { font: ui.Font.sized(0.0, 0), radius: 6.0, focus_for: v.scope_id().child("hit"), bg: .Some(if i == s.tab && s.tabs.len() > 1 { l.line } else { l.raised }), hover_bg: .Some(l.line) })
+                v.button_box("hit", text, .Fill, .Fill, hit, .Server { index: i })
+                v.row("in", ui.Box { h: .Fill, gap: 8.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                    v.decorative()
+                    dot(mut v, "d", 8.0, ink)
+                    v.row("n", ui.Box { w: .Fill }) { mut v => line(mut v, "t", text, SIDE_W - 80.0, 12.0, if i == s.tab { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, if i == s.tab { l.ink } else { l.muted }) }
+                    if i != s.tab && !t.badge.is_empty() { let st = style(mut v, 12.0, ui.FACE_SEMIBOLD, l.accent); v.text("b", t.badge, st) }
+                }
+            }
+        }
+        if s.tabs.len() < rocketchat.app.SLOTS { v.row("add", ui.Box { pad: ui.Insets.xy(8.0, 4.0) }) { mut v => small(mut v, l, "b", "Add a server…", l.muted, .AddServer) } }
     }
 }
 

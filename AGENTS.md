@@ -14,8 +14,9 @@ Read `.claude/skills/blood/SKILL.md` before you write Blood. `package.blood` pin
 - `view.blood`, `compose.blood`, `rich.blood`, `parts.blood` and `look.blood` draw. They read `model.Screen` and send `model.Intent`.
 - `shelf.blood` draws the lists beside the room (search, pinned, starred, members), `begin.blood` the page where a talk or a room starts.
 - `editor.blood` is the text and caret of a composer, `markup.blood` reads Rocket.Chat's markdown (one star is bold), `wrap.blood` breaks lines. All three are pure.
-- `node --env-file=<main checkout>/lab/.env lab/open.mjs alice` opens the built app on the lab without touching the keychain. Add `--room NAME --shot FILE --after SECS` for a picture, `--type TEXT` to fill the composer, and `--panel search:TEXT` (or `pinned`, `starred`, `members`, `new:TEXT`) to open a panel.
+- `node --env-file=<main checkout>/lab/.env lab/open.mjs alice` opens the built app on the lab without touching the keychain. Add `--room NAME --shot FILE --after SECS` for a picture, `--type TEXT` to fill the composer, and `--panel search:TEXT` (or `pinned`, `starred`, `members`, `new:TEXT`) to open a panel. `alice+bob` opens two servers in one window.
 - `files.blood` brings pictures and carries files, on threads of its own; `attach.blood` draws them. The token goes along only to the server's file addresses (`is_file`).
+- `hub.blood` holds the servers of the window, one `app.State` each. A server has a slot from 0 to 3, and the slot has threads of its own; the number of an account tells its slot.
 - `web.blood` is HTTP and WebSocket on macOS's `NSURLSession`, `block.blood` the handle its callbacks need.
 - `./install.sh` puts the app in /Applications, `./install.sh build` leaves it in `build/`. Notifications need this bundle, and `lab/open.mjs alice --bundle` opens it on the lab. The server decides what deserves a notification, the app stays silent while it is in front. `lab/icon.sh` draws the icon again.
 - `lab/probe.blood` proves the client without its window, `lab/web.blood` the network layer against good and bad certificates. Their heads say how to run them.

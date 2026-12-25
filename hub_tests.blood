@@ -1,0 +1,96 @@
+namespace rocketchat.hub
+
+priv const A: str = "https://a.example"
+priv const B: str = "https://b.example"
+
+priv fn sign_in(server: str) -> rocketchat.keychain.SignIn { rocketchat.keychain.SignIn { server: server.clone(), user: "me", token: "t" } }
+
+/// The person is signed in to two servers, with one room in each, and the first one shows.
+priv fn two() -> Hub {
+    let h = Hub.new("t")
+    h.resume([sign_in(A), sign_in(B)], false)
+    for i in 0..2 {
+        let number = if h.servers[i].account is .Some(a) { a.number } else { 0 }
+        h.receive(rocketchat.desk.Told { number, news: .Me { person: rocketchat.model.Person { id: "me", username: "me", name: "Me" } } })
+        h.receive(rocketchat.desk.Told { number, news: .Rooms { seats: [rocketchat.wire.Seat { room: "r", kind: .Channel, name: "r", unread: i + 1 }], places: [] } })
+    }
+    let _ = h.errands()
+    h
+}
+
+priv fn press(mut h: Hub, move msg: rocketchat.app.Msg) {
+    let cmds = ui.Cmds.new<rocketchat.app.Msg>()
+    h.update(msg, mut cmds)
+}
+
+test "news goes to its own server, and the Dock counts them all" {
+    let h = two()
+    assert h.servers[0].waiting().0 == 1 && h.servers[1].waiting().0 == 2
+    assert h.badge() == "3"
+    h.look(5, true)
+    assert h.servers[0].tabs.map({ t => t.badge.clone() }) == ["1", "2"]
+}
+
+test "only the server that shows reads its room" {
+    let h = two()
+    press(mut h, .Server { index: 1 })
+    press(mut h, .Do { intent: .OpenRoom { room: "r" } })
+    assert h.servers[1].waiting().0 == 0 && h.servers[0].waiting().0 == 1
+    assert h.servers[1].shown && !h.servers[0].shown
+}
+
+test "a notification leads to the server it came from" {
+    let h = two()
+    h.go_to("r  m1 $B me")
+    assert h.at == 1 && h.servers[1].store.screen.room == "r"
+    assert h.servers[0].store.screen.room == ""
+    h.go_to("r  m1 https://gone.example me")
+    assert h.at == 1
+}
+
+test "signing out of one keeps the other, on the screen and in the keychain" {
+    let h = two()
+    press(mut h, .SignOut)
+    assert h.servers.len() == 1 && h.servers[0].slot == 1 && h.servers[0].shown
+    let forgotten = ""
+    for (slot, e) in h.errands() { if e is .Forget { server, user } { assert slot == 0; h.forget(server, user); forgotten = server.clone() } }
+    assert forgotten == A
+    assert h.saved == [sign_in(B)]
+}
+
+test "a server that takes the place of another does not hear its late answers" {
+    let h = two()
+    let old = if h.servers[0].account is .Some(a) { a.number } else { 0 }
+    press(mut h, .SignOut)
+    press(mut h, .AddServer)
+    assert h.at == 1 && h.servers[1].slot == 0
+    h.servers[1].enter(sign_in("https://c.example"), false)
+    h.receive(rocketchat.desk.Told { number: old, news: .Me { person: rocketchat.model.Person { id: "x", username: "x", name: "X" } } })
+    assert !h.servers[1].signed_in
+}
+
+test "a second form is not opened, the same account not twice, and a form can be given up" {
+    let h = two()
+    press(mut h, .AddServer)
+    press(mut h, .Server { index: 0 })
+    press(mut h, .AddServer)
+    assert h.servers.len() == 3 && h.at == 2
+    press(mut h, .ServerText { text: A })
+    press(mut h, .UserText { text: " me " })
+    press(mut h, .TokenText { shown: "token" })
+    press(mut h, .SignIn)
+    assert h.servers[2].form.trouble.contains("already") && h.servers[2].account.is_none()
+    press(mut h, .DropServer)
+    assert h.servers.len() == 2
+    h.keep(sign_in(A))
+    assert h.saved.len() == 2
+}
+
+test "a keychain that answers late loses none of its sign-ins" {
+    let h = Hub.new("t")
+    h.unread = true
+    let new = rocketchat.keychain.SignIn { server: A, user: "me", token: "new" }
+    h.keep(new)
+    h.recall([sign_in(A), sign_in(B)])
+    assert h.saved == [new.clone(), sign_in(B)] && !h.unread
+}

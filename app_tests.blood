@@ -9,7 +9,7 @@ priv fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     cmds
 }
 
-priv fn tell(mut s: State, move news: rocketchat.store.News) { s.receive(rocketchat.desk.Told { number: 1, news }) }
+priv fn tell(mut s: State, move news: rocketchat.store.News) { s.receive(rocketchat.desk.Told { number: SLOTS, news }) }
 
 /// Alice is signed in, and room a is open with two messages, the second one hers.
 priv fn ready() -> State {
@@ -453,14 +453,14 @@ test "a notification shows only when another app is in front, leads to its threa
     s.active = false
     tell(mut s, alert("b", "t1"))
     assert noted(s) == 1
-    s.go_to("b t1 m9")
+    s.go_to("b t1 m9 http://localhost:3300 alice")
     assert s.store.screen.room == "b" && s.store.screen.thread == "t1"
     s.look_around()
     assert !s.errands.any { e => e is .Unnotify { .. } }
     s.active = true
     s.look_around()
-    assert s.errands.any { e => e is .Unnotify { id: "b t1 m9" } }
-    s.go_to("gone  m9")
+    assert s.errands.any { e => e is .Unnotify { id: "b t1 m9 http://localhost:3300 alice" } }
+    s.go_to("gone  m9 http://localhost:3300 alice")
     assert s.store.screen.room == "b"
 }
 
@@ -469,20 +469,20 @@ test "a message is not read while another app is in front" {
     s.active = false
     tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 2 } })
     s.look_around()
-    assert s.store.jobs.is_empty() && s.badge() == "2"
+    assert s.store.jobs.is_empty() && badge(s.waiting().0, false) == "2"
     s.active = true
     s.look_around()
-    assert s.store.jobs == [rocketchat.store.Job.Read { room: "a" }] && s.badge() == ""
+    assert s.store.jobs == [rocketchat.store.Job.Read { room: "a" }] && s.waiting() == (0, false)
 }
 
 test "the Dock counts what is not muted, and a dot tells of the rest" {
     let s = ready()
     tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 200, muted: true, alert: true } })
-    assert s.badge() == ""
+    assert s.waiting() == (0, false)
     tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta", alert: true } })
-    assert s.badge() == "•"
+    assert s.waiting() == (0, true) && badge(0, true) == "•"
     tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta", unread: 120 } })
-    assert s.badge() == "99+"
+    assert s.waiting().0 == 120 && badge(120, false) == "99+"
 }
 
 test "a found message further back loads its page and shows, picked" {
