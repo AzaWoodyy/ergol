@@ -1,0 +1,56 @@
+/// Draws the icon of the app as a PNG of 1024 pixels. `lab/icon.sh` makes rocketchat.icns of it.
+namespace rocketchat.icon
+
+priv const SIDE: u32 = 1024
+/// The red, green and blue at the top and at the bottom of the plate.
+priv const INKS: [(f32, f32); 3] = [(46.0, 14.0), (134.0, 74.0), (246.0, 168.0)]
+
+/// How far a point is from a box with round corners around `cx`, `cy`. Negative inside.
+priv fn round_box(x: f32, y: f32, cx: f32, cy: f32, half_w: f32, half_h: f32, radius: f32) -> f32 {
+    let dx = (x - cx).abs() - half_w + radius
+    let dy = (y - cy).abs() - half_h + radius
+    let ox = std.num.max(dx, 0.0)
+    let oy = std.num.max(dy, 0.0)
+    (ox * ox + oy * oy).sqrt() + std.num.min(std.num.max(dx, dy), 0.0) - radius
+}
+
+/// How far a point is from the line between two others, `half` thick on each side.
+priv fn stroke(x: f32, y: f32, ax: f32, ay: f32, bx: f32, by: f32, half: f32) -> f32 {
+    let (px, py, dx, dy) = (x - ax, y - ay, bx - ax, by - ay)
+    let t = std.num.clamp((px * dx + py * dy) / (dx * dx + dy * dy), 0.0, 1.0)
+    let (ex, ey) = (px - dx * t, py - dy * t)
+    (ex * ex + ey * ey).sqrt() - half
+}
+
+/// How much of a pixel at distance `d` is covered.
+priv fn cover(d: f32) -> f32 { std.num.clamp(0.5 - d, 0.0, 1.0) }
+
+priv fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.is_empty() { std.sys.Stdio.eprintln("Say where the PNG goes."); return 2 }
+        let pixels: Vec<u8> = []
+        for row in 0..SIDE {
+            for col in 0..SIDE {
+                let (x, y) = (col.to_f32() + 0.5, row.to_f32() + 0.5)
+                let plate = cover(round_box(x, y, 512.0, 512.0, 412.0, 412.0, 185.0))
+                let down = std.num.clamp((y - 100.0) / 824.0, 0.0, 1.0)
+                // A bubble with its tail at the bottom left.
+                let tail = stroke(x, y, 350.0, 640.0, 318.0, 748.0, 34.0)
+                let bubble = cover(std.num.min(round_box(x, y, 512.0, 480.0, 262.0, 210.0, 110.0), tail))
+                // A hash in it.
+                let hash = std.num.min(
+                    std.num.min(stroke(x, y, 474.0, 374.0, 444.0, 586.0, 17.0), stroke(x, y, 580.0, 374.0, 550.0, 586.0, 17.0))
+                    std.num.min(stroke(x, y, 412.0, 436.0, 622.0, 436.0, 17.0), stroke(x, y, 402.0, 524.0, 612.0, 524.0, 17.0)))
+                let white = bubble * (1.0 - cover(hash))
+                for (top, bottom) in INKS { pixels.push(mix(mix(top, bottom, down), 255.0, white).to_u8()) }
+                pixels.push((plate * 255.0).to_u8())
+            }
+        }
+        let png = image.png_encode(image.Image { w: SIDE, h: SIDE, pixels }) catch { _ => { std.sys.Stdio.eprintln("The PNG did not work out."); return 1 } }
+        std.sys.Fs.write(args[0], png) catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("The PNG was not written."); return 1 } }
+        0
+    }
+}
