@@ -6,7 +6,7 @@ An unofficial macOS client for Rocket.Chat, written in [Blood](https://github.co
 
 The open conversation fills the window, and everything else floats above it. It covers channels, private groups, direct messages and threads. There are no audio or video calls.
 
-Its window opens 7.5 times sooner than that of Rocket.Chat's own app, and it takes about six times less memory: see the [benchmark](#benchmark). An *ergol* is the propellant of a rocket.
+Its window opens 7.4 times sooner than that of Rocket.Chat's own app, and it takes about six times less memory: see the [benchmark](#benchmark). An *ergol* is the propellant of a rocket.
 
 ![A private group, with a picture, a list and a thread, and the rooms on the left](docs/screenshot.png)
 
@@ -70,7 +70,7 @@ Ergol signs in with a personal access token, never with your password:
 
 ![Bars of Ergol against Rocket.Chat's app. The table below holds the same numbers](docs/benchmark.png)
 
-Medians, with the lowest and highest run and the number of runs. Measured on 25 December 2026 on a MacBook Pro with an M2 Pro, macOS 27.2.1, on power, with the window in sight. Ergol 0.1.0 and Rocket.Chat 4.20.0, one at a time, on the same account and the same room of a server on the same Mac. Busy means that one message a second arrives in that room.
+Medians, with the lowest and highest run and the number of runs. Measured in the night of 25 December 2026 on a MacBook Pro with an M2 Pro, macOS 27.2.1, on power, with the window in sight. Ergol 0.1.0 and Rocket.Chat 4.20.0, one at a time, on the same account and the same room of a server on the same Mac. Busy means that one message a second arrives in that room.
 
 | | Ergol | Rocket.Chat | |
 |---|---|---|---|

@@ -257,7 +257,7 @@ test "a reaction glides too, and nothing does in a server that does not show" {
     assert s.glides
 }
 
-test "a glide stops within half a pixel of its place, from any height, and its slow end moves by about a point" {
+test "a glide stops within about half a pixel of its place, from any height, and its slow end moves by about a point" {
     let more: i64 = 0
     for way in [LINE, LINE * 2.0, LINE * 4.0, LINE * 8.0, LINE * 16.0] {
         let end = ui.motion.sample(GLIDE, way, 0.0, 0.0, (GLIDE_MS + more).to_f32() / 1000.0)
