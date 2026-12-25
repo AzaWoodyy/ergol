@@ -68,8 +68,8 @@ pub fn Bench.press(mut b: Bench, mut s: State, id: ui.Id) {
 }
 
 priv fn row(id: str) -> ui.Id { rocketchat.view.feed_id(false).child(id) }
-priv fn bubble(id: str) -> ui.Id { row(id).child("line").child("body").child("hold").child("stage").child("bubble") }
-priv fn panel(id: str) -> ui.Id { row(id).child("line").child("body").child("hold").child("tools").child("plate").child("in") }
+priv fn bubble(id: str) -> ui.Id { row(id).child("line").child("body").child("stage").child("bubble") }
+priv fn panel(id: str) -> ui.Id { row(id).child("line").child("body").child("stage").child("above").child("tools").child("plate").child("in") }
 priv fn tool(id: str, key: str) -> ui.Id { panel(id).child("bar").child(key).child("hit") }
 /// One line of the panel that [[tool]] "deeds" opens.
 priv fn deed(id: str, key: str) -> ui.Id { panel(id).child("list").child(key).child("hit") }
@@ -80,7 +80,7 @@ test "a click on a room opens it, and its draft waits for the way back" {
     let b = show(s)
     let cmds = ui.Cmds.new<Msg>()
     update(mut s, .Edit { thread: false, step: .Type { text: "half a thought" }, top: 0 }, mut cmds)
-    let rooms = ui.key("root").child("side").child("rooms").child("all").child("rows")
+    let rooms = ui.key("root").child("side").child("rooms").child("rows")
     b.press(mut s, rooms.child("b").child("hit"))
     assert s.store.screen.room == "b"
     assert s.draft.text == ""

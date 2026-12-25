@@ -57,8 +57,8 @@ priv fn room(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
         // Text fades out before the controls instead of running under them.
         v.stack("fades", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.decorative()
-            paint_wall(mut v, l.dark, p.size, 0.0, 30.0, 1.0, 1.0, 1)
-            paint_wall(mut v, l.dark, p.size, 30.0, 80.0, 1.0, 0.0, 3)
+            paint_wall(mut v, l.dark, p.size, 0.0, 22.0, 1.0, 1.0, 1)
+            paint_wall(mut v, l.dark, p.size, 22.0, 70.0, 1.0, 0.0, 3)
             paint_wall(mut v, l.dark, p.size, p.size.h - 56.0, p.size.h - 20.0, 0.0, 1.0, 3)
             paint_wall(mut v, l.dark, p.size, p.size.h - 20.0, p.size.h, 1.0, 1.0, 1)
         }
@@ -167,23 +167,23 @@ priv fn offered(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: 
 }
 
 priv fn head(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan, r: rocketchat.model.Room) {
-    let from = p.side + 28.0
+    let from = p.side + GAP + 10.0
     let acts: f32 = if r.kind == .Direct { 114.0 } else { 148.0 }
-    let most = std.num.min(460.0, p.right - from - GAP * 2.0 - acts)
+    let most = std.num.min(460.0, p.right - from - 24.0 - acts)
     let said = if r.kind == .Direct { presence_name(r.presence) } else { r.topic.clone() }
     let text = std.num.min(std.num.max(wide(mut v, r.name, 15.0, ui.FACE_SEMIBOLD), wide(mut v, said, 12.5, ui.FACE_REGULAR)), most - 68.0)
-    let w = text + 69.0
-    v.col("title", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: from, top: GAP, right: p.size.w - from - w, bottom: p.size.h - GAP - 46.0 }, style: over(mut v) }) { mut v =>
-        v.row("plate", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets { left: 7.0, top: 0.0, right: 18.0, bottom: 0.0 }, style: glass(mut v, l, 23.0) }) { mut v =>
-            badge(mut v, l, r, 32.0, true)
+    let w = text + 64.0
+    v.col("title", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: from, top: LIGHTS - HEAD / 2.0, right: p.size.w - from - w, bottom: p.size.h - LIGHTS - HEAD / 2.0 }, style: over(mut v) }) { mut v =>
+        v.row("plate", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets { left: 6.0, top: 0.0, right: 18.0, bottom: 0.0 }, style: glass(mut v, l, HEAD / 2.0) }) { mut v =>
+            badge(mut v, l, r, 28.0, true)
             v.col("t", ui.Box { w: .Fill }) { mut v =>
                 line(mut v, "name", r.name, text, 15.0, ui.FACE_SEMIBOLD, l.ink)
                 if !said.is_empty() { line(mut v, "topic", said, text, 12.5, ui.FACE_REGULAR, l.soft) }
             }
         }
     }
-    v.col("acts", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: p.right - GAP - acts, top: GAP, right: p.size.w - p.right + GAP, bottom: p.size.h - GAP - 46.0 }, style: over(mut v) }) { mut v =>
-        v.row("plate", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 2.0, style: glass(mut v, l, 23.0) }) { mut v =>
+    v.col("acts", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: p.right - 10.0 - acts, top: LIGHTS - HEAD / 2.0, right: p.size.w - p.right + 10.0, bottom: p.size.h - LIGHTS - HEAD / 2.0 }, style: over(mut v) }) { mut v =>
+        v.row("plate", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 2.0, style: glass(mut v, l, HEAD / 2.0) }) { mut v =>
             if r.kind != .Direct { symbol(mut v, l, "people", "person.2", "Qui est dans ce salon", BUTTON, 14.0, if s.menu is .People { .. } { l.accent_ink } else { l.soft }, .Open { menu: .People { text: "" } }) }
             let shelf = s.store.screen.shelf
             symbol(mut v, l, "pinned", "pin", "Messages épinglés", BUTTON, 14.0, if shelf == .Pinned { l.accent_ink } else { l.soft }, .Shelve { shelf: .Pinned })
@@ -195,12 +195,14 @@ priv fn head(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
 
 /// A sentence in the middle of a conversation with nothing in it.
 priv fn hollow(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: Plan, text: str) {
-    v.col("hollow", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: p.side + 28.0, top: 0.0, right: p.size.w - p.right, bottom: 0.0 } }) { mut v => v.text("t", text, ink(mut v, 15.0, ui.FACE_REGULAR, l.soft)) }
+    // A short wait says nothing: the words come only when it lasts.
+    let late = v.style(ui.Style { fade_enter: true, transition: .Curve(ui.motion.Spring { duration: 1.4, bounce: 0.0 }), opacity_window: ui.OpacityWindow { start: 0.7, end: 1.0 } })
+    v.col("hollow:$text", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: p.side + GAP + 10.0, top: 0.0, right: p.size.w - p.right, bottom: 0.0 }, style: late }) { mut v => v.text("t", text, ink(mut v, 15.0, ui.FACE_REGULAR, l.soft)) }
 }
 
 /// Says that the messages did not come, below the title.
 priv fn broken(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: Plan, again: rocketchat.model.Intent) {
-    v.row("broken", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets { left: p.left, top: 70.0, right: p.size.w - p.left - p.col, bottom: 0.0 }, style: over(mut v) }) { mut v =>
+    v.row("broken", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets { left: p.left, top: 58.0, right: p.size.w - p.left - p.col, bottom: 0.0 }, style: over(mut v) }) { mut v =>
         v.row("b", ui.Box { w: .Hug, h: .Fixed(40.0), align: .Center, gap: 8.0, pad: ui.Insets { left: 16.0, top: 0.0, right: 8.0, bottom: 0.0 }, style: glass(mut v, l, 20.0, true) }) { mut v =>
             v.text("t", "Les messages n’ont pas pu être chargés.", ink(mut v, 14.0, ui.FACE_REGULAR, l.ink))
             words(mut v, l, "again", "Réessayer", l.accent_ink, .Do { intent: again.clone() })
@@ -215,7 +217,7 @@ priv fn beside(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: Plan) -> (ui.Inse
     // The keyboard does not go to a field that is not seen at all, so the first frame shows a trace of it.
     let seen = std.num.clamp(p.open * 1.5, 0.02, 1.0)
     // It stops the pointer: in a small window it lies over the conversation.
-    let plate = v.style(ui.Style { overlay: true, frost: seen, radius: 22.0, bg: .Some(if p.right < p.size.w { l.glass } else { l.menu }), border_w: 1.0, border: .Some(l.edge), shadow_blur: 22.0, shadow_dy: 6.0, shadow_alpha: if l.dark { 0.4 } else { 0.14 }, opacity: seen })
+    let plate = v.style(ui.Style { overlay: true, frost: seen, radius: PANEL, bg: .Some(if p.right < p.size.w { l.glass } else { l.menu }), border_w: 1.0, border: .Some(l.edge), shadow_blur: 22.0, shadow_dy: 6.0, shadow_alpha: if l.dark { 0.4 } else { 0.14 }, opacity: seen })
     v.col("thread-plate", ui.Box { w: .Fill, h: .Fill, pad: inset, style: over(mut v) }) { mut v => v.col("p", ui.Box { w: .Fill, h: .Fill, style: plate }) { _ => {} } }
     (ui.Insets { left: inset.left + 10.0, top: inset.top, right: inset.right + 10.0, bottom: inset.bottom + 10.0 }, seen)
 }
@@ -246,7 +248,7 @@ priv fn thread(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: L
             words(mut v, l, "again", "Réessayer", l.accent_ink, .Do { intent: .OpenThread { room: sc.room.clone(), message: sc.thread.clone() } })
         } }
         messages(mut v, s, l, true, 4.0, inner - 8.0, 2.0, 14.0)
-        let ground = v.style(ui.Style { bg: .Some(l.theirs_near.ground), radius: 23.0, border_w: 1.0, border: .Some(l.line) })
+        let ground = v.style(ui.Style { bg: .Some(l.theirs_near.ground), radius: ROUND, border_w: 1.0, border: .Some(l.line) })
         if above > 0.0 { v.col("foot-aside", ui.Box { w: .Fill }) { mut v => aside(mut v, s, l, true, inner) } }
         v.row("foot", ui.Box { w: .Fill, h: .Fixed(tall), style: ground }) { mut v =>
             pen_plus(mut v, l, true, tall)
@@ -263,7 +265,7 @@ priv fn notice(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: L
     let sc = s.store.screen
     if sc.notice.is_empty() { return }
     let most = p.right - p.side - 60.0
-    v.row("notice", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets { left: p.side + 28.0, top: 70.0, right: p.size.w - p.right + GAP, bottom: 0.0 }, style: over(mut v) }) { mut v =>
+    v.row("notice", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets { left: p.side + 28.0, top: 58.0, right: p.size.w - p.right + GAP, bottom: 0.0 }, style: over(mut v) }) { mut v =>
         let st = v.style(ui.Style { overlay: true, frost: 1.0, radius: 20.0, bg: .Some(l.menu), border_w: 1.0, border: .Some(l.edge), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.2, fade_enter: true, fade_exit: true, enter_dy: -12.0 })
         v.row("b", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0, pad: ui.Insets { left: 16.0, top: 6.0, right: 6.0, bottom: 6.0 }, style: st }) { mut v =>
             v.text_box("t", sc.notice, .Fixed(std.num.min(wide(mut v, sc.notice, 14.0, ui.FACE_REGULAR) + 1.0, most - 60.0)), .Hug, ink(mut v, 14.0, ui.FACE_REGULAR, l.ink))

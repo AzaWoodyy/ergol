@@ -96,7 +96,7 @@ test "a press beside a menu closes it and reaches nothing below" {
     let (s, b) = busy()
     update(mut s, .Open { menu: .Account }, mut ui.Cmds.new<Msg>())
     b.rest(mut s)
-    let r = b.at(ui.key("root").child("side").child("rooms").child("all").child("rows").child("b").child("hit"))
+    let r = b.at(ui.key("root").child("side").child("rooms").child("rows").child("b").child("hit"))
     b.press_at(mut s, r.x + 20.0, r.y + 20.0)
     assert s.menu == .None && s.store.screen.room == "a"
 }
@@ -153,8 +153,7 @@ test "the panel of a message near the bottom opens upward, in the smallest windo
     b.rest(mut s)
     update(mut s, .More { message: "n19", more: .Deeds }, mut ui.Cmds.new<Msg>())
     b.rest(mut s)
-    let hold = row("n19").child("line").child("body").child("hold")
-    let r = b.scene.rect_of(hold.child("tools").child("plate")) ?? b.at(hold.child("stage").child("above").child("tools").child("plate"))
+    let r = b.at(row("n19").child("line").child("body").child("stage").child("above").child("tools").child("plate"))
     assert r.h > 200.0 && r.y > 0.0 && r.y + r.h < 520.0
 }
 
@@ -213,4 +212,80 @@ test "signing out closes what was open" {
     update(mut s, .Open { menu: .Account }, mut ui.Cmds.new<Msg>())
     update(mut s, .SignOut, mut ui.Cmds.new<Msg>())
     assert s.menu == .None && s.more == .None
+}
+
+priv fn stage(id: str) -> ui.Id { row(id).child("line").child("body").child("stage") }
+priv fn tools(id: str) -> ui.Id { stage(id).child("above").child("tools").child("plate") }
+
+test "the tools stand above the bubble under the pointer, and stay while it goes to them" {
+    let s = ready()
+    let long = msg("m3", 3_000)
+    long.text = "a message long enough to be wider than its tools, as most of them are"
+    tell(mut s, .Message { message: long })
+    let b = show(s)
+    b.rest(mut s)
+    for id in ["m2", "m3"] {
+        let r = b.at(bubble(id))
+        // Beside the bubble, on its line, nothing shows.
+        for x in [r.x - 20.0, r.x + r.w + 20.0] {
+            b.scene.input_with(mut s, .Move { x, y: r.y + r.h / 2.0 }, rocketchat.view.draw, on)
+            b.rest(mut s)
+            assert b.scene.rect_of(tools(id)) is .None
+        }
+        let x = if id == "m2" { r.x + r.w - 10.0 } else { r.x + 60.0 }
+        b.scene.input_with(mut s, .Move { x, y: r.y + r.h / 2.0 }, rocketchat.view.draw, on)
+        b.rest(mut s)
+        let t = b.at(tools(id))
+        assert t.y + t.h <= r.y + 9.0 && t.y + t.h > r.y
+        assert if id == "m2" { std.f32.abs(t.x + t.w - r.x - r.w) < 1.0 } else { std.f32.abs(t.x - r.x) < 1.0 }
+        let now = b.at(bubble(id))
+        assert now.x == r.x
+        assert now.w == r.w
+        assert now.y == r.y && now.h == r.h
+        // Up into the tools, then along them, over the buttons and between them.
+        let y = r.y + r.h / 2.0
+        while y > t.y + 3.0 {
+            y -= 2.0
+            b.scene.input_with(mut s, .Move { x, y }, rocketchat.view.draw, on)
+            b.frame(s)
+            assert b.at(tools(id)) == t
+        }
+        for i in 1..t.w.to_u64() {
+            b.scene.input_with(mut s, .Move { x: t.x + i.to_f32(), y: t.y + 3.0 }, rocketchat.view.draw, on)
+            b.frame(s)
+            assert b.at(tools(id)) == t
+        }
+    }
+}
+
+test "a room seen before stands at its place from the first frame, and its line is marked at once" {
+    let s = ready()
+    for i in 0..30 { tell(mut s, .Message { message: msg("n$i", 3_000 + i.to_i64(), "alice") }) }
+    let b = show(s)
+    b.rest(mut s)
+    let there = b.at(bubble("n29"))
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut cmds)
+    b.rest(mut s)
+    update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
+    assert s.feed.steady
+    b.frame(s)
+    assert b.at(bubble("n29")) == there
+    // The open room and the next one do not touch.
+    let rows = ui.key("root").child("side").child("rooms").child("rows")
+    let (one, two) = (b.at(rows.child("a")), b.at(rows.child("b")))
+    assert std.f32.abs(one.y - two.y) >= one.h + 2.0
+}
+
+test "messages that arrive in an empty list wait until they have their place" {
+    let s = ready()
+    update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut ui.Cmds.new<Msg>())
+    let b = show(s)
+    b.rest(mut s)
+    let all: Vec<rocketchat.model.Message> = []
+    for i in 0..30 { let m = msg("n$i", 3_000 + i.to_i64()); m.room = "b"; all.push(m) }
+    tell(mut s, .Page { room: "b", messages: all, more: false })
+    assert !s.feed.steady && s.feed.due
+    b.rest(mut s)
+    assert s.feed.steady && !s.feed.due
 }

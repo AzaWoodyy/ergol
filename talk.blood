@@ -4,7 +4,10 @@ namespace rocketchat.view
 /// Messages of one person this close together stand as one group.
 priv const TOGETHER_MS: i64 = 300_000
 priv const TOOLS_W: f32 = 190.0
+/// How much the tools of a message lie over the top of its bubble, so that the pointer gets from one to the other.
+priv const LAP: f32 = 8.0
 priv const PAD_X: f32 = 13.0
+priv const TOOLS_H: f32 = 36.0
 /// The height of the longest panel of a message.
 priv const TALL: f32 = 236.0
 
@@ -134,8 +137,9 @@ priv fn messages(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l:
     let t = if in_thread { sc.replies } else { sc.timeline }
     let feed = if in_thread { s.thread_feed } else { s.feed }
     let at = feed.list.shown()
-    // A list that was never measured does not know where its end is: it shows from its second frame on.
-    v.col("feed", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true, opacity: if feed.list.view == 0 { 0.0 } else { 1.0 } }) }) { mut v =>
+    // A list that is not steady does not know where its end is. It fades in once it does.
+    let seen = v.spring("seen:${if in_thread { sc.thread } else { sc.room }}", if feed.steady { 1.0 } else { 0.0 }, ui.motion.SNAP)
+    v.col("feed", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true, opacity: seen }) }) { mut v =>
         v.list("list", ui.Box { w: .Fill, h: .Fill }, at) { mut v =>
             for i in at.first..std.num.min(at.end, t.messages.len()) { message(mut v, s, l, t, i, in_thread, left, col, above, below) }
         }
@@ -158,7 +162,8 @@ priv fn message(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: 
     let motion: ui.Transition = .Curve(ui.motion.Spring { duration: 0.34, bounce: 0.0 })
     let st = v.style(ui.Style { animate: glides && !last, transition: if glides { motion } else { .Snap }, fade_enter: glides && last, enter_dy: if glides && last { 56.0 } else { 0.0 } })
     let row_id = v.scope_id().child(m.id)
-    let hot = !m.system && m.delivery == .Sent && (v.hover_within(row_id) || s.more_of == m.id || s.picked == m.id)
+    let hot = !m.system && m.delivery == .Sent && (v.hover_within(row_id.child("line").child("body").child("stage")) || s.more_of == m.id || s.picked == m.id)
+    let top = (if new_day { 38.0 } else { 0.0 }) + (if new_part { 34.0 } else { 0.0 }) + (if first_reply { 34.0 } else { 0.0 }) + (if i == 0 { above } else { 0.0 }) + (if head { 34.0 } else { 2.0 })
     v.col(m.id, ui.Box { w: .Fill, style: st, pad: ui.Insets { left, top: if i == 0 { above } else { 0.0 }, right: 0.0, bottom: if last { below } else { 0.0 } } }) { mut v =>
         if new_day { v.row("day", ui.Box { w: .Fixed(col), h: .Fixed(38.0), align: .End, justify: .Center }) { mut v => v.text("t", rocketchat.clock.date(m.at, s.now, zone), ink(mut v, 12.5, ui.FACE_SEMIBOLD, l.soft)) } }
         if new_part {
@@ -175,10 +180,9 @@ priv fn message(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: 
             }
         }
         if m.system { v.row("sys", ui.Box { w: .Fixed(col), h: .Fixed(36.0), align: .Center, justify: .Center }) { mut v => line(mut v, "t", m.text, col, 12.5, ui.FACE_REGULAR, l.soft) } }
-        else { said(mut v, s, l, m, in_thread, head, tail, hot, col, opens_up(s, i, in_thread, v.vp().h)) }
+        else { said(mut v, s, l, m, in_thread, head, tail, hot, col, top, i) }
         if last && !in_thread { writers(mut v, s, l) }
     }
-    if !m.system { v.on_click(.Pick { message: m.id.clone() }) }
 }
 
 /// The bubble with three dots of whoever writes.
@@ -209,7 +213,7 @@ priv fn writers(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: 
     }
 }
 
-priv fn said(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, m: rocketchat.model.Message, in_thread: bool, head: bool, tail: bool, hot: bool, col: f32, up: bool) {
+priv fn said(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, m: rocketchat.model.Message, in_thread: bool, head: bool, tail: bool, hot: bool, col: f32, top: f32, i: u64) {
     let mine = m.author.username == s.store.screen.me.username
     let t = if mine { l.mine } else if in_thread { l.theirs_near } else { l.theirs }
     let most = std.num.min(540.0, std.f32.floor((col - 42.0) * (if in_thread { 0.96 } else { 0.86 })))
@@ -224,9 +228,11 @@ priv fn said(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
                 }
             }
             if big {
-                v.stack("big", ui.Box { w: .Hug }) { mut v =>
-                    v.row("e", ui.Box { w: .Hug, h: .Fixed(44.0), align: .Center, pad: ui.Insets.xy(4.0, 0.0) }) { mut v => v.text("t", rocketchat.emoji.show(m.text.trim()), ink(mut v, 34.0, ui.FACE_REGULAR, l.ink)) }
-                    if hot { tools_over(mut v, s, l, m, in_thread, mine, 60.0, up) }
+                v.row("stage", ui.Box { w: .Hug }) { mut v =>
+                    if hot && !mine { tools(mut v, s, l, m, in_thread, mine, top, i) }
+                    v.row("bubble", ui.Box { w: .Hug, h: .Fixed(44.0), align: .Center, pad: ui.Insets.xy(4.0, 0.0) }) { mut v => v.text("t", rocketchat.emoji.show(m.text.trim()), ink(mut v, 34.0, ui.FACE_REGULAR, l.ink)) }
+                    v.on_click(.Pick { message: m.id.clone() })
+                    if hot && mine { tools(mut v, s, l, m, in_thread, mine, top, i) }
                 }
             }
             else {
@@ -234,14 +240,11 @@ priv fn said(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
                 let inner = most - PAD_X * 2.0
                 for a in m.attachments { if has_picture(s, a) { inner = std.num.min(inner, std.num.max(picture_size(s, a, most).w - 16.0, 180.0)) } }
                 let laid = lay(mut v, s, m.text, inner)
-                let beside = !in_thread && col - 42.0 - laid.width - PAD_X * 2.0 >= TOOLS_W + 8.0 && m.attachments.is_empty()
-                v.row("hold", ui.Box { w: .Hug, gap: 6.0 }) { mut v =>
-                    if hot && beside && mine { tools(mut v, s, l, m, in_thread, mine, up) }
-                    v.stack("stage", ui.Box { w: .Hug }) { mut v =>
-                        bubble(mut v, s, l, t, m, laid, head, tail, mine, most)
-                        if hot && !beside { tools_over(mut v, s, l, m, in_thread, mine, laid.width + PAD_X * 2.0, up) }
-                    }
-                    if hot && beside && !mine { tools(mut v, s, l, m, in_thread, mine, up) }
+                v.row("stage", ui.Box { w: .Hug }) { mut v =>
+                    if hot && !mine { tools(mut v, s, l, m, in_thread, mine, top, i) }
+                    bubble(mut v, s, l, t, m, laid, head, tail, mine, most)
+                    v.on_click(.Pick { message: m.id.clone() })
+                    if hot && mine { tools(mut v, s, l, m, in_thread, mine, top, i) }
                 }
             }
             reactions(mut v, s, l, m)
@@ -309,7 +312,7 @@ priv fn has_picture(s: rocketchat.app.State, a: rocketchat.model.Attachment) -> 
 
 /// A picture with round corners.
 priv fn picture(mut v: ui.View<rocketchat.app.Msg>, size: ui.Size, image: ui.ImageId, url: str) {
-    v.col("frame", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: v.style(ui.Style { radius: 14.0, clip_children: true }) }) { mut v => v.image_styled("p", size, image, v.style(ui.Style { radius: 14.0 })) }
+    v.col("frame", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: v.style(ui.Style { radius: 13.0, clip_children: true }) }) { mut v => v.image_styled("p", size, image, v.style(ui.Style { radius: 13.0 })) }
     v.shared("picture:$url")
 }
 
@@ -317,7 +320,7 @@ priv fn attachment(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, 
     if has_picture(s, a) {
         let size = picture_size(s, a, most)
         v.col_at("picture", i, ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, top: if i > 0 { 4.0 } else { 0.0 }, right: 0.0, bottom: 0.0 } }) { mut v =>
-            if s.picture(a.thumb, rocketchat.app.SMALL) is .Some(.Shown { image, .. }) { picture(mut v, size, image, a.url) } else { v.rect("wait", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: fill(mut v, t.code, 14.0) }) }
+            if s.picture(a.thumb, rocketchat.app.SMALL) is .Some(.Shown { image, .. }) { picture(mut v, size, image, a.url) } else { v.rect("wait", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: fill(mut v, t.code, 13.0) }) }
         }
         v.on_click(.View { file: a.clone() })
         v.describe(0, "Image ${a.title}, agrandir")
@@ -368,55 +371,67 @@ priv const MORE_FACES: [str; 12] = [":eyes:", ":smile:", ":joy:", ":pray:", ":cl
 /// What the composer offers.
 pub const FACES_SHOWN: [str; 12] = [":thumbsup:", ":heart:", ":tada:", ":eyes:", ":smile:", ":pray:", ":fire:", ":white_check_mark:", ":thinking:", ":clap:", ":joy:", ":coffee:"]
 
-/// The same buttons across the top of the bubble, for when there is no room beside it.
-priv fn tools_over(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, m: rocketchat.model.Message, in_thread: bool, mine: bool, wide: f32, up: bool) {
-    v.col("above", ui.Box { w: .Hug, h: .Fixed(10.0), justify: .End, pad: ui.Insets { left: std.num.max(wide - TOOLS_W, 0.0), top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v => tools(mut v, s, l, m, in_thread, mine, up) }
-}
-
-/// Whether the panel of message `i` has to open upward: below it, the window ends too soon.
-priv fn opens_up(s: rocketchat.app.State, i: u64, in_thread: bool, window: f32) -> bool {
-    let id = if in_thread { s.store.screen.replies.messages[i].id } else { s.store.screen.timeline.messages[i].id }
-    if s.more_of != id || s.more == .None { return false }
+/// Where row `i` begins, from the top of its list.
+priv fn row_top(s: rocketchat.app.State, i: u64, in_thread: bool) -> f32 {
     let list = if in_thread { s.thread_feed.list } else { s.feed.list }
     let below: i64 = 0
     for k in i..list.len() { below += list.rows.height(k) }
-    let y = (list.rows.total() - below - list.offset()).to_f32() / ui.engine.units(1.0).to_f32() + (if in_thread { 70.0 } else { 0.0 })
-    y + TALL + 40.0 > window
+    (list.rows.total() - below - list.offset()).to_f32() / ui.engine.units(1.0).to_f32()
 }
 
-/// What can be done with a message. It takes no room of its own: more of it opens over what is below.
-priv fn tools(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, m: rocketchat.model.Message, in_thread: bool, mine: bool, up: bool) {
+/// What can be done with message `i`, above its bubble, which begins `top` below its row. It takes no room of its own:
+/// more of it opens over what is below, or upward when the window ends too soon.
+priv fn tools(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, m: rocketchat.model.Message, in_thread: bool, mine: bool, top: f32, i: u64) {
+    let y = row_top(s, i, in_thread) + top
+    // The controls of the window cover the top of the conversation: there the tools come down over the bubble.
+    let down = std.num.max((if in_thread { 0.0 } else { LIGHTS + HEAD / 2.0 + 4.0 }) + TOOLS_H - LAP - y, 0.0)
+    let up = y + TALL + (if in_thread { 64.0 } else { 0.0 }) > v.vp().h
     let more: rocketchat.app.More = if s.more_of == m.id { s.more } else { .None }
-    let me = s.store.screen.me.username
-    let h: f32 = match more { .None => 36.0, .Faces => 36.0 + 68.0, .Deeds => 36.0 + 8.0 + 32.0 * (if mine { 6.0 } else { 4.0 }) }
-    let st = v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true })
-    v.col("tools", ui.Box { w: .Fixed(TOOLS_W), h: .Fixed(36.0), justify: if up { .End } else { .Start }, style: st }) { mut v =>
+    let h: f32 = match more { .None => TOOLS_H, .Faces => TOOLS_H + 68.0, .Deeds => TOOLS_H + 8.0 + 32.0 * (if mine { 6.0 } else { 4.0 }) }
+    let st = v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true, transition: .Curve(ui.motion.Spring { duration: 0.12, bounce: 0.0 }) })
+    // A place without width at the writer's side of the bubble, as high as what lies over it: the tools stick out of its
+    // top, and the bubble keeps its size.
+    v.col("above", ui.Box { w: .Fixed(0.0), h: .Fixed(LAP + down), justify: .End, align: if mine { .End } else { .Start }, style: over(mut v) }) { mut v => v.col("tools", ui.Box { w: .Fixed(TOOLS_W), h: .Fixed(TOOLS_H), justify: if up { .End } else { .Start }, style: st }) { mut v =>
         let tall = v.spring("tall", h, ui.motion.SNAP)
         v.stack("plate", ui.Box { w: .Fixed(TOOLS_W), h: .Fixed(tall), style: v.style(ui.Style {
             overlay: true, radius: 18.0, bg: .Some(l.menu), border_w: 1.0, border: .Some(l.line), clip_children: true, shadow_blur: 18.0, shadow_dy: 5.0, shadow_alpha: if l.dark { 0.4 } else { 0.16 }
         }) }) { mut v =>
-            v.col("in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(3.0) }) { mut v =>
-                v.row("bar", ui.Box { w: .Fill, h: .Fixed(28.0), justify: .SpaceBetween, align: .Center }) { mut v =>
-                    for e in QUICK { sign(mut v, s, l, m, e, me) }
-                    symbol(mut v, l, "faces", SMILE, "Autre réaction", 28.0, 14.0, if more == .Faces { l.accent_ink } else { l.soft }, .More { message: m.id.clone(), more: .Faces })
-                    if !in_thread { symbol(mut v, l, "thread", "bubble.left", "Répondre dans un fil", 28.0, 13.0, l.soft, .Do { intent: .OpenThread { room: m.room.clone(), message: if m.thread.is_empty() { m.id.clone() } else { m.thread.clone() } } }) }
-                    symbol(mut v, l, "deeds", "ellipsis", "Autres actions", 28.0, 14.0, if more == .Deeds { l.accent_ink } else { l.soft }, .More { message: m.id.clone(), more: .Deeds })
-                }
-                match more {
-                    .None => {}
-                    .Faces => for n in 0..2u64 { v.row_at("faces", n, ui.Box { w: .Fill, h: .Fixed(32.0), align: .Center, justify: .SpaceBetween }) { mut v => for k in 0..6u64 { sign(mut v, s, l, m, MORE_FACES[n * 6 + k], me) } } }
-                    .Deeds => v.col("list", ui.Box { w: .Fill, pad: ui.Insets { left: 1.0, top: 4.0, right: 1.0, bottom: 0.0 } }) { mut v =>
-                        choice(mut v, l, "copy", "doc.on.doc", "Copier", l.ink, .CopyText { message: m.id.clone() })
-                        choice(mut v, l, "quote", "text.quote", "Citer", l.ink, .StartQuote { message: m.id.clone(), thread: in_thread })
-                        choice(mut v, l, "pin", if m.pinned { "pin.slash" } else { "pin" }, if m.pinned { "Désépingler" } else { "Épingler" }, l.ink, .Do { intent: .Pin { message: m.id.clone(), on: !m.pinned } })
-                        choice(mut v, l, "star", if m.starred { "star.slash" } else { "star" }, if m.starred { "Retirer des favoris" } else { "Mettre en favori" }, l.ink, .Do { intent: .Star { message: m.id.clone(), on: !m.starred } })
-                        if mine {
-                            choice(mut v, l, "edit", "pencil", "Modifier", l.ink, .StartEdit { message: m.id.clone() })
-                            if s.doomed == m.id { choice(mut v, l, "sure", "trash", "Oui, pour tout le monde", l.bad, .Do { intent: .Delete { room: m.room.clone(), message: m.id.clone() } }) }
-                            else { choice(mut v, l, "delete", "trash", "Supprimer…", l.bad, .AskDelete { message: m.id.clone() }) }
-                        }
-                    }
-                }
+            // The buttons stay under the pointer: what opens upward stands before them.
+            v.col("in", ui.Box { w: .Fill, h: .Fill, justify: if up { .End } else { .Start }, pad: ui.Insets.all(3.0) }) { mut v =>
+                if up { more_tools(mut v, s, l, m, in_thread, mine, more) }
+                first_tools(mut v, s, l, m, in_thread, more)
+                if !up { more_tools(mut v, s, l, m, in_thread, mine, more) }
+            }
+        }
+        // Between its buttons the pointer is still on it, not on the message below.
+        v.on_click(.Pick { message: m.id.clone() })
+    } }
+}
+
+priv fn first_tools(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, m: rocketchat.model.Message, in_thread: bool, more: rocketchat.app.More) {
+    let me = s.store.screen.me.username
+    v.row("bar", ui.Box { w: .Fill, h: .Fixed(28.0), justify: .SpaceBetween, align: .Center }) { mut v =>
+        for e in QUICK { sign(mut v, s, l, m, e, me) }
+        symbol(mut v, l, "faces", SMILE, "Autre réaction", 28.0, 14.0, if more == .Faces { l.accent_ink } else { l.soft }, .More { message: m.id.clone(), more: .Faces })
+        if !in_thread { symbol(mut v, l, "thread", "bubble.left", "Répondre dans un fil", 28.0, 13.0, l.soft, .Do { intent: .OpenThread { room: m.room.clone(), message: if m.thread.is_empty() { m.id.clone() } else { m.thread.clone() } } }) }
+        symbol(mut v, l, "deeds", "ellipsis", "Autres actions", 28.0, 14.0, if more == .Deeds { l.accent_ink } else { l.soft }, .More { message: m.id.clone(), more: .Deeds })
+    }
+}
+
+priv fn more_tools(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, m: rocketchat.model.Message, in_thread: bool, mine: bool, more: rocketchat.app.More) {
+    let me = s.store.screen.me.username
+    match more {
+        .None => {}
+        .Faces => for n in 0..2u64 { v.row_at("faces", n, ui.Box { w: .Fill, h: .Fixed(32.0), align: .Center, justify: .SpaceBetween }) { mut v => for k in 0..6u64 { sign(mut v, s, l, m, MORE_FACES[n * 6 + k], me) } } }
+        .Deeds => v.col("list", ui.Box { w: .Fill, pad: ui.Insets { left: 1.0, top: 4.0, right: 1.0, bottom: 0.0 } }) { mut v =>
+            choice(mut v, l, "copy", "doc.on.doc", "Copier", l.ink, .CopyText { message: m.id.clone() })
+            choice(mut v, l, "quote", "text.quote", "Citer", l.ink, .StartQuote { message: m.id.clone(), thread: in_thread })
+            choice(mut v, l, "pin", if m.pinned { "pin.slash" } else { "pin" }, if m.pinned { "Désépingler" } else { "Épingler" }, l.ink, .Do { intent: .Pin { message: m.id.clone(), on: !m.pinned } })
+            choice(mut v, l, "star", if m.starred { "star.slash" } else { "star" }, if m.starred { "Retirer des favoris" } else { "Mettre en favori" }, l.ink, .Do { intent: .Star { message: m.id.clone(), on: !m.starred } })
+            if mine {
+                choice(mut v, l, "edit", "pencil", "Modifier", l.ink, .StartEdit { message: m.id.clone() })
+                if s.doomed == m.id { choice(mut v, l, "sure", "trash", "Oui, pour tout le monde", l.bad, .Do { intent: .Delete { room: m.room.clone(), message: m.id.clone() } }) }
+                else { choice(mut v, l, "delete", "trash", "Supprimer…", l.bad, .AskDelete { message: m.id.clone() }) }
             }
         }
     }

@@ -1,9 +1,20 @@
 /// The small parts the window is made of, and where things stand in it.
 namespace rocketchat.view
 
-pub const GAP: f32 = 12.0
+pub const GAP: f32 = 6.0
+/// The corners of a window on macOS 27.
+priv const WINDOW: f32 = 16.0
+/// The corners of glass that lies in a corner of the window: both curves turn around one point.
+pub const PANEL: f32 = WINDOW - GAP
+/// The corners of what lies in such a panel.
+pub const ROUND: f32 = 8.0
+/// How far the middle of the three buttons of the window is from its top and its left. The controls at the top stand in
+/// line with them.
+pub const LIGHTS: f32 = 26.0
+/// The height of those controls.
+pub const HEAD: f32 = 40.0
 /// How much of the top of the conversation the controls cover.
-pub const ABOVE: f32 = 84.0
+pub const ABOVE: f32 = 74.0
 /// The number of the italic face, which `main` loads.
 pub const FACE_ITALIC: u8 = 16
 /// A round button.
@@ -32,7 +43,7 @@ pub fn plan(size: ui.Size, open: f32) -> Plan {
     let (side, thread): (f32, f32) = if small { (264.0, 340.0) } else { (304.0, 368.0) }
     // In a small window the thread covers the end of the conversation instead of squeezing it.
     let pushed = if size.w >= 1180.0 { open * (thread + GAP) } else { 0.0 }
-    let from = side + 40.0
+    let from = side + GAP + 28.0
     let room = size.w - from - 28.0 - pushed
     let col = std.num.min(room, 780.0)
     Plan { size, side, thread, open, left: from + (room - col) / 2.0, col, right: size.w - pushed }
@@ -111,7 +122,7 @@ pub fn quiet(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, text: str) {
 
 /// One line of a menu.
 pub fn choice(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, symbol_name: str, label: str, color: ui.Color, move msg: rocketchat.app.Msg) {
-    let hit = v.style(ui.Style { font: font(0.0), radius: 9.0, focus_for: v.scope_id().child(key).child("hit"), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
+    let hit = v.style(ui.Style { font: font(0.0), radius: 12.0, focus_for: v.scope_id().child(key).child("hit"), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
     v.stack(key, ui.Box { w: .Fill, h: .Fixed(32.0) }) { mut v =>
         v.button_box("hit", label, .Fill, .Fill, hit, move msg)
         v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 9.0, pad: ui.Insets.xy(9.0, 0.0) }) { mut v =>
@@ -144,8 +155,11 @@ pub fn face(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, id: str, name
             v.text("t", initials(name), ink(mut v, side * 0.36, ui.FACE_SEMIBOLD, c(WHITE)))
         }
         if presence is .Some(p) {
+            // In proportion, or it would cover the initials of a small portrait.
+            let ring = side * 0.36
+            let d = ring * 0.72
             v.col("dot", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End }) { mut v =>
-                v.row("ring", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center, style: fill(mut v, l.ring.with_alpha(1.0), 7.0) }) { mut v => v.rect("d", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: fill(mut v, presence_ink(p), 5.0) }) }
+                v.row("ring", ui.Box { w: .Fixed(ring), h: .Fixed(ring), align: .Center, justify: .Center, style: fill(mut v, l.ring.with_alpha(1.0), ring / 2.0) }) { mut v => v.rect("d", ui.Box { w: .Fixed(d), h: .Fixed(d), style: fill(mut v, presence_ink(p), d / 2.0) }) }
             }
         }
     }
@@ -163,7 +177,7 @@ pub fn who(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: rocketchat.model.Pers
 /// What stands for a room: its person, or a sign on a tile.
 pub fn badge(mut v: ui.View<rocketchat.app.Msg>, l: Look, r: rocketchat.model.Room, side: f32, round: bool = false) {
     if r.kind == .Direct { face(mut v, l, "badge", if r.partner.is_empty() { r.name } else { r.partner }, r.name, side, .Some(r.presence)); return }
-    v.row("badge", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: fill(mut v, l.tile, if round { side / 2.0 } else { side * 0.32 }) }) { mut v =>
+    v.row("badge", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: fill(mut v, l.tile, if round { side / 2.0 } else { side * 0.21 }) }) { mut v =>
         v.decorative()
         v.system_symbol("s", if r.kind == .Private { "lock" } else { "number" }, side * 0.5, side * 0.38, 2, .Color { color: l.soft })
     }

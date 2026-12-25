@@ -6,9 +6,10 @@ priv const LEAVE_MS: i64 = 3_000
 
 /// `--shot FILE` saves the window as a PNG after some seconds and quits. `--after SECS` says how many, `--room NAME`
 /// opens a room first and `--thread` its last thread, `--type TEXT` fills the composer, `--attach FILE` adds a file to it,
-/// `--panel NAME` or `NAME:TEXT` opens search, pinned, starred, members, new, jump, faces, account or deeds, `--view` shows the last picture of the room alone, `--light` and `--dark` pick the theme,
-/// `--size WxH` the size of the window.
-priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", text: str = "", attach: str = "", panel: str = "", thread: bool = false, view: bool = false, dark: Option<bool> = .None, w: f32 = 1280.0, h: f32 = 800.0 }
+/// `--panel NAME` or `NAME:TEXT` opens search, pinned, starred, members, new, jump, faces, account, tools or deeds, `--view` shows the last picture of the room alone, `--light` and `--dark` pick the theme,
+/// `--size WxH` the size of the window. `--film DIR` goes to the room `--then NAME` instead, and saves each frame of the
+/// next second as DIR/MILLISECONDS.png.
+priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", text: str = "", attach: str = "", panel: str = "", thread: bool = false, view: bool = false, dark: Option<bool> = .None, w: f32 = 1280.0, h: f32 = 800.0, film: str = "", then: str = "" }
 
 priv fn options(args: Vec<str>) -> Options {
     let o = Options {}
@@ -24,6 +25,8 @@ priv fn options(args: Vec<str>) -> Options {
             "--view" => o.view = true
             "--thread" => o.thread = true
             "--size" => { let p = (next ?? "").split("x"); if p.len() == 2 { o.w = number(p[0], o.w); o.h = number(p[1], o.h) } }
+            "--film" => o.film = next ?? ""
+            "--then" => o.then = next ?? ""
             "--light" => o.dark = .Some(false)
             "--dark" => o.dark = .Some(true)
             _ => {}
@@ -143,7 +146,7 @@ priv fn settle(mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut feed: feed.Feed, 
     let leased = r.take_slot(at)
     let .Some(slot) = move leased else { return false }
     let slab = slot.session.scene.slab
-    let changed = if slab.v.decl.find(id) is .Some(node) { feed.settle(slab.v.decl, slab.laid, node) } else { false }
+    let changed = if slab.v.decl.find(id) is .Some(node) { feed.settle(slab.v.decl, slab.laid, node) } else { feed.due = false; false }
     r.restore_slot(at, move slot)
     changed
 }
@@ -217,6 +220,7 @@ pub fn main() -> u8 {
                     run_errand(e, mut h, orders[slot])
                 }
                 for s in mut h.servers { send_out(mut s, lanes, orders) }
+                if h.servers[h.at].feed.due || h.servers[h.at].thread_feed.due { r.wake_now() }
                 let going = r.next(mut h, { h, mut sh => shell(h.servers[h.at], o, calm, pipe.read, mut sh) }, { _, h, mut v => rocketchat.view.draw(h.servers[h.at], mut v) },
                     { mut h, move msg, mut cmds =>
                         h.look(rocketchat.desk.now(), rocketchat.mac.is_active())
@@ -235,6 +239,14 @@ pub fn main() -> u8 {
                 if settle(mut r, mut h.servers[at].thread_feed, rocketchat.view.feed_id(true)) || moved { r.invalidate(ui.app.MAIN) }
                 h.servers[at].look_around()
                 if pose(mut o, mut h.servers[at]) { r.invalidate(ui.app.MAIN) }
+                if !o.film.is_empty() && rocketchat.desk.now() > opened + o.after * 1000 {
+                    let ms = rocketchat.desk.now() - opened - o.after * 1000
+                    if !o.then.is_empty() { h.servers[at].open_named(std.mem.take(mut o.then)) }
+                    else { let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.screenshot("${o.film}/${10_000 + ms}.png") } }
+                    if ms > 1_000 { break }
+                    r.invalidate(ui.app.MAIN)
+                    r.wake_now()
+                }
                 if o.shot is .Some(path) && rocketchat.desk.now() > opened + o.after * 1000 {
                     let saved = false
                     let _ = r.with_window(ui.app.MAIN) { mut w => saved = w.screenshot(path) }

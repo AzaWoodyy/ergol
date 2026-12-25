@@ -52,3 +52,8 @@ test "the space after a word of several lines stays" {
     for line in set { for r in line { all.push(r.text) } }
     assert all == "a bcdefghijklmnopqrst uv"
 }
+
+test "a French question mark does not start a line" {
+    let set = flow(rocketchat.markup.pieces("on garde ?"), 8.0, { s, _ => wide(s) })
+    assert set.map({ line => std.text.join(line.map({ r => r.text.clone() }), "") }) == ["on ", "garde ?"]
+}

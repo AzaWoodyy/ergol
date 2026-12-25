@@ -39,7 +39,7 @@ priv fn menus(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Lo
             let all = s.people(text)
             // The panel keeps its height while a name is typed.
             let h = std.num.min(70.0 + 48.0 * std.num.max(sc.people.len(), 2).to_f32(), p.size.h - 160.0)
-            v.stack("people", ui.Box { w: .Fill, h: .Fill }) { mut v => panel(mut v, l, p.size, p.right - GAP - 300.0, 68.0, 300.0, h, (0.85, 0.0)) { mut v => people(mut v, s, l, all, text) } }
+            v.stack("people", ui.Box { w: .Fill, h: .Fill }) { mut v => panel(mut v, l, p.size, p.right - 10.0 - 300.0, 54.0, 300.0, h, (0.85, 0.0)) { mut v => people(mut v, s, l, all, text) } }
         }
         .Faces { thread } => {
             let right = if thread { p.size.w - GAP - 10.0 } else { p.left + p.col }
@@ -81,7 +81,7 @@ priv fn jump(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
                 for i in 0..found.len() {
                     let r = found[i]
                     let on = r.id == room
-                    let hit = v.style(ui.Style { font: font(0.0), radius: 12.0, focus_for: v.scope_id().child(r.id).child("hit"), bg: .Some(if on { l.sel } else { ui.Color.clear() }), hover_bg: .Some(if on { l.sel } else { l.hover }), pressed_bg: .Some(l.press) })
+                    let hit = v.style(ui.Style { font: font(0.0), radius: 14.0, focus_for: v.scope_id().child(r.id).child("hit"), bg: .Some(if on { l.sel } else { ui.Color.clear() }), hover_bg: .Some(if on { l.sel } else { l.hover }), pressed_bg: .Some(l.press) })
                     v.stack(r.id, ui.Box { w: .Fill, h: .Fixed(44.0) }) { mut v =>
                         v.button_box("hit", r.name, .Fill, .Fill, hit, .Do { intent: .OpenRoom { room: r.id.clone() } })
                         v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 11.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
@@ -110,7 +110,7 @@ priv fn people(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: L
             let key = "p:${someone.username}"
             v.stack(key, ui.Box { w: .Fill, h: .Fixed(48.0) }) { mut v =>
                 // A press on someone starts to write to them.
-                let hit = v.style(ui.Style { font: font(0.0), radius: 12.0, focus_for: v.scope_id().child("hit"), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
+                let hit = v.style(ui.Style { font: font(0.0), radius: 9.0, focus_for: v.scope_id().child("hit"), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
                 if !me { v.button_box("hit", "Écrire à ${someone.name}, ${presence_name(someone.presence)}", .Fill, .Fill, hit, .Do { intent: .StartDirect { username: someone.username.clone() } }) }
                 v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 11.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
                     if !me { v.decorative() }
@@ -132,7 +132,7 @@ priv fn account(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: 
             let (state, dot) = match t.link { _ if t.server.is_empty() => ("", presence_ink(.Offline)), .Live => ("", presence_ink(.Online)), .Connecting => ("connexion…", presence_ink(.Away)), .Offline => ("coupé", presence_ink(.Busy)), .SignedOut => ("terminé", presence_ink(.Busy)) }
             v.stack_at("server", i, ui.Box { w: .Fill, h: .Fixed(36.0) }) { mut v =>
                 let on = i == s.tab
-                let hit = v.style(ui.Style { font: font(0.0), radius: 10.0, focus_for: v.scope_id().child("hit"), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
+                let hit = v.style(ui.Style { font: font(0.0), radius: 12.0, focus_for: v.scope_id().child("hit"), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
                 v.button_box("hit", "$name${if state.is_empty() { "" } else { ", $state" }}${if on { ", ouvert" } else { "" }}", .Fill, .Fill, hit, .Server { index: i })
                 v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
                     v.decorative()

@@ -117,6 +117,9 @@ pub struct Run { pub piece: u64, pub text: str, pub width: f32 }
 
 priv struct Atom { piece: u64, text: str, width: f32, spaces: u64, gap: f32 }
 
+/// French puts a space before these, but never ends a line there.
+priv fn clings(before: str, after: str) -> bool { before.ends_with("«") || ["?", "!", ":", ";", "»"].any { mark => after.starts_with(mark) && after.len() <= 4 } }
+
 /// Sets pieces of different looks one after the other. Only a space may end a line.
 pub fn flow(pieces: Vec<rocketchat.markup.Piece>, width: f32, measure: |str, rocketchat.markup.Marks| -> f32) -> Vec<Vec<Run>> {
     let atoms: Vec<Atom> = []
@@ -150,7 +153,12 @@ pub fn flow(pieces: Vec<rocketchat.markup.Piece>, width: f32, measure: |str, roc
         // Pieces with no space between them stay together, as in *bold*, when they fit on a line.
         let j = i + 1
         let w = atoms[i].width
-        while j < atoms.len() && atoms[j - 1].spaces == 0 && w + atoms[j].width <= width { w += atoms[j].width; j += 1 }
+        while j < atoms.len() && (atoms[j - 1].spaces == 0 || clings(atoms[j - 1].text, atoms[j].text)) {
+            let next = atoms[j - 1].gap * atoms[j - 1].spaces.to_f32() + atoms[j].width
+            if w + next > width { break }
+            w += next
+            j += 1
+        }
         if x + w > width && !line.is_empty() { out.push(std.mem.take(mut line)); x = 0.0 }
         for k in i..j {
             let a = atoms[k]
