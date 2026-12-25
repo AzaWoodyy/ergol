@@ -19,6 +19,7 @@ pub fn draw(s: rocketchat.app.State, mut v: ui.View<rocketchat.app.Msg>) {
     let l = rocketchat.look.look(s.dark)
     let ground = v.style(ui.Style { bg: .Some(l.ground) })
     if s.account.is_none() || s.form.busy { sign_in(s, l, ground, mut v); return }
+    if s.viewing is .Some(a) { viewer(s, a, l, ground, mut v); return }
     v.row("root", ui.Box { h: .Fill, style: ground }) { mut v =>
         side(s, l, mut v)
         let edge = v.style(ui.Style { bg: .Some(l.line) })
@@ -163,7 +164,10 @@ priv fn room(s: rocketchat.app.State, l: rocketchat.look.Look, mut v: ui.View<ro
         messages(s, sc.timeline, s.feed, false, l, mut v)
         v.col("foot", ui.Box { pad: ui.Insets { left: SIDE, top: 4.0, right: SIDE, bottom: 14.0 }, gap: 4.0 }) { mut v =>
             let who = typing(sc)
-            v.row("typing", ui.Box { h: .Fixed(16.0) }) { mut v => if !who.is_empty() { line(mut v, "t", who, 500.0, 12.0, ui.FACE_REGULAR, l.muted) } }
+            v.row("typing", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v =>
+                v.row("who", ui.Box { w: .Fill }) { mut v => if !who.is_empty() { line(mut v, "t", who, room_width(s, v) - 110.0, 12.0, ui.FACE_REGULAR, l.muted) } }
+                small(mut v, l, "attach", "Attach…", l.muted, .Attach { thread: false })
+            }
             if r.read_only { words(mut v, "ro", "Only some people may write here.", 13.0, ui.FACE_REGULAR, l.muted) }
             if !s.editing.is_empty() {
                 v.row("editing", ui.Box { gap: 8.0, align: .Center }) { mut v =>
@@ -174,6 +178,7 @@ priv fn room(s: rocketchat.app.State, l: rocketchat.look.Look, mut v: ui.View<ro
             }
             let width = room_width(s, v)
             quoting(mut v, s, l, s.quoting, width, false)
+            held(mut v, s, l, width, false)
             let all = s.offers(false)
             offers(mut v, l, all, s.choice, false)
             composer(mut v, l, rocketchat.app.COMPOSER, "Message ${r.name}", s.draft, width, false, all.len(), s.choice)
@@ -274,11 +279,7 @@ priv fn body(s: rocketchat.app.State, m: rocketchat.model.Message, in_thread: bo
         }
         if !m.text.is_empty() { rich(mut v, s, l, m.text, m.edited, if in_thread { THREAD_W - 2.0 * SIDE } else { room_width(s, v) }, if sent { l.ink } else { l.muted }) }
         for i in 0..m.attachments.len() {
-            let a = m.attachments[i]
-            v.row_at("file", i, ui.Box { gap: 6.0, align: .Center }) { mut v =>
-                v.system_symbol("s", if a.is_image { "photo" } else { "doc" }, 16.0, 13.0, 1, .Color { color: l.muted })
-                words(mut v, "t", a.title, 13.0, ui.FACE_REGULAR, l.muted)
-            }
+            v.col_at("file", i, ui.Box { pad: ui.Insets.xy(0.0, 2.0) }) { mut v => attached(mut v, s, l, m.attachments[i], if in_thread { THREAD_W - 2.0 * SIDE } else { room_width(s, v) }) }
         }
     }
     if sent { v.on_click(.Pick { message: m.id.clone() }) }
@@ -338,7 +339,9 @@ priv fn thread(s: rocketchat.app.State, l: rocketchat.look.Look, mut v: ui.View<
         messages(s, sc.replies, s.thread_feed, true, l, mut v)
         v.col("foot", ui.Box { pad: ui.Insets { left: SIDE, top: 4.0, right: SIDE, bottom: 14.0 }, gap: 4.0 }) { mut v =>
             let width = THREAD_W - 2.0 * SIDE
+            v.row("tools", ui.Box { justify: .End }) { mut v => small(mut v, l, "attach", "Attach…", l.muted, .Attach { thread: true }) }
             quoting(mut v, s, l, s.reply_quoting, width, true)
+            held(mut v, s, l, width, true)
             let all = s.offers(true)
             offers(mut v, l, all, s.choice, true)
             composer(mut v, l, rocketchat.app.REPLY, "Reply in the thread", s.reply, width, true, all.len(), s.choice)

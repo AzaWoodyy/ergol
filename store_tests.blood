@@ -225,3 +225,34 @@ test "the people of a room are asked for once, and those of a big one again by t
     s.ask(.OpenRoom { room: "b" }, 0, "")
     assert s.screen.people.is_empty()
 }
+
+test "a file shows at once, and the server's message takes its place" {
+    let s = ready()
+    let source: rocketchat.model.Source = .Disk { path: "/tmp/a.png" }
+    s.ask(.SendFile { room: "a", thread: "", name: "a.png", source: source.clone(), text: " look ", quote: "m2" }, 5, "mine")
+    assert ids(s.screen.timeline) == "m1 m2 mine"
+    assert s.screen.timeline.messages[2].attachments[0].title == "a.png"
+    let job: Job = .Upload { room: "a", thread: "", id: "mine", name: "a.png", source, text: "[ ](http://localhost:3300/channel/a?msg=m2) look" }
+    assert s.jobs == [job.clone()]
+    // It failed, and goes again with the same file.
+    s.hear(.Refused { job: job.clone(), why: "too large" }, 0)
+    assert s.screen.timeline.messages[2].delivery == .Failed
+    s.jobs = []
+    s.ask(.Retry { room: "a", message: "mine" }, 6, "")
+    assert s.jobs == [job]
+    // The live event may come before the answer.
+    s.hear(.Message { message: msg("theirs", 300_000) }, 0)
+    s.hear(.Uploaded { id: "mine", message: msg("theirs", 300_000) }, 0)
+    assert ids(s.screen.timeline) == "m1 m2 theirs"
+    assert !s.is_sending()
+}
+
+test "a file is saved once at a time, and only one of the server" {
+    let s = ready()
+    s.ask(.SaveFile { url: "/file-upload/1/a", path: "/tmp/a" }, 0, "")
+    s.ask(.SaveFile { url: "/file-upload/1/a", path: "/tmp/b" }, 0, "")
+    s.ask(.SaveFile { url: "/api/v1/logout", path: "/tmp/c" }, 0, "")
+    assert s.jobs == [Job.Save { url: "/file-upload/1/a", path: "/tmp/a" }]
+    s.hear(.Refused { job: .Save { url: "/file-upload/1/a", path: "/tmp/a" }, why: "no room" }, 0)
+    assert s.screen.saving.is_empty() && s.screen.notice.contains("no room")
+}

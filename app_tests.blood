@@ -380,3 +380,64 @@ test "a link in a message opens on a click, and only a page" {
     assert s.errands.any({ e => e is .Browse { url: "https://a.example/x" } })
     assert s.errands.len() == 1
 }
+
+priv fn photo(id: str, at: i64, url: str) -> rocketchat.model.Message {
+    let m = msg(id, at)
+    m.attachments = [rocketchat.model.Attachment { title: "$id.png", url: url.clone(), is_image: true, thumb: url.clone(), width: 400, height: 200 }]
+    m
+}
+
+priv fn asked(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for j in s.store.jobs { if j is .Picture { url, side } { out.push(picture_key(url, side)) } }
+    out
+}
+
+test "a picture is asked for once when it is in sight, and a click shows it alone" {
+    let s = ready()
+    tell(mut s, .Message { message: photo("p", 3_000, "/file-upload/1/p.png") })
+    tell(mut s, .Message { message: photo("q", 4_000, "https://elsewhere.example/q.png") })
+    let b = show(s)
+    b.rest(mut s)
+    s.look_around()
+    s.look_around()
+    assert asked(s) == ["960 /file-upload/1/p.png"]
+    tell(mut s, .Picture { url: "/file-upload/1/p.png", side: SMALL, w: 1, h: 1, rgba: [1, 2, 3, 4] })
+    let loads = s.errands.any { e => e is .Load { key: "960 /file-upload/1/p.png", .. } }
+    assert loads
+    s.shown("960 /file-upload/1/p.png", ui.ImageId { raw: 7 }, 1, 1)
+    let place = row("p").child("body").child("file").index(0).child("picture")
+    b.press(mut s, place)
+    assert s.viewing is .Some(_)
+    s.look_around()
+    assert asked(s)[1] == "2560 /file-upload/1/p.png"
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .Escape, mut cmds)
+    assert s.viewing is .None
+    // Signing out frees what the window holds.
+    s.errands = []
+    update(mut s, .SignOut, mut cmds)
+    assert s.errands.any { e => e is .Release { .. } }
+}
+
+test "held files leave with the text of their own room only" {
+    let s = ready()
+    let cmds = ui.Cmds.new<Msg>()
+    s.hold(false, "a.txt", .Disk { path: "/tmp/a.txt" })
+    s.hold(false, "b.txt", .Disk { path: "/tmp/b.txt" })
+    update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut cmds)
+    assert s.holds(false).is_empty()
+    s.store.jobs = []
+    update(mut s, .Submit { thread: false }, mut cmds)
+    assert s.store.jobs.is_empty()
+    update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
+    s.store.jobs = []
+    update(mut s, .LetGo { index: 0 }, mut cmds)
+    s.hold(false, "c.txt", .Disk { path: "/tmp/c.txt" })
+    update(mut s, .Edit { thread: false, step: .Type { text: "both" }, top: 0 }, mut cmds)
+    update(mut s, .Submit { thread: false }, mut cmds)
+    let sent: Vec<str> = []
+    for j in s.store.jobs { if j is .Upload { name, text, .. } { sent.push("$name:$text") } }
+    assert sent == ["b.txt:both", "c.txt:"]
+    assert s.holds(false).is_empty() && s.draft.text == ""
+}

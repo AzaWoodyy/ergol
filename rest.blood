@@ -45,6 +45,8 @@ pub fn call(job: rocketchat.store.Job) -> Call {
         .Edit { room, message, text } => Call { endpoint: "chat.update", body: "{\"roomId\":${quoted(room)},\"msgId\":${quoted(message)},\"text\":${quoted(text)}}" }
         .Delete { room, message } => Call { endpoint: "chat.delete", body: "{\"roomId\":${quoted(room)},\"msgId\":${quoted(message)}}" }
         .React { message, emoji, on } => Call { endpoint: "chat.react", body: "{\"messageId\":${quoted(message)},\"emoji\":${quoted(emoji)},\"shouldReact\":$on}" }
+        // [[files]] does these.
+        .Picture { .. } | .Save { .. } | .Upload { .. } => Call { endpoint: "" }
     }
 }
 
@@ -74,7 +76,7 @@ pub fn news(job: rocketchat.store.Job, v: std.json.Value, more: std.json.Value, 
         .Thread { thread, .. } => out.push(.Thread { thread: thread.clone(), messages: rocketchat.wire.messages(v, "messages", me) })
         .Send { .. } | .Edit { .. } => if v.get_view("message") is .Some(m) && rocketchat.wire.message(m, me) is .Some(message) { out.push(.Message { message }) }
         // The server keeps a deleted message that has replies, and only its event tells which of the two it did.
-        .Read { .. } | .React { .. } | .Delete { .. } => {}
+        .Read { .. } | .React { .. } | .Delete { .. } | .Picture { .. } | .Save { .. } | .Upload { .. } => {}
     }
     out
 }

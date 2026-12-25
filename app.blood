@@ -35,6 +35,13 @@ pub enum Msg {
     FocusFilter
     Escape
     Link { url: str }
+    /// Chooses files for the next message.
+    Attach { thread: bool }
+    /// Puts the held file number `index` away.
+    LetGo { index: u64 }
+    /// Shows a picture alone in the window.
+    View { file: rocketchat.model.Attachment }
+    SaveAs { file: rocketchat.model.Attachment }
 }
 
 /// Something only the main thread may do.
@@ -46,9 +53,32 @@ pub enum Errand {
     Browse { url: str }
     /// Puts text on the clipboard.
     Clip { text: str }
-    /// Asks for the text on the clipboard, for [[State.paste]].
+    /// Asks for what is on the clipboard, for [[State.paste]] or [[State.hold]].
     Paste { thread: bool }
+    /// Asks which files to send, for [[State.hold]].
+    Choose { thread: bool }
+    /// Asks where to save a file, for [[State.save]].
+    SaveAs { url: str, name: str }
+    Reveal { path: str }
+    /// Hands the pixels of a picture to the window, for [[State.shown]].
+    Load { key: str, w: u64, h: u64, rgba: Vec<u8> }
+    Release { image: ui.ImageId }
 }
+
+/// A picture of the server, by its [[picture_key]].
+@derive(Copy)
+pub enum Picture { Coming, Shown { image: ui.ImageId, w: u64, h: u64 }, Missing }
+
+/// The largest side of a picture in a message, and of one shown alone, in pixels.
+pub const SMALL: u64 = 960
+pub const LARGE: u64 = 2560
+/// How many pictures stay in memory.
+priv const PICTURES: u64 = 40
+
+pub fn picture_key(url: str, side: u64) -> str { "$side $url" }
+
+/// A file that leaves with the next message of its room or thread.
+pub struct Held { room: str, thread: str, pub name: str, source: rocketchat.model.Source }
 
 /// A name that can end the one being typed.
 @derive(Eq)
@@ -94,6 +124,13 @@ pub struct State {
     pub now: i64 = 0
     pub zone_ms: i64 = 0
     pub errands: Vec<Errand> = []
+    /// The files the next messages take along, of every room.
+    priv held: Vec<Held> = []
+    priv pictures: Map<str, Picture> = []
+    /// The keys of [[State.pictures]], the one drawn last at the end.
+    priv drawn: Vec<str> = []
+    /// The picture shown alone.
+    pub viewing: Option<rocketchat.model.Attachment> = .None
     /// Drafts of the rooms that are not open.
     priv drafts: Map<str, str> = []
     /// What was in the composer before an edit took its place.
@@ -171,7 +208,86 @@ priv fn leave(mut s: State, why: str) {
     s.picked = ""
     s.editing = ""
     s.doomed = ""
+    s.held = []
+    s.viewing = .None
+    forget_pictures(mut s, []) { _ => true }
 }
+
+/// Lets go of the pictures that `which` picks, but for those in `wanted`.
+priv fn forget_pictures(mut s: State, wanted: Vec<str>, which: |str| -> bool) {
+    for key in s.drawn.clone() {
+        if wanted.contains(key) || !which(key) { continue }
+        s.drawn.retain { k => k != key }
+        if s.pictures.remove(key) is .Some(.Shown { image, .. }) { s.errands.push(.Release { image }) }
+    }
+}
+
+priv fn missing(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for k in s.drawn { if s.pictures.get_view(k) is .Some(.Missing) { out.push(k.clone()) } }
+    out
+}
+
+/// The picture at `url` on the server, if it was asked for.
+pub fn State.picture(s: State, url: str, side: u64) -> Option<view Picture> { s.pictures.get_view(picture_key(url, side)) }
+
+/// Asks for the pictures on screen that are not here, and forgets those drawn long ago.
+priv fn look_at_pictures(mut s: State) {
+    let wanted: Vec<str> = []
+    if s.viewing is .Some(file) { want(mut s, mut wanted, file.url.clone(), LARGE) }
+    else {
+        for url in thumbs(s.store.screen.timeline, s.feed) { want(mut s, mut wanted, url, SMALL) }
+        for url in thumbs(s.store.screen.replies, s.thread_feed) { want(mut s, mut wanted, url, SMALL) }
+    }
+    if s.drawn.len() > PICTURES {
+        let over = s.drawn[0..s.drawn.len() - PICTURES].to_vec()
+        forget_pictures(mut s, wanted) { k => over.contains(k) }
+    }
+}
+
+priv fn thumbs(t: rocketchat.model.Timeline, feed: rocketchat.feed.Feed) -> Vec<str> {
+    let out: Vec<str> = []
+    let at = feed.list.shown()
+    for i in at.first..std.num.min(at.end, t.messages.len()) { for a in t.messages[i].attachments { if rocketchat.files.is_file(a.thumb) { out.push(a.thumb.clone()) } } }
+    out
+}
+
+priv fn want(mut s: State, mut wanted: Vec<str>, url: str, side: u64) {
+    let key = picture_key(url, side)
+    if s.pictures.get_view(key).is_none() {
+        s.pictures.insert(key.clone(), .Coming)
+        s.store.jobs.push(.Picture { url: url.clone(), side })
+    }
+    s.drawn.retain { k => k != key }
+    s.drawn.push(key.clone())
+    wanted.push(key)
+}
+
+/// The window took a picture in.
+pub fn State.shown(mut s: State, key: str, image: ui.ImageId, w: u64, h: u64) {
+    // It left the screen, or its account, on the way.
+    if s.pictures.get_view(key).is_none() { s.errands.push(.Release { image }); return }
+    s.pictures.insert(key.clone(), if image.is_none() { .Missing } else { .Shown { image, w, h } })
+}
+
+/// Keeps a file for the next message of the open room or thread.
+pub fn State.hold(mut s: State, thread: bool, name: str, source: rocketchat.model.Source) {
+    let sc = s.store.screen
+    if sc.room.is_empty() || (thread && sc.thread.is_empty()) { return }
+    s.held.push(Held { room: sc.room.clone(), thread: if thread { sc.thread.clone() } else { "" }, name: name.clone(), source: source.clone() })
+}
+
+/// The number and the name of each file the next message takes along.
+pub fn State.holds(s: State, thread: bool) -> Vec<(u64, str)> {
+    let sc = s.store.screen
+    let root = if thread { sc.thread.clone() } else { "" }
+    let out: Vec<(u64, str)> = []
+    for i in 0..s.held.len() { if s.held[i].room == sc.room && s.held[i].thread == root { out.push((i, s.held[i].name.clone())) } }
+    out
+}
+
+/// Saves a file of the server at `path`.
+pub fn State.save(mut s: State, url: str, path: str) { intend(mut s, .SaveFile { url: url.clone(), path: path.clone() }) }
 
 /// News from the network, for the account `number`.
 pub fn State.receive(mut s: State, told: rocketchat.desk.Told) {
@@ -201,6 +317,14 @@ pub fn State.receive(mut s: State, told: rocketchat.desk.Told) {
         leave(mut s, why)
         return
     }
+    match told.news {
+        .Picture { url, side, w, h, rgba } => { s.errands.push(.Load { key: picture_key(url, side), w, h, rgba: rgba.clone() }); return }
+        .Refused { job: .Picture { url, side }, .. } => { let key = picture_key(url, side); if s.pictures.get_view(key).is_some() { s.pictures.insert(key, .Missing) }; return }
+        .Saved { path, .. } => s.errands.push(.Reveal { path: path.clone() })
+        // What did not come while the link was down may come now.
+        .Live => { let gone = missing(s); forget_pictures(mut s, []) { k => gone.contains(k) } }
+        _ => {}
+    }
     let room = s.store.screen.room.clone()
     s.store.hear(told.news.clone(), s.now)
     // The room can be gone.
@@ -229,6 +353,7 @@ priv fn intend(mut s: State, intent: rocketchat.model.Intent) {
     s.count += 1
     s.store.ask(intent, s.now, "${s.salt}${s.count}")
     if s.store.screen.room != was {
+        s.viewing = .None
         end_edit(mut s)
         s.drafts.insert(was, s.draft.text.clone())
         let kept = s.drafts.lookup(s.store.screen.room) ?? ""
@@ -317,13 +442,29 @@ priv fn edit(mut s: State, thread: bool, step: rocketchat.editor.Step) {
     if !thread && s.editing.is_empty() { tell_typing(mut s, !empty) }
 }
 
+/// The text goes along with the first of the held files.
+priv fn send(mut s: State, thread: bool, text: str, quote: str) {
+    let room = s.store.screen.room.clone()
+    let root = if thread { s.store.screen.thread.clone() } else { "" }
+    let files: Vec<Held> = []
+    let others: Vec<Held> = []
+    for h in move std.mem.take(mut s.held) { if h.room == room && h.thread == root { files.push(h) } else { others.push(h) } }
+    s.held = others
+    if files.is_empty() { intend(mut s, .Send { room, thread: root, text: text.clone(), quote: quote.clone() }); return }
+    for i in 0..files.len() {
+        let first = i == 0
+        intend(mut s, .SendFile { room: room.clone(), thread: root.clone(), name: files[i].name.clone(), source: files[i].source.clone(), text: if first { text.clone() } else { "" }, quote: if first { quote.clone() } else { "" } })
+    }
+}
+
 priv fn submit(mut s: State, thread: bool) {
     let text = if thread { s.reply.text.clone() } else { s.draft.text.clone() }
-    if text.trim().is_empty() { return }
+    let edits = !thread && !s.editing.is_empty()
+    if text.trim().is_empty() && (edits || s.holds(thread).is_empty()) { return }
     let room = s.store.screen.room.clone()
     if thread {
         let quote = std.mem.replace(mut s.reply_quoting, "")
-        intend(mut s, .Send { room, thread: s.store.screen.thread.clone(), text, quote })
+        send(mut s, true, text, quote)
         s.thread_feed.to_end()
         s.reply.set("")
         return
@@ -331,7 +472,7 @@ priv fn submit(mut s: State, thread: bool) {
     tell_typing(mut s, false)
     if s.editing.is_empty() {
         let quote = std.mem.replace(mut s.quoting, "")
-        intend(mut s, .Send { room, thread: "", text, quote })
+        send(mut s, false, text, quote)
         s.feed.to_end()
         s.draft.set("")
     } else {
@@ -440,7 +581,8 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .FocusFilter => cmds.focus(rocketchat.view.filter_id())
         .Escape => {
-            if !s.doomed.is_empty() { s.doomed = "" }
+            if s.viewing.is_some() { s.viewing = .None }
+            else if !s.doomed.is_empty() { s.doomed = "" }
             else if !s.picked.is_empty() { s.picked = "" }
             else if !s.editing.is_empty() { end_edit(mut s) }
             else if !s.quoting.is_empty() { s.quoting = "" }
@@ -449,6 +591,10 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             else if !s.store.screen.thread.is_empty() { intend(mut s, .CloseThread) }
         }
         .Link { url } => if is_web(url) { s.errands.push(.Browse { url }) }
+        .Attach { thread } => s.errands.push(.Choose { thread })
+        .LetGo { index } => if index < s.held.len() { let _ = s.held.remove(index) catch { std.NotFound { .. } => return } }
+        .View { file } => s.viewing = .Some(file)
+        .SaveAs { file } => if rocketchat.files.is_file(file.url) { s.errands.push(.SaveAs { url: file.url.clone(), name: rocketchat.files.safe_name(file.title) }) }
     }
 }
 
@@ -459,6 +605,8 @@ pub fn is_web(url: str) -> bool { url.starts_with("https://") || url.starts_with
 pub fn State.look_around(mut s: State) {
     let room = s.store.screen.room.clone()
     if room.is_empty() || !s.signed_in { return }
+    look_at_pictures(mut s)
+    if s.viewing.is_some() { return }
     let t = s.store.screen.timeline
     if t.more && !t.loading && !t.broken && !t.messages.is_empty() && s.feed.nears_top() { intend(mut s, .LoadOlder { room: room.clone() }) }
     if s.feed.follows && s.store.room(room) is .Some(r) {
@@ -476,4 +624,13 @@ pub fn State.open_last_thread(mut s: State) -> bool {
     let found: Option<rocketchat.model.Intent> = .None
     for m in s.store.screen.timeline.messages { if m.replies > 0 { found = .Some(.OpenThread { room: m.room.clone(), message: m.id.clone() }) } }
     if found is .Some(intent) { intend(mut s, intent); true } else { false }
+}
+
+/// Shows the last picture of the open room alone. Returns whether there was one.
+pub fn State.view_last_picture(mut s: State) -> bool {
+    let found: Option<rocketchat.model.Attachment> = .None
+    for m in s.store.screen.timeline.messages { for a in m.attachments { if a.is_image { found = .Some(a.clone()) } } }
+    if found is .None { return false }
+    s.viewing = found
+    true
 }

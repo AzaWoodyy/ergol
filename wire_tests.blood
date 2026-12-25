@@ -38,10 +38,10 @@ test "the server's own messages read as sentences" {
 }
 
 test "a quote is not a file, and its link leaves the text" {
-    let .Some(m) = message(json(r#"{"_id":"m","msg":"[ ](http://x/channel/a?msg=q) yes","attachments":[{"message_link":"http://x/channel/a?msg=q","author_name":"bob","text":"ok?"},{"title":"a.png","title_link":"/file-upload/1/a.png","image_url":"/file-upload/1/a.png","image_dimensions":{"width":4,"height":3}}]}"#)?) else { fail NotFound {} }
+    let .Some(m) = message(json(r#"{"_id":"m","msg":"[ ](http://x/channel/a?msg=q) yes","attachments":[{"message_link":"http://x/channel/a?msg=q","author_name":"bob","text":"ok?"},{"title":"a.png","title_link":"/file-upload/1/a.png","image_url":"/file-upload/2/a.png","image_dimensions":{"width":4,"height":3},"image_size":900}]}"#)?) else { fail NotFound {} }
     assert m.text == "yes"
     assert m.quotes == [rocketchat.model.Quote { author: "bob", text: "ok?", link: "http://x/channel/a?msg=q" }]
-    assert m.attachments == [rocketchat.model.Attachment { title: "a.png", url: "/file-upload/1/a.png", is_image: true, width: 4, height: 3 }]
+    assert m.attachments == [rocketchat.model.Attachment { title: "a.png", url: "/file-upload/1/a.png", is_image: true, thumb: "/file-upload/2/a.png", width: 4, height: 3, size: 900 }]
 }
 
 test "a message without an id is refused, odd fields are not" {

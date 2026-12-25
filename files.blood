@@ -1,0 +1,179 @@
+/// The files of the server: pictures to show, files to save and files to send. They have threads of their own, so a
+/// large one delays no message.
+namespace rocketchat.files
+
+/// The token goes along with each download, so only the addresses where the server keeps its files get one: a message
+/// must not make this client call another part of the server.
+pub fn is_file(url: str) -> bool {
+    let plain = url.lower()
+    (plain.starts_with("/file-upload/") || plain.starts_with("/ufs/")) && !plain.contains("..") && !plain.contains("%2e") && !plain.contains("\\")
+}
+
+/// A name for the disk out of one that a stranger chose.
+pub fn safe_name(name: str) -> str {
+    let out = ""
+    for c in name.chars() {
+        if c == '/' || c == ':' || c == '\\' || c < ' ' || c == '\u{7f}' { out.push("-") } else { out.push_char(c) }
+    }
+    let clean = out.trim()
+    while clean.starts_with(".") { clean = clean[1..clean.len()].clone() }
+    if clean.is_empty() { "file" } else { clean }
+}
+
+/// The last part of a path.
+pub fn name_of(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len() - 1].clone()
+}
+
+/// The server decides by its kind whether it takes a file and whether it makes a small picture of it.
+pub fn kind_of(name: str) -> str {
+    let parts = name.lower().split(".")
+    match parts[parts.len() - 1] {
+        "png" => "image/png"
+        "jpg" | "jpeg" => "image/jpeg"
+        "gif" => "image/gif"
+        "webp" => "image/webp"
+        "bmp" => "image/bmp"
+        "heic" => "image/heic"
+        "svg" => "image/svg+xml"
+        "pdf" => "application/pdf"
+        "txt" | "log" => "text/plain"
+        "md" => "text/markdown"
+        "csv" => "text/csv"
+        "json" => "application/json"
+        "zip" => "application/zip"
+        "mp3" => "audio/mpeg"
+        "m4a" => "audio/mp4"
+        "wav" => "audio/wav"
+        "mp4" => "video/mp4"
+        "mov" => "video/quicktime"
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        _ => "application/octet-stream"
+    }
+}
+
+/// How many bytes, for a person.
+pub fn size_of(bytes: u64) -> str {
+    if bytes < 1000 { return "$bytes B" }
+    if bytes < 1_000_000 { return "${(bytes + 500) / 1000} KB" }
+    let tenths = (bytes + 50_000) / 100_000
+    "${tenths / 10}.${tenths % 10} MB"
+}
+
+/// The body of a form with one file, whose parts `edge` separates.
+pub fn form(name: str, bytes: [u8], edge: str) -> Vec<u8> {
+    let clean = safe_name(name).replace("\"", "'")
+    let out = std.bytes.of_str("--$edge\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$clean\"\r\nContent-Type: ${kind_of(name)}\r\n\r\n")
+    for b in bytes { out.push(b) }
+    for b in std.bytes.of_str("\r\n--$edge--\r\n") { out.push(b) }
+    out
+}
+
+/// `w` by `h` made to fit in a square of `side`, never larger.
+pub fn within(w: u64, h: u64, side: u64) -> (u64, u64) {
+    let most = std.num.max(w, h)
+    if most <= side || most == 0 { return (w, h) }
+    (std.num.max(w * side / most, 1), std.num.max(h * side / most, 1))
+}
+
+/// A picture may hold this many pixels: a photo of 48 million does.
+priv const PIXELS: u64 = 50_000_000
+/// How long the server may stay silent during a transfer.
+priv const SILENT_S: u64 = 120
+/// How long one transfer may take in all.
+priv const LONGEST_S: u64 = 3_600
+
+/// Why a file did not come or go, for the person.
+priv enum Trouble { No { why: str }, SignedOut, Stopped }
+
+priv fn call(session: rocketchat.web.Obj, tasks: std.sync.Channel<rocketchat.rest.Task>, desk: rocketchat.desk.Desk, a: rocketchat.desk.Account, path: str, name: str, move body: Vec<u8>, kind: str, mut limits: rocketchat.limits.Limits) -> Vec<u8>
+    needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc, std.tasks.Tasks } fails { Trouble }
+{
+    let r = rocketchat.web.Request { url: "${a.server}$path", headers: [("X-User-Id", a.user.clone()), ("X-Auth-Token", a.token.clone())], body, secs: SILENT_S, most_secs: LONGEST_S }
+    if !kind.is_empty() { r.method = "POST"; r.headers.push(("Content-Type", kind.clone())) }
+    loop {
+        rest(tasks, name, limits)?
+        let answer = rocketchat.web.fetch(session, r) { !tasks.is_closed() } catch { rocketchat.web.Trouble.Stopped => fail .Stopped, e => fail .No { why: e.why() } }
+        let now = rocketchat.desk.now().to_u64()
+        limits.note(name, answer.status, answer.left, answer.reset, now)
+        if answer.status == 429 { desk.tell(a.number, .Paused { secs: limits.wait(name, now) / 1000 + 1 }); continue }
+        if answer.status == 401 { fail .SignedOut }
+        if answer.status >= 200 && answer.status <= 299 { return answer.body }
+        if answer.status == 413 { fail .No { why: "the file is too large for the server" } }
+        fail .No { why: rocketchat.wire.refusal(std.text.from_utf8_lossy(answer.body), answer.status) }
+    }
+}
+
+/// Waits until the endpoint may be called again.
+priv fn rest(tasks: std.sync.Channel<rocketchat.rest.Task>, name: str, limits: rocketchat.limits.Limits) needs { std.sys.Clock, std.tasks.Tasks } fails { Trouble } {
+    while limits.wait(name, rocketchat.desk.now().to_u64()) > 0 {
+        if tasks.is_closed() { fail .Stopped }
+        std.tasks.sleep(std.time.millis(200)) catch { std.tasks.Cancelled { .. } => fail .Stopped }
+    }
+}
+
+priv fn json(bytes: Vec<u8>) -> std.json.Value fails { Trouble } {
+    let words = std.text.from_utf8(bytes) catch { std.Malformed { .. } => fail .No { why: rocketchat.web.Trouble.Garbled.why() } }
+    std.json.Value.parse(words) catch { std.json.Bad { .. } => fail .No { why: rocketchat.web.Trouble.Garbled.why() } }
+}
+
+priv fn bytes_of(source: rocketchat.model.Source) -> Vec<u8> needs { std.sys.Fs } fails { Trouble } {
+    let path = match source { .Memory { bytes } => return bytes.clone(), .Disk { path } => path }
+    let about = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => fail .No { why: "this Mac cannot read the file" } }
+    if about.len > rocketchat.web.LARGEST { fail .No { why: "the file is larger than ${size_of(rocketchat.web.LARGEST)}" } }
+    std.sys.Fs.read(path) catch { std.sys.IoError { .. } => fail .No { why: "this Mac cannot read the file" } }
+}
+
+priv fn serve(session: rocketchat.web.Obj, tasks: std.sync.Channel<rocketchat.rest.Task>, desk: rocketchat.desk.Desk, t: rocketchat.rest.Task, mut limits: rocketchat.limits.Limits)
+    needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc, std.sys.Fs, std.tasks.Tasks } fails { Trouble }
+{
+    let a = t.account
+    match t.job {
+        .Picture { url, side } => {
+            if !is_file(url) { fail .No { why: "this is not a file of the server" } }
+            let bytes = call(session, tasks, desk, a, url, "file", [], "", mut limits)?
+            let whole = image.decode(bytes, image.Caps { max_pixels: PIXELS }) catch { _ => fail .No { why: "this client cannot read the picture" } }
+            let (w, h) = within(whole.w.to_u64(), whole.h.to_u64(), side)
+            let small = if w == whole.w.to_u64() && h == whole.h.to_u64() { whole } else { image.resample(whole, w.to_u32(), h.to_u32(), .Box) catch { _ => fail .No { why: "this client cannot read the picture" } } }
+            desk.tell(a.number, .Picture { url: url.clone(), side, w, h, rgba: small.pixels })
+        }
+        .Save { url, path } => {
+            if !is_file(url) { fail .No { why: "this is not a file of the server" } }
+            let bytes = call(session, tasks, desk, a, url, "file", [], "", mut limits)?
+            std.sys.Fs.write(path, bytes) catch { std.sys.IoError { .. } => fail .No { why: "this Mac cannot write there" } }
+            desk.tell(a.number, .Saved { url: url.clone(), path: path.clone() })
+        }
+        .Upload { room, thread, id, name, source, text } => {
+            let edge = "rocketchat-$id"
+            let body = form(name, bytes_of(source)?, edge)
+            let put = json(call(session, tasks, desk, a, "/api/v1/rooms.media/$room", "rooms.media", body, "multipart/form-data; boundary=$edge", mut limits)?)?
+            let file = if put.get_view("file") is .Some(f) { rocketchat.wire.text(f, "_id") } else { "" }
+            if file.is_empty() { fail .No { why: rocketchat.web.Trouble.Garbled.why() } }
+            let reply = if thread.is_empty() { "" } else { ",\"tmid\":${std.json.encode(thread)}" }
+            let words = std.bytes.of_str("{\"msg\":${std.json.encode(text)}$reply}")
+            let told = json(call(session, tasks, desk, a, "/api/v1/rooms.mediaConfirm/$room/$file", "rooms.mediaConfirm", words, "application/json", mut limits)?)?
+            let made: Option<rocketchat.model.Message> = if told.get_view("message") is .Some(m) { rocketchat.wire.message(m, a.user) } else { .None }
+            let .Some(message) = made else { fail .No { why: rocketchat.web.Trouble.Garbled.why() } }
+            desk.tell(a.number, .Uploaded { id: id.clone(), message })
+        }
+        _ => {}
+    }
+}
+
+/// Does the tasks of one lane one at a time, in their order, until the channel closes.
+pub fn run(session: rocketchat.web.Obj, tasks: std.sync.Channel<rocketchat.rest.Task>, desk: rocketchat.desk.Desk)
+    needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc, std.sys.Fs, std.tasks.Tasks }
+{
+    let limits = rocketchat.limits.Limits.new()
+    loop {
+        let t = tasks.recv() catch { std.sync.ChannelClosed { .. } => return }
+        serve(session, tasks, desk, t, mut limits) catch {
+            Trouble.Stopped => return
+            Trouble.SignedOut => desk.tell(t.account.number, .SignedOut { why: "The server no longer accepts this sign-in." })
+            Trouble.No { why } => desk.tell(t.account.number, .Refused { job: t.job.clone(), why })
+        }
+    }
+}

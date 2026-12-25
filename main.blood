@@ -5,8 +5,9 @@ namespace rocketchat
 priv const LEAVE_MS: i64 = 3_000
 
 /// `--shot FILE` saves the window as a PNG after some seconds and quits. `--after SECS` says how many, `--room NAME`
-/// opens a room first and `--thread` its last thread, `--type TEXT` fills the composer, `--light` and `--dark` pick the theme.
-priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", text: str = "", thread: bool = false, dark: Option<bool> = .None }
+/// opens a room first and `--thread` its last thread, `--type TEXT` fills the composer, `--attach FILE` adds a file to it,
+/// `--view` shows the last picture of the room alone, `--light` and `--dark` pick the theme.
+priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", text: str = "", attach: str = "", thread: bool = false, view: bool = false, dark: Option<bool> = .None }
 
 priv fn options(args: Vec<str>) -> Options {
     let o = Options {}
@@ -17,6 +18,8 @@ priv fn options(args: Vec<str>) -> Options {
             "--after" => o.after = (std.num.parse_u64(next ?? "") catch { std.Malformed { .. } => 4, std.Overflow { .. } => 4 }).to_i64()
             "--room" => o.room = next ?? ""
             "--type" => o.text = next ?? ""
+            "--attach" => o.attach = next ?? ""
+            "--view" => o.view = true
             "--thread" => o.thread = true
             "--light" => o.dark = .Some(false)
             "--dark" => o.dark = .Some(true)
@@ -52,20 +55,39 @@ priv fn run_errand(e: app.Errand, orders: std.sync.Channel<link.Order>) needs { 
         .Stop => { let _ = orders.send(.Stop) }
         .Keep { sign_in } => if (try keychain.write(keychain.SERVICE, sign_in)).is_err() { std.sys.Stdio.eprintln("rocketchat: the keychain did not save the sign-in, so the next start will ask again") }
         .Forget => if (try keychain.forget(keychain.SERVICE)).is_err() { std.sys.Stdio.eprintln("rocketchat: the keychain still holds the last sign-in") }
-        .Clip { .. } | .Paste { .. } => {}
+        .Reveal { path } => if (try ui.desktop.Host.reveal_file(path)).is_err() { std.sys.Stdio.eprintln("rocketchat: the Finder did not show the saved file") }
+        .Clip { .. } | .Paste { .. } | .Choose { .. } | .SaveAs { .. } | .Load { .. } | .Release { .. } => {}
         .Browse { url } => if (try ui.desktop.Host.open_url(url)).is_err() { std.sys.Stdio.eprintln("rocketchat: no browser opened the link") }
     }
 }
 
-/// The clipboard belongs to the window.
-priv fn clip(e: app.Errand, mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut s: app.State) needs { ui.WindowHost } {
-    if e is .Clip { text } { let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.clipboard_write(text) } }
-    if e is .Paste { thread } {
-        let got = ""
-        let _ = r.with_window(ui.app.MAIN) { mut w => got = w.clipboard_read() ?? "" }
-        s.paste(thread, got)
-        r.invalidate(ui.app.MAIN)
+/// What needs the window: its clipboard, its panels and its pictures.
+priv fn use_window(e: app.Errand, mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut s: app.State) needs { ui.WindowHost, ui.desktop.Host } {
+    match e {
+        .Clip { text } => { let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.clipboard_write(text) } }
+        .Paste { thread } => paste(thread, mut r, mut s)
+        .Choose { thread } => if (try ui.desktop.Host.open_files(ui.desktop.OpenFileOptions { prompt: .Some("Attach"), allows_multiple: true })) is .Ok(.Some(paths)) { hold(thread, paths, mut s) }
+        .SaveAs { url, name } => if (try ui.desktop.Host.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name.clone()) })) is .Ok(.Some(path)) { s.save(url, path) }
+        .Load { key, w, h, rgba } => {
+            let image = ui.ImageId.none()
+            let _ = r.with_window(ui.app.MAIN) { mut win => image = win.upload_image(rgba, w, h) }
+            s.shown(key, image, w, h)
+        }
+        .Release { image } => { let _ = r.with_window(ui.app.MAIN) { mut w => w.release_image(image) } }
+        _ => return
     }
+    r.invalidate(ui.app.MAIN)
+}
+
+priv fn hold(thread: bool, paths: Vec<str>, mut s: app.State) { for p in paths { s.hold(thread, files.name_of(p), .Disk { path: p.clone() }) } }
+
+/// Files first: the Finder also puts their names on the clipboard, as text.
+priv fn paste(thread: bool, mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut s: app.State) needs { ui.WindowHost, ui.desktop.Host } {
+    if (try ui.desktop.Host.clipboard_read_files()) is .Ok(paths) && !paths.is_empty() { hold(thread, paths, mut s); return }
+    let text = ""
+    let _ = r.with_window(ui.app.MAIN) { mut w => text = w.clipboard_read() ?? "" }
+    if !text.is_empty() { s.paste(thread, text); return }
+    if (try ui.desktop.Host.clipboard_read_png()) is .Ok(.Some(bytes)) { s.hold(thread, "Pasted picture.png", .Memory { bytes }) }
 }
 
 priv fn shell(s: app.State, bell: i32, mut sh: ui.app.Shell<ui.app.Main, app.Msg>) {
@@ -89,13 +111,18 @@ priv fn settle(mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut feed: feed.Feed, 
     changed
 }
 
-/// Sends what the state asks of the network. Writes have a lane of their own, so a page that loads never delays them.
-priv fn send_out(mut s: app.State, reads: std.sync.Channel<rest.Task>, writes: std.sync.Channel<rest.Task>, orders: std.sync.Channel<link.Order>) {
+/// Sends what the state asks of the network. Each kind of work has a lane of its own, so a page that loads or a large
+/// file delays no message.
+priv fn send_out(mut s: app.State, reads: std.sync.Channel<rest.Task>, writes: std.sync.Channel<rest.Task>, pictures: std.sync.Channel<rest.Task>, transfers: std.sync.Channel<rest.Task>, orders: std.sync.Channel<link.Order>) {
     let .Some(a) = s.account else { return }
     let account = a.clone()
     for job in std.mem.take(mut s.store.jobs) {
         let task = rest.Task { account: account.clone(), job: job.clone() }
-        let _ = if rocketchat.rest.is_deed(job) { writes.send(task) } else { reads.send(task) }
+        let _ = match job {
+            .Picture { .. } => pictures.send(task)
+            .Save { .. } | .Upload { .. } => transfers.send(task)
+            _ => if rocketchat.rest.is_deed(job) { writes.send(task) } else { reads.send(task) }
+        }
     }
     for order in std.mem.take(mut s.store.orders) { let _ = orders.send(.Do { order: order.clone() }) }
 }
@@ -107,16 +134,20 @@ pub fn main() -> u8 {
     } {
         let o = options(std.os.args())
         let pipe = rocketchat.bell.open() catch { std.os.Errno { .. } => { std.sys.Stdio.eprintln("rocketchat: macOS gave no pipe"); return 1 } }
+        let .Some(session) = rocketchat.web.session() else { std.sys.Stdio.eprintln("rocketchat: macOS gave no network session"); return 1 }
         let news = std.sync.Channel.new<desk.Told>(0)
         let reads = std.sync.Channel.new<rest.Task>(0)
         let writes = std.sync.Channel.new<rest.Task>(0)
+        let pictures = std.sync.Channel.new<rest.Task>(0)
+        let transfers = std.sync.Channel.new<rest.Task>(0)
         let orders = std.sync.Channel.new<link.Order>(0)
         let table = desk.Desk { news: news.sink(), bell: pipe.write }
-        let session = rocketchat.web.session()
         let code: u8 = scope {
             let linked = fork { rocketchat.link.run(session, orders, table) }
             let reading = fork { rocketchat.rest.run(session, reads, table) }
             let writing = fork { rocketchat.rest.run(session, writes, table) }
+            let showing = fork { rocketchat.files.run(session, pictures, table) }
+            let carrying = fork { rocketchat.files.run(session, transfers, table) }
             let r = ui.app.Runner.open<ui.app.Main, app.Msg>()
             let salt = "${rocketchat.desk.now()}x${std.sys.Clock.now() % 1_000_000_007}x"
             let s = app.State.new(salt)
@@ -128,8 +159,8 @@ pub fn main() -> u8 {
             let opened = s.now
             let code: u8 = 0
             loop {
-                for e in std.mem.take(mut s.errands) { clip(e, mut r, mut s); run_errand(e, orders) }
-                send_out(mut s, reads, writes, orders)
+                for e in std.mem.take(mut s.errands) { use_window(e, mut r, mut s); run_errand(e, orders) }
+                send_out(mut s, reads, writes, pictures, transfers, orders)
                 let going = r.next(mut s, { s, mut sh => shell(s, pipe.read, mut sh) }, { _, s, mut v => rocketchat.view.draw(s, mut v) },
                     { mut s, move msg, mut cmds =>
                         s.now = rocketchat.desk.now()
@@ -144,6 +175,8 @@ pub fn main() -> u8 {
                 if !o.room.is_empty() && s.store.screen.room.is_empty() { s.open_named(o.room) }
                 if o.thread && s.open_last_thread() { o.thread = false }
                 if !o.text.is_empty() && !s.store.screen.timeline.messages.is_empty() { s.fill(std.mem.take(mut o.text)); r.invalidate(ui.app.MAIN) }
+                if !o.attach.is_empty() && !s.store.screen.timeline.messages.is_empty() { hold(false, [std.mem.take(mut o.attach)], mut s); r.invalidate(ui.app.MAIN) }
+                if o.view && s.view_last_picture() { o.view = false; r.invalidate(ui.app.MAIN) }
                 if o.shot is .Some(path) && s.now > opened + o.after * 1000 {
                     let saved = false
                     let _ = r.with_window(ui.app.MAIN) { mut w => saved = w.screenshot(path) }
@@ -153,7 +186,7 @@ pub fn main() -> u8 {
             }
             r.close()
             for e in std.mem.take(mut s.errands) { run_errand(e, orders) }
-            send_out(mut s, reads, writes, orders)
+            send_out(mut s, reads, writes, pictures, transfers, orders)
             // A message sent just before quitting still leaves.
             let until = rocketchat.desk.now() + LEAVE_MS
             while s.store.is_sending() && rocketchat.desk.now() < until {
@@ -161,17 +194,23 @@ pub fn main() -> u8 {
             }
             std.sync.Channel.close(reads)
             std.sync.Channel.close(writes)
+            std.sync.Channel.close(pictures)
+            std.sync.Channel.close(transfers)
             std.sync.Channel.close(orders)
             std.tasks.scope_token().cancel()
             linked.join_ok()
             reading.join_ok()
             writing.join_ok()
+            showing.join_ok()
+            carrying.join_ok()
             code
         }
         desk.Desk.close(move table)
         std.sync.Channel.release(move news)
         std.sync.Channel.release(move reads)
         std.sync.Channel.release(move writes)
+        std.sync.Channel.release(move pictures)
+        std.sync.Channel.release(move transfers)
         std.sync.Channel.release(move orders)
         code
     }

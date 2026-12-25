@@ -1,0 +1,33 @@
+namespace rocketchat.files
+
+test "the token goes only to where the server keeps its files" {
+    assert is_file("/file-upload/6b2e/capture%20%C3%A9.png") && is_file("/ufs/GridFS:Uploads/1/a.png")
+    for url in ["/api/v1/logout", "https://evil.example/file-upload/1/a.png", "//evil.example/a", "/file-upload/../api/v1/logout", "/file-upload/%2E%2e/api/v1/logout", "/file-upload/..\\api", ""] { assert !is_file(url) }
+}
+
+test "a stranger's file name cannot leave its folder or hide" {
+    assert safe_name("../../.zshrc") == "-..-.zshrc"
+    assert safe_name(".bash_profile") == "bash_profile"
+    assert safe_name("a:b\nc.txt") == "a-b-c.txt"
+    assert safe_name(" .. ") == "file"
+    assert safe_name("été 2026.png") == "été 2026.png"
+}
+
+test "a file name cannot add a part to the form" {
+    let bytes: Vec<u8> = [1, 2, 255]
+    let body = form("a\"\r\nX: 1.png", bytes, "E")
+    let words = std.text.from_utf8_lossy(body)
+    assert words.starts_with("--E\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a'--X- 1.png\"\r\nContent-Type: image/png\r\n\r\n")
+    assert words.ends_with("\r\n--E--\r\n")
+    assert body.contains(255)
+}
+
+test "a picture keeps its shape when it shrinks, and never grows" {
+    assert within(4000, 1000, 1000) == (1000, 250)
+    assert within(30, 20, 1000) == (30, 20)
+    assert within(100_000, 1, 1000) == (1000, 1)
+}
+
+test "sizes read well" {
+    assert size_of(7) == "7 B" && size_of(43_210) == "43 KB" && size_of(104_857_600) == "104.9 MB"
+}

@@ -21,6 +21,10 @@ pub enum Job {
     React { message: str, emoji: str, on: bool }
     /// The people of a room whose name holds `text`.
     People { room: str, kind: rocketchat.model.RoomKind, text: str }
+    /// The pixels of a picture on the server, no more than `side` in width and in height.
+    Picture { url: str, side: u64 }
+    Save { url: str, path: str }
+    Upload { room: str, thread: str, id: str, name: str, source: rocketchat.model.Source, text: str }
 }
 
 /// Something for the realtime link to do.
@@ -53,6 +57,11 @@ pub enum News {
     Message { message: rocketchat.model.Message }
     Removed { room: str, message: str }
     Typing { room: str, username: str, on: bool }
+    /// For the window, not for the store.
+    Picture { url: str, side: u64, w: u64, h: u64, rgba: Vec<u8> }
+    Saved { url: str, path: str }
+    /// Our file is there, as `message`. `id` is the one it had here.
+    Uploaded { id: str, message: rocketchat.model.Message }
     Refused { job: Job, why: str }
     /// The server asks for a break, and something the person did waits that long.
     Paused { secs: u64 }
@@ -71,6 +80,9 @@ priv struct Kept {
     /// The link was down since this time, so later messages may be missing. 0 when nothing is.
     since: i64 = 0
 }
+
+/// A file of ours, until the server has it.
+priv struct Parcel { id: str, name: str, source: rocketchat.model.Source }
 
 priv struct Sign { room: str, username: str, at: i64 }
 
@@ -91,6 +103,8 @@ pub struct Store {
     priv heard: i64 = 0
     /// Our own messages the server has not confirmed. They outlive a closed room or thread.
     priv unsent: Vec<rocketchat.model.Message> = []
+    /// What the unsent messages with a file need for another try.
+    priv parcels: Vec<Parcel> = []
     priv signs: Vec<Sign> = []
     /// What [[Job.People]] was asked for in the open room, and whether it told them all.
     priv sought: Vec<str> = []
@@ -263,6 +277,22 @@ priv fn find_people(mut s: Store, text: str) {
     s.jobs.push(.People { room: seat.room.clone(), kind: seat.kind, text: wanted })
 }
 
+/// Makes `m` a message of ours that the server does not have yet.
+priv fn compose(s: Store, move m: rocketchat.model.Message) -> rocketchat.model.Message {
+    let t = if m.thread.is_empty() { s.screen.timeline } else { s.screen.replies }
+    // Below everything, also when this Mac's clock is behind the server's.
+    if !t.messages.is_empty() { m.at = std.num.max(m.at, t.messages[t.messages.len() - 1].at + 1) }
+    m.in_room = m.thread.is_empty()
+    m.delivery = .Sending
+    m
+}
+
+priv fn put_out(mut s: Store, move m: rocketchat.model.Message) {
+    s.unsent.push(m)
+    show_unsent(mut s)
+    s.screen.read_to = 0
+}
+
 /// `now` is in Unix milliseconds, and `id` names a message that this intent may create.
 pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: str) {
     match intent {
@@ -277,24 +307,32 @@ pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: st
         .Send { room, thread, text, quote } => {
             let words = text.trim()
             if words.is_empty() { return }
-            let t = if thread.is_empty() { s.screen.timeline } else { s.screen.replies }
-            // Below everything, also when this Mac's clock is behind the server's.
-            let last: i64 = if t.messages.is_empty() { 0 } else { t.messages[t.messages.len() - 1].at + 1 }
-            let quotes = quotes_of(s, quote)
-            let whole = with_quotes(quotes, words)
-            s.unsent.push(rocketchat.model.Message {
-                id: id.clone(), room: room.clone(), author: s.screen.me.clone(), text: words.clone(), at: std.num.max(now, last)
-                thread: thread.clone(), in_room: thread.is_empty(), quotes, delivery: .Sending
+            let m = compose(s, rocketchat.model.Message { id: id.clone(), room: room.clone(), author: s.screen.me.clone(), text: words.clone(), at: now, thread: thread.clone(), quotes: quotes_of(s, quote) })
+            s.jobs.push(.Send { room: room.clone(), thread: thread.clone(), id: id.clone(), text: with_quotes(m.quotes, words) })
+            put_out(mut s, m)
+        }
+        .SendFile { room, thread, name, source, text, quote } => {
+            let m = compose(s, rocketchat.model.Message {
+                id: id.clone(), room: room.clone(), author: s.screen.me.clone(), text: text.trim(), at: now, thread: thread.clone(), quotes: quotes_of(s, quote)
+                attachments: [rocketchat.model.Attachment { title: name.clone(), url: "" }]
             })
-            show_unsent(mut s)
-            s.jobs.push(.Send { room: room.clone(), thread: thread.clone(), id: id.clone(), text: whole })
-            s.screen.read_to = 0
+            s.jobs.push(.Upload { room: room.clone(), thread: thread.clone(), id: id.clone(), name: name.clone(), source: source.clone(), text: with_quotes(m.quotes, m.text) })
+            s.parcels.push(Parcel { id: id.clone(), name: name.clone(), source: source.clone() })
+            put_out(mut s, m)
+        }
+        .SaveFile { url, path } => if rocketchat.files.is_file(url) && !s.screen.saving.contains(url) {
+            s.screen.saving.push(url.clone())
+            s.jobs.push(.Save { url: url.clone(), path: path.clone() })
         }
         .Retry { message, .. } => if mark(mut s, message, .Sending) is .Some(m) {
-            s.jobs.push(.Send { room: m.room.clone(), thread: m.thread.clone(), id: m.id.clone(), text: with_quotes(m.quotes, m.text) })
+            let text = with_quotes(m.quotes, m.text)
+            let job: Job = if s.parcels.find_index({ p => p.id == m.id }) is .Some(i) { .Upload { room: m.room.clone(), thread: m.thread.clone(), id: m.id.clone(), name: s.parcels[i].name.clone(), source: s.parcels[i].source.clone(), text } }
+                else { .Send { room: m.room.clone(), thread: m.thread.clone(), id: m.id.clone(), text } }
+            s.jobs.push(job)
         }
         .Discard { message, .. } => if mark(mut s, message, .Failed) is .Some(m) {
             s.unsent.retain { o => o.id != m.id }
+            s.parcels.retain { p => p.id != m.id }
             forget(mut s, m.room, m.id)
         }
         // The answers to these three come as events, so the window never shows what the server refused.
@@ -353,13 +391,15 @@ priv fn from_now(s: Store, since: i64) -> i64 {
 priv fn refused(mut s: Store, job: Job, why: str) {
     match job {
         .Send { id, .. } => if mark(mut s, id, .Failed).is_some() { s.screen.notice = "The message was not sent: $why" }
+        .Upload { id, name, .. } => if mark(mut s, id, .Failed).is_some() { s.screen.notice = "$name was not sent: $why" }
+        .Save { url, .. } => { s.screen.saving.retain { u => u != url }; s.screen.notice = "The file was not saved: $why" }
         .Page { room, .. } | .Sync { room, .. } => if room == s.screen.room { s.screen.timeline.loading = false; s.screen.timeline.broken = true }
         .Thread { thread, .. } => if thread == s.screen.thread { s.screen.replies.loading = false; s.screen.replies.broken = true }
         .Rooms => s.screen.notice = "The rooms did not load: $why"
         .Edit { .. } => s.screen.notice = "The message was not changed: $why"
         .React { .. } => s.screen.notice = "The reaction was refused: $why"
         .Delete { .. } => s.screen.notice = "The message was not deleted: $why"
-        .Me | .Read { .. } | .Presences | .People { .. } => {}
+        .Me | .Read { .. } | .Presences | .People { .. } | .Picture { .. } => {}
     }
 }
 
@@ -458,6 +498,14 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
         .Message { message } => {
             s.signs.retain { t => t.room != message.room || t.username != message.author.username }
             show_typing(mut s)
+            take(mut s, message)
+        }
+        .Picture { .. } => {}
+        .Saved { url, .. } => s.screen.saving.retain { u => u != url }
+        .Uploaded { id, message } => {
+            s.unsent.retain { o => o.id != id }
+            s.parcels.retain { p => p.id != id }
+            forget(mut s, message.room, id)
             take(mut s, message)
         }
         .Removed { room, message } => forget(mut s, room, message)

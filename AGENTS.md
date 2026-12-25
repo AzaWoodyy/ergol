@@ -14,6 +14,7 @@ Read `.claude/skills/blood/SKILL.md` before you write Blood. `package.blood` pin
 - `view.blood`, `compose.blood`, `rich.blood`, `parts.blood` and `look.blood` draw. They read `model.Screen` and send `model.Intent`.
 - `editor.blood` is the text and caret of a composer, `markup.blood` reads Rocket.Chat's markdown (one star is bold), `wrap.blood` breaks lines. All three are pure.
 - `node --env-file=<main checkout>/lab/.env lab/open.mjs alice` opens the built app on the lab without touching the keychain. Add `--room NAME --shot FILE --after SECS` for a picture, and `--type TEXT` to fill the composer.
+- `files.blood` brings pictures and carries files, on threads of its own; `attach.blood` draws them. The token goes along only to the server's file addresses (`is_file`).
 - `web.blood` is HTTP and WebSocket on macOS's `NSURLSession`, `block.blood` the handle its callbacks need.
 - `lab/probe.blood` proves the client without its window, `lab/web.blood` the network layer against good and bad certificates. Their heads say how to run them.
 

@@ -130,11 +130,11 @@ priv fn told(kind: str, who: str, subject: str) -> str {
 priv fn attachment(v: std.json.Value) -> Option<rocketchat.model.Attachment> {
     let image = text(v, "image_url")
     let link = text(v, "title_link")
-    let url = if image.is_empty() { link } else { image.clone() }
+    let url = if link.is_empty() { image.clone() } else { link }
     if url.is_empty() || has(v, "message_link") { return .None }
     let title = text(v, "title")
     let (width, height): (u64, u64) = if v.get_view("image_dimensions") is .Some(d) { (count(d, "width"), count(d, "height")) } else { (0, 0) }
-    .Some(rocketchat.model.Attachment { title: if title.is_empty() { "file" } else { title }, url, is_image: !image.is_empty(), width, height })
+    .Some(rocketchat.model.Attachment { title: if title.is_empty() { "file" } else { title }, url, is_image: !image.is_empty(), thumb: image, width, height, size: std.num.max(count(v, "image_size"), count(v, "size")) })
 }
 
 priv fn quote(v: std.json.Value) -> Option<rocketchat.model.Quote> {
