@@ -153,7 +153,7 @@ test "the panel of a message near the bottom opens upward, in the smallest windo
     b.rest(mut s)
     update(mut s, .More { message: "n19", more: .Deeds }, mut ui.Cmds.new<Msg>())
     b.rest(mut s)
-    let r = b.at(row("n19").child("line").child("body").child("stage").child("above").child("tools").child("plate"))
+    let r = b.at(row("n19").child("line").child("body").child("stage").child("side").child("above").child("tools").child("plate"))
     assert r.h > 200.0 && r.y > 0.0 && r.y + r.h < 520.0
 }
 
@@ -215,7 +215,7 @@ test "signing out closes what was open" {
 }
 
 priv fn stage(id: str) -> ui.Id { row(id).child("line").child("body").child("stage") }
-priv fn tools(id: str) -> ui.Id { stage(id).child("above").child("tools").child("plate") }
+priv fn tools(id: str) -> ui.Id { stage(id).child("side").child("above").child("tools").child("plate") }
 
 test "the tools stand above the bubble under the pointer, and stay while it goes to them" {
     let s = ready()
@@ -258,34 +258,122 @@ test "the tools stand above the bubble under the pointer, and stay while it goes
     }
 }
 
-test "a room seen before stands at its place from the first frame, and its line is marked at once" {
+/// What the main loop does after a click or some news: the list gets the frame drawn before that.
+priv fn late(b: Bench, mut s: State) {
+    let slab = b.scene.slab
+    if slab.v.decl.find(rocketchat.view.feed_id(false)) is .Some(node) { let _ = s.feed.settle(slab.v.decl, slab.laid, node) }
+}
+
+/// Messages of room b, higher than those of room a.
+priv fn page(n: u64) -> Vec<rocketchat.model.Message> {
+    let all: Vec<rocketchat.model.Message> = []
+    for i in 0..n {
+        let m = msg("p$i", 3_000 + i.to_i64() * 400_000)
+        m.room = "b"
+        m.text = "a text long enough to take several lines in its bubble, so that the rows of this room are higher than those of the other one, and heights that land on the wrong room show, number $i"
+        all.push(m)
+    }
+    all
+}
+
+/// Frames in the order of the main loop until the list shows, then whether it stays where it first showed.
+priv fn stands(mut b: Bench, mut s: State, last: str) -> bool {
+    late(b, mut s)
+    let n: u64 = 0
+    while !s.feed.steady && n < 10 { b.frame(s); late(b, mut s); n += 1 }
+    b.frame(s)
+    let first = b.at(bubble(last))
+    b.rest(mut s)
+    s.feed.steady && !s.feed.due && b.at(bubble(last)) == first
+}
+
+test "a room stands at its place from the first frame that shows it" {
     let s = ready()
+    let cmds = ui.Cmds.new<Msg>()
     for i in 0..30 { tell(mut s, .Message { message: msg("n$i", 3_000 + i.to_i64(), "alice") }) }
     let b = show(s)
     b.rest(mut s)
     let there = b.at(bubble("n29"))
-    let cmds = ui.Cmds.new<Msg>()
+    // Its page comes when the empty list is long settled.
     update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut cmds)
     b.rest(mut s)
+    assert s.feed.steady
+    tell(mut s, .Page { room: "b", messages: page(30), more: false })
+    assert !s.feed.steady && s.feed.due
+    assert stands(mut b, mut s, "p29")
+    // Back to a room as it was: at once.
     update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
     assert s.feed.steady
+    late(b, mut s)
     b.frame(s)
     assert b.at(bubble("n29")) == there
     // The open room and the next one do not touch.
     let rows = ui.key("root").child("side").child("rooms").child("rows")
     let (one, two) = (b.at(rows.child("a")), b.at(rows.child("b")))
     assert std.f32.abs(one.y - two.y) >= one.h + 2.0
+    // Back to one that changed meanwhile: hidden until it has its heights again.
+    let longer = page(30)[29].clone()
+    longer.text = "short now"
+    longer.edited = true
+    tell(mut s, .Message { message: longer })
+    update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut cmds)
+    assert !s.feed.steady
+    assert stands(mut b, mut s, "p29")
 }
 
-test "messages that arrive in an empty list wait until they have their place" {
+test "a room that had its line of new messages stands at its place without it" {
     let s = ready()
-    update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut ui.Cmds.new<Msg>())
+    let cmds = ui.Cmds.new<Msg>()
+    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta", unread: 2, alert: true, seen_at: 3_000 + 27 * 400_000 } })
+    update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut cmds)
+    tell(mut s, .Page { room: "b", messages: page(30), more: false })
     let b = show(s)
     b.rest(mut s)
-    let all: Vec<rocketchat.model.Message> = []
-    for i in 0..30 { let m = msg("n$i", 3_000 + i.to_i64()); m.room = "b"; all.push(m) }
-    tell(mut s, .Page { room: "b", messages: all, more: false })
-    assert !s.feed.steady && s.feed.due
+    assert b.scene.rect_of(row("p28").child("new")).is_some()
+    update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
     b.rest(mut s)
-    assert s.feed.steady && !s.feed.due
+    update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut cmds)
+    assert stands(mut b, mut s, "p29")
+}
+
+test "tools that come down over a bubble at the top move nothing" {
+    let s = ready()
+    let cmds = ui.Cmds.new<Msg>()
+    for i in 0..40 { tell(mut s, .Message { message: msg("n$i", 3_000 + i.to_i64(), if i % 2 == 0 { "alice" } else { "bob" }) }) }
+    let b = show(s)
+    b.rest(mut s)
+    let met: u64 = 0
+    for _ in 0..12 {
+        for i in 0..40u64 {
+            let id = "n$i"
+            let .Some(r) = b.scene.rect_of(bubble(id)) else { continue }
+            if r.y < 14.0 || r.y > 76.0 { continue }
+            met += 1
+            let was = (b.at(row(id)), b.at(bubble("n${i + 1}")))
+            b.scene.input_with(mut s, .Move { x: r.x + r.w / 2.0, y: r.y + r.h - 3.0 }, rocketchat.view.draw, on)
+            b.rest(mut s)
+            let t = b.at(tools(id))
+            assert t.y >= 46.0 && t.y < r.y + r.h
+            assert b.at(bubble(id)) == r && (b.at(row(id)), b.at(bubble("n${i + 1}"))) == was
+            assert !s.feed.due
+            b.scene.input_with(mut s, .Move { x: 5.0, y: 700.0 }, rocketchat.view.draw, on)
+            b.rest(mut s)
+        }
+        update(mut s, .Wheel { thread: false, dy: -7.0 }, mut cmds)
+        b.rest(mut s)
+    }
+    assert met > 6
+}
+
+test "Tab goes from a bubble to its own tools" {
+    let s = ready()
+    let b = show(s)
+    for id in ["m1", "m2"] {
+        b.press(mut s, bubble(id))
+        assert s.picked == id
+        let n: u64 = 0
+        while b.scene.focused() != tool(id, ":thumbsup:") && n < 2 { b.tap(mut s, .Tab); n += 1 }
+        assert b.scene.focused() == tool(id, ":thumbsup:")
+        b.press(mut s, bubble(id))
+    }
 }

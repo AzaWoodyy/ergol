@@ -69,7 +69,7 @@ pub fn Bench.press(mut b: Bench, mut s: State, id: ui.Id) {
 
 priv fn row(id: str) -> ui.Id { rocketchat.view.feed_id(false).child(id) }
 priv fn bubble(id: str) -> ui.Id { row(id).child("line").child("body").child("stage").child("bubble") }
-priv fn panel(id: str) -> ui.Id { row(id).child("line").child("body").child("stage").child("above").child("tools").child("plate").child("in") }
+priv fn panel(id: str) -> ui.Id { row(id).child("line").child("body").child("stage").child("side").child("above").child("tools").child("plate").child("in") }
 priv fn tool(id: str, key: str) -> ui.Id { panel(id).child("bar").child(key).child("hit") }
 /// One line of the panel that [[tool]] "deeds" opens.
 priv fn deed(id: str, key: str) -> ui.Id { panel(id).child("list").child(key).child("hit") }

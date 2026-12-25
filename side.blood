@@ -18,30 +18,30 @@ priv fn side(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
         v.row("bar", ui.Box { w: .Fill, h: .Fixed(LIGHTS * 2.0 - GAP * 2.0), align: .Center, justify: .End, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
             symbol(mut v, l, "new", "square.and.pencil", "Nouvelle conversation", BUTTON, 15.0, l.soft, .Begin)
         }
-        v.stack("top", ui.Box { w: .Fill, h: .Fixed(42.0), pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 8.0 } }) { mut v =>
+        v.stack("top", ui.Box { w: .Fill, h: .Fixed(42.0), pad: ui.Insets { left: EDGE, top: 0.0, right: EDGE, bottom: 8.0 } }) { mut v =>
             let st = v.style(ui.Style {
-                font: font(14.0), color: .Some(if s.filter.is_empty() { l.soft } else { l.ink }), caret_ink: .Some(l.accent_ink), bg: .Some(l.well), radius: ROUND, pad: ui.Insets { left: 33.0, top: 7.0, right: 34.0, bottom: 7.0 }
+                font: font(14.0), color: .Some(if s.filter.is_empty() { l.soft } else { l.ink }), caret_ink: .Some(l.accent_ink), bg: .Some(l.well), radius: ROUND, pad: ui.Insets { left: 37.0, top: 7.0, right: 38.0, bottom: 7.0 }
                 focus_for: v.scope_id().child(rocketchat.app.FILTER)
             })
             v.field(rocketchat.app.FILTER, "Rechercher", s.filter, ui.FieldSpec { h: .Fixed(34.0), style: st, font: .Some(font(14.0)) }) { move text => .Filter { text } }
             v.on_key(.Enter, ui.Mods {}, .FilterGo)
-            v.row("signs", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            v.row("signs", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
                 v.decorative()
                 v.system_symbol("lens", "magnifyingglass", 18.0, 12.0, 2, .Color { color: l.soft })
                 if s.filter.is_empty() { v.text("keys", "⌘K", ink(mut v, 12.5, ui.FACE_REGULAR, l.soft)) }
             }
         }
-        v.scroll("rooms", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        v.scroll("rooms", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(EDGE, 0.0) }) { mut v =>
             v.col("rows", ui.Box { w: .Fill, gap: APART }) { mut v => for r in rooms { room_row(mut v, s, l, p, r, r.id == sc.room) } }
             if rooms.is_empty() { v.row("none", ui.Box { w: .Fill, pad: ui.Insets.all(12.0) }) { mut v => line(mut v, "t", if !sc.ready { "Chargement…" } else if s.filter.is_empty() { "Aucune conversation." } else { "Rien pour « ${s.filter} »." }, p.side - 40.0, 14.0, ui.FACE_REGULAR, l.soft) } }
         }
         v.rect("rule", ui.Box { w: .Fill, h: .Fixed(1.0), style: fill(mut v, l.line) })
-        v.row("self", ui.Box { w: .Fill, h: .Fixed(56.0), align: .Center, gap: 6.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 10.0, bottom: 0.0 } }) { mut v =>
+        v.row("self", ui.Box { w: .Fill, h: .Fixed(56.0), align: .Center, gap: 6.0, pad: ui.Insets { left: EDGE, top: 0.0, right: 10.0, bottom: 0.0 } }) { mut v =>
             let hit = v.style(ui.Style { font: font(0.0), radius: ROUND, focus_for: v.scope_id().child("me").child("hit"), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
             let elsewhere = other_news(s)
-            v.stack("me", ui.Box { w: .Fill, h: .Fixed(44.0) }) { mut v =>
+            v.stack("me", ui.Box { w: .Fill, h: .Fixed(56.0 - EDGE * 2.0) }) { mut v =>
                 v.button_box("hit", if elsewhere { "${sc.me.name}, ton compte. Un autre serveur a du nouveau." } else { "${sc.me.name}, ton compte" }, .Fill, .Fill, hit, .Open { menu: .Account })
-                v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
                     v.decorative()
                     face(mut v, l, "f", sc.me.id, sc.me.name, 32.0, .Some(sc.me.presence))
                     v.col("t", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
@@ -86,11 +86,11 @@ priv fn room_row(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l:
     let row = v.style(ui.Style { animate: true })
     v.stack(r.id, ui.Box { w: .Fill, h: .Fixed(ROW), style: row }) { mut v =>
         v.button_box("hit", label, .Fill, .Fill, hit, .Do { intent: .OpenRoom { room: r.id.clone() } })
-        v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 11.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 11.0, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
             v.decorative()
             badge(mut v, l, r, 38.0)
             v.col("what", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
-                let inner = p.side - 16.0 - 20.0 - 49.0
+                let inner = p.side - EDGE * 2.0 - 28.0 - 49.0
                 let time_w = wide(mut v, time, 12.0, ui.FACE_REGULAR)
                 v.row("a", ui.Box { w: .Fill, h: .Fixed(20.0), align: .Center, justify: .SpaceBetween }) { mut v =>
                     v.row("n", ui.Box { w: .Hug, align: .Center, gap: 4.0 }) { mut v =>

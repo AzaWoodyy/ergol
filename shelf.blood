@@ -15,7 +15,7 @@ priv fn shelf(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Lo
         beside_head(mut v, s, l, title, "Fermer la liste", inner, .Shelve { shelf: sc.shelf })
         if sc.shelf == .Found {
             v.col("top", ui.Box { w: .Fill, pad: ui.Insets { left: 4.0, top: 0.0, right: 4.0, bottom: 8.0 } }) { mut v =>
-                v.field("field", "Un mot, puis Entrée", s.shelf_text, entry(mut v, l, "field", s.shelf_text)) { move text => .ShelfText { text } }
+                v.field("field", "Un mot, puis Entrée", s.shelf_text, entry(mut v, l, "field", s.shelf_text, ROUND)) { move text => .ShelfText { text } }
                 v.on_key(.Enter, ui.Mods {}, .ShelfGo)
             }
         }

@@ -51,7 +51,7 @@ priv fn menus(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Lo
         }
         .Account => {
             let h = 12.0 + 40.0 + 36.0 * s.tabs.len().to_f32() + 9.0 + (if s.tabs.len() < rocketchat.app.SLOTS { 64.0 } else { 32.0 })
-            v.stack("account", ui.Box { w: .Fill, h: .Fill }) { mut v => panel(mut v, l, p.size, GAP + 8.0, p.size.h - GAP - 64.0 - h, p.side - 16.0, h, (0.2, 1.0)) { mut v => account(mut v, s, l, p.side - 16.0) } }
+            v.stack("account", ui.Box { w: .Fill, h: .Fill }) { mut v => panel(mut v, l, p.size, GAP + EDGE, p.size.h - GAP - 64.0 - h, p.side - EDGE * 2.0, h, (0.2, 1.0)) { mut v => account(mut v, s, l, p.side - EDGE * 2.0) } }
         }
     }
 }

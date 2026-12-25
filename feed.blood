@@ -16,6 +16,8 @@ pub struct Feed {
     priv keys: Vec<str>
     priv heights: Map<str, i64>
     priv view: f32
+    /// How wide the rows were when they got their heights, in points.
+    pub wide: f32
     /// The end stays in sight as messages come.
     pub follows: bool
     /// The rows in sight have their true heights. Until then the list is laid out but not shown, or it would jump.
@@ -24,7 +26,7 @@ pub struct Feed {
     pub due: bool
 }
 
-pub fn Feed.new() -> Feed { Feed { list: ui.VList.from(0, 0, [], [], 0.0, OVER), keys: [], heights: [], view: 0.0, follows: true, steady: false, due: true } }
+pub fn Feed.new() -> Feed { Feed { list: ui.VList.from(0, 0, [], [], 0.0, OVER), keys: [], heights: [], view: 0.0, wide: 0.0, follows: true, steady: false, due: true } }
 
 /// Takes the rows as they are now, oldest first.
 pub fn Feed.show(mut f: Feed, move keys: Vec<str>) {
@@ -62,13 +64,12 @@ pub fn Feed.go_to(mut f: Feed, key: str, above: f32) {
     let _ = f.list.scroll_by(-above)
 }
 
-/// Shows a list again that was left, at its end. It is steady at once when nothing came meanwhile.
-pub fn Feed.back(mut f: Feed, move keys: Vec<str>) {
-    let known = !keys.is_empty() && keys.all { k => f.heights.contains(k) }
+/// Shows a list again that was left, at its end. `same` tells that its rows look as they did then: it is steady at once.
+pub fn Feed.back(mut f: Feed, move keys: Vec<str>, same: bool) {
     f.follows = true
     f.show(keys)
     f.to_end()
-    f.steady = known
+    f.steady = same
 }
 
 /// `dy` points down. Returns whether the list moved.
@@ -80,8 +81,27 @@ pub fn Feed.wheel(mut f: Feed, dy: f32) -> bool {
 
 pub fn Feed.nears_top(f: Feed) -> bool { f.view > 0.0 && f.list.offset() < ui.engine.units(TOP) }
 
+/// The list `node` was drawn from the rows as they are now. Not so when they changed after that frame: it still shows
+/// the room that was left, or the time before a page came, and its heights would land on other rows.
+priv fn Feed.is_drawn(f: Feed, decl: ui.engine.Decl, node: u32, drawn: ui.ListAt) -> bool {
+    let id = decl.id[node.to_u64()]
+    let end = decl.end[node.to_u64()].to_u64()
+    let row = drawn.first
+    let j = node.to_u64() + 1
+    while j < end {
+        if row >= f.keys.len() || decl.id[j] != id.child(f.keys[row]) { return false }
+        row += 1
+        j = decl.end[j].to_u64()
+    }
+    true
+}
+
 /// Takes the heights that the last frame gave the list `node`. Returns whether the next frame would differ.
 pub fn Feed.settle(mut f: Feed, decl: ui.engine.Decl, laid: ui.engine.Laid, node: u32) -> bool {
+    let .List { at } = decl.kind[node.to_u64()] else { return false }
+    let drawn = decl.lists[at.to_u64()]
+    if !f.is_drawn(decl, node, drawn) { f.due = true; return true }
+    f.wide = laid.target[node.to_u64()].w
     let view = laid.target[node.to_u64()].h
     let changed = f.list.measured(decl, laid, node)
     if view != f.view {
@@ -93,7 +113,10 @@ pub fn Feed.settle(mut f: Feed, decl: ui.engine.Decl, laid: ui.engine.Laid, node
         for i in 0..f.keys.len() { f.heights.insert(f.keys[i].clone(), f.list.rows.height(i)) }
         if f.follows { f.to_end() }
     }
-    f.due = changed
-    if !changed && !f.steady { f.steady = true; return true }
-    changed
+    let now = f.list.shown()
+    if changed || drawn.first != now.first || drawn.end != now.end { f.due = true; return true }
+    f.due = false
+    if f.steady { return false }
+    f.steady = true
+    true
 }

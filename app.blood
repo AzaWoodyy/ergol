@@ -203,8 +203,8 @@ pub struct State {
     priv thread_end: str = ""
     pub feed: rocketchat.feed.Feed = rocketchat.feed.Feed.new()
     pub thread_feed: rocketchat.feed.Feed = rocketchat.feed.Feed.new()
-    /// The lists of the rooms seen before, so that one shows at once when the person comes back.
-    priv feeds: Map<str, rocketchat.feed.Feed> = []
+    /// The lists of the rooms the store keeps, so that one shows at once when the person comes back.
+    priv feeds: Map<str, Left> = []
     pub dark: bool = true
     /// This app is the one in front.
     pub active: bool = true
@@ -317,6 +317,9 @@ priv fn leave(mut s: State, why: str) {
     s.quoting = ""
     s.reply_quoting = ""
     s.drafts = []
+    s.feed = rocketchat.feed.Feed.new()
+    s.thread_feed = rocketchat.feed.Feed.new()
+    s.feeds = []
     s.filter = ""
     s.picked = ""
     s.editing = ""
@@ -501,12 +504,12 @@ priv fn hear(mut s: State, told: rocketchat.desk.Told) {
     }
     let room = s.store.screen.room.clone()
     let thread = s.store.screen.thread.clone()
-    let wide = is_wide(s)
+    let plain = is_plain(s)
     s.store.hear(told.news.clone(), s.now)
     // A server in the back leaves the focus alone.
     if s.store.screen.room != room { s.to_composer = s.shown }
     // The room can be gone, or a new one ready.
-    moved(mut s, room, thread, wide)
+    moved(mut s, room, thread, plain)
     refresh(mut s)
     go(mut s)
 }
@@ -526,12 +529,30 @@ priv fn end_edit(mut s: State) {
     s.draft.set(was)
 }
 
-/// Nothing stands beside the conversation, so its rows have the width they get when a room opens.
-priv fn is_wide(s: State) -> bool { s.store.screen.thread.is_empty() && s.store.screen.shelf is .Closed }
+/// The list of a room that was left, and the messages it had then.
+priv struct Left { feed: rocketchat.feed.Feed, messages: Vec<rocketchat.model.Message> }
 
-/// What the window forgets when another room or thread opens than `room` and `thread`, or none. `wide` is [[is_wide]]
+/// Only its messages give the conversation its look: nothing stands beside it, no line says what is new, nobody writes.
+priv fn is_plain(s: State) -> bool {
+    let sc = s.store.screen
+    sc.thread.is_empty() && sc.shelf is .Closed && sc.read_to == 0 && !sc.typing.any { w => w.room == sc.room }
+}
+
+/// Puts the list of the open room in place of that of `room`, which was `plain` ([[is_plain]]).
+priv fn turn_to(mut s: State, room: str, plain: bool) {
+    let sc = s.store.screen
+    let known = s.feeds.remove(sc.room)
+    let same = known is .Some(k) && is_plain(s) && k.feed.wide == s.feed.wide && k.messages == sc.timeline.messages
+    let next = match move known { .Some(k) => k.feed, .None => rocketchat.feed.Feed.new() }
+    let left = std.mem.replace(mut s.feed, move next)
+    for r in s.feeds.keys() { if !s.store.keeps(r) { let _ = s.feeds.remove(r) } }
+    if plain && left.steady && s.store.kept_messages(room) is .Some(messages) { s.feeds.insert(room.clone(), Left { feed: left, messages }) }
+    s.feed.back(keys(s.store.screen.timeline), same)
+}
+
+/// What the window forgets when another room or thread opens than `room` and `thread`, or none. `plain` is [[is_plain]]
 /// before that.
-priv fn moved(mut s: State, room: str, thread: str, wide: bool) {
+priv fn moved(mut s: State, room: str, thread: str, plain: bool) {
     if s.store.screen.room != room {
         end_edit(mut s)
         s.drafts.insert(room.clone(), s.draft.text.clone())
@@ -542,9 +563,7 @@ priv fn moved(mut s: State, room: str, thread: str, wide: bool) {
         s.doomed = ""
         s.filter = ""
         s.typing_at = 0
-        let left = std.mem.replace(mut s.feed, s.feeds.remove(s.store.screen.room) ?? rocketchat.feed.Feed.new())
-        if wide && left.steady { s.feeds.insert(room.clone(), left) }
-        s.feed.back(keys(s.store.screen.timeline))
+        turn_to(mut s, room, plain)
         s.viewing = .None
         s.shelf_text = ""
         s.begins = .None
@@ -557,10 +576,10 @@ priv fn moved(mut s: State, room: str, thread: str, wide: bool) {
 priv fn intend(mut s: State, intent: rocketchat.model.Intent) {
     let was = s.store.screen.room.clone()
     let thread = s.store.screen.thread.clone()
-    let wide = is_wide(s)
+    let plain = is_plain(s)
     s.count += 1
     s.store.ask(intent, s.now, "${s.salt}${s.count}")
-    moved(mut s, was, thread, wide)
+    moved(mut s, was, thread, plain)
     refresh(mut s)
 }
 
@@ -948,7 +967,7 @@ pub fn State.view_last_picture(mut s: State) -> bool {
 pub fn State.open_panel(mut s: State, panel: str) {
     let parts = panel.split(":")
     let text = if parts.len() > 1 { parts[1].clone() } else { "" }
-    if parts[0] == "tools" { let all = s.store.screen.timeline.messages; if !all.is_empty() { s.picked = all[all.len() - 1].id.clone() }; return }
+    if parts[0] == "tools" { for m in s.store.screen.timeline.messages { if !m.system { s.picked = m.id.clone() } }; return }
     if parts[0] == "deeds" { let all = s.store.screen.timeline.messages; if !all.is_empty() { s.more_of = all[all.len() - 1].id.clone(); s.more = .Deeds }; return }
     if parts[0] == "new" { s.begins = .Some(Beginning { text, ask_at: 1 }); return }
     let menu: Menu = match parts[0] { "jump" => jump_to(s, text), "members" => .People { text: text.clone() }, "faces" => .Faces { thread: false }, "account" => .Account, _ => .None }

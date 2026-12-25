@@ -228,11 +228,10 @@ priv fn said(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
                 }
             }
             if big {
-                v.row("stage", ui.Box { w: .Hug }) { mut v =>
-                    if hot && !mine { tools(mut v, s, l, m, in_thread, mine, top, i) }
+                v.stack("stage", ui.Box { w: .Hug }) { mut v =>
                     v.row("bubble", ui.Box { w: .Hug, h: .Fixed(44.0), align: .Center, pad: ui.Insets.xy(4.0, 0.0) }) { mut v => v.text("t", rocketchat.emoji.show(m.text.trim()), ink(mut v, 34.0, ui.FACE_REGULAR, l.ink)) }
                     v.on_click(.Pick { message: m.id.clone() })
-                    if hot && mine { tools(mut v, s, l, m, in_thread, mine, top, i) }
+                    if hot { tools(mut v, s, l, m, in_thread, mine, top, i) }
                 }
             }
             else {
@@ -240,11 +239,10 @@ priv fn said(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
                 let inner = most - PAD_X * 2.0
                 for a in m.attachments { if has_picture(s, a) { inner = std.num.min(inner, std.num.max(picture_size(s, a, most).w - 16.0, 180.0)) } }
                 let laid = lay(mut v, s, m.text, inner)
-                v.row("stage", ui.Box { w: .Hug }) { mut v =>
-                    if hot && !mine { tools(mut v, s, l, m, in_thread, mine, top, i) }
+                v.stack("stage", ui.Box { w: .Hug }) { mut v =>
                     bubble(mut v, s, l, t, m, laid, head, tail, mine, most)
                     v.on_click(.Pick { message: m.id.clone() })
-                    if hot && mine { tools(mut v, s, l, m, in_thread, mine, top, i) }
+                    if hot { tools(mut v, s, l, m, in_thread, mine, top, i) }
                 }
             }
             reactions(mut v, s, l, m)
@@ -389,9 +387,11 @@ priv fn tools(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Lo
     let more: rocketchat.app.More = if s.more_of == m.id { s.more } else { .None }
     let h: f32 = match more { .None => TOOLS_H, .Faces => TOOLS_H + 68.0, .Deeds => TOOLS_H + 8.0 + 32.0 * (if mine { 6.0 } else { 4.0 }) }
     let st = v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true, transition: .Curve(ui.motion.Spring { duration: 0.12, bounce: 0.0 }) })
-    // A place without width at the writer's side of the bubble, as high as what lies over it: the tools stick out of its
-    // top, and the bubble keeps its size.
-    v.col("above", ui.Box { w: .Fixed(0.0), h: .Fixed(LAP + down), justify: .End, align: if mine { .End } else { .Start }, style: over(mut v) }) { mut v => v.col("tools", ui.Box { w: .Fixed(TOOLS_W), h: .Fixed(TOOLS_H), justify: if up { .End } else { .Start }, style: st }) { mut v =>
+    // A place without width at the writer's side of the bubble, never higher than it: the tools stick out of it, and the
+    // bubble and its row keep their size.
+    let lap = LAP + down
+    let past = std.num.max(lap - TOOLS_H, 0.0)
+    v.row("side", ui.Box { w: .Fill, justify: if mine { .End } else { .Start } }) { mut v => v.col("above", ui.Box { w: .Fixed(0.0), h: .Fixed(lap - past), pad: ui.Insets { left: 0.0, top: past, right: 0.0, bottom: 0.0 }, justify: if past > 0.0 { .Start } else { .End }, align: if mine { .End } else { .Start }, style: over(mut v) }) { mut v => v.col("tools", ui.Box { w: .Fixed(TOOLS_W), h: .Fixed(TOOLS_H), justify: if up { .End } else { .Start }, style: st }) { mut v =>
         let tall = v.spring("tall", h, ui.motion.SNAP)
         v.stack("plate", ui.Box { w: .Fixed(TOOLS_W), h: .Fixed(tall), style: v.style(ui.Style {
             overlay: true, radius: 18.0, bg: .Some(l.menu), border_w: 1.0, border: .Some(l.line), clip_children: true, shadow_blur: 18.0, shadow_dy: 5.0, shadow_alpha: if l.dark { 0.4 } else { 0.16 }
@@ -405,7 +405,7 @@ priv fn tools(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Lo
         }
         // Between its buttons the pointer is still on it, not on the message below.
         v.on_click(.Pick { message: m.id.clone() })
-    } }
+    } } }
 }
 
 priv fn first_tools(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, m: rocketchat.model.Message, in_thread: bool, more: rocketchat.app.More) {

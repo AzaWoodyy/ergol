@@ -262,6 +262,12 @@ priv fn mark(mut s: Store, id: str, delivery: rocketchat.model.Delivery) -> Opti
     .Some(s.unsent[i].clone())
 }
 
+/// Whether the room `room`, left before, stays loaded.
+pub fn Store.keeps(s: Store, room: str) -> bool { s.kept.contains(room) }
+
+/// The messages of a room left before, as long as it stays loaded.
+pub fn Store.kept_messages(s: Store, room: str) -> Option<Vec<rocketchat.model.Message>> { if s.kept.lookup(room) is .Some(k) { .Some(k.timeline.messages) } else { .None } }
+
 /// A message of the open room or thread.
 priv fn find(s: Store, id: str) -> Option<rocketchat.model.Message> {
     if index_of(s.screen.timeline, id) is .Some(i) { return .Some(s.screen.timeline.messages[i].clone()) }
