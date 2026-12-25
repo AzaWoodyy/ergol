@@ -368,7 +368,7 @@ priv fn w_turn(mut b: Bench, mut s: State) {
     if slab.v.decl.find(rocketchat.view.feed_id(true)) is .Some(node) { let _ = s.thread_feed.settle(slab.v.decl, slab.laid, node) } else { s.thread_feed.due = false }
     if slab.v.decl.find(rocketchat.view.side_id()) is .Some(node) { let _ = s.settle_side(slab.laid.target[node.to_u64()].h) }
     let _ = s.settle_width(slab.v.vp().w)
-    s.look_around()
+    let _ = s.look_around()
 }
 
 priv fn w_fresh(mut k: Walk, room: str, at: i64) -> rocketchat.model.Message {

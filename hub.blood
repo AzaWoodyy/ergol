@@ -142,6 +142,14 @@ pub fn Hub.receive(mut h: Hub, told: rocketchat.desk.Told) {
     }
 }
 
+/// Lets every server do what is due. Returns whether the window has to change for it. Those that do not show have clocks
+/// too, and their badges show.
+pub fn Hub.tick(mut h: Hub) -> bool {
+    let out = false
+    for s in mut h.servers { if s.tick() { out = true } }
+    out
+}
+
 /// Tells every server the time, whether the app is in front, who the others are and which theme the person picked.
 pub fn Hub.look(mut h: Hub, now: i64, active: bool) {
     for s in mut h.servers { s.now = now; s.active = active }

@@ -143,6 +143,9 @@ priv fn paste(thread: bool, mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut s: a
     if (try ui.desktop.Host.clipboard_read_png()) is .Ok(.Some(bytes)) { s.hold(thread, "Image collée.png", .Memory { bytes }) }
 }
 
+/// How often the clocks run.
+priv const TICK_MS: u64 = 1_000
+
 priv fn shell(s: app.State, o: Options, calm: bool, bell: i32, mut sh: ui.app.Shell<ui.app.Main, app.Msg>) {
     sh.window_with(ui.app.MAIN, "Rocket.Chat", ui.app.WindowSpec {
         kind: .Standard { initial_size: ui.app.Size { w: o.w, h: o.h }, min: .Some(ui.app.Size { w: 860.0, h: 520.0 }), toolbar: .Unified {} }
@@ -151,7 +154,6 @@ priv fn shell(s: app.State, o: Options, calm: bool, bell: i32, mut sh: ui.app.Sh
         motion: if calm { ui.MotionPref.Reduced } else { ui.MotionPref.Full }
     })
     sh.fd(bell, .Drain)
-    sh.every("tick", std.time.millis(1_000), .Tick)
     if s.hurries() { sh.every("soon", std.time.millis(200), .Tick) }
 }
 
@@ -255,9 +257,17 @@ pub fn main() -> u8 {
             // From one frame of `--race` to the next, in microseconds.
             let laps: Vec<u64> = []
             let last: u64 = 0
+            // When the clocks ran last. A quiet window wakes for them, and draws nothing.
+            let ticked: u64 = 0
+            r.set_idle_wait_ms(TICK_MS)
             loop {
                 if (try ui.desktop.Host.poll_notification_click()) is .Ok(.Some(id)) { h.go_to(id); r.invalidate(ui.app.MAIN); rocketchat.bell.ring(pipe.write) }
                 h.look(rocketchat.desk.now(), rocketchat.mac.is_active())
+                // A wait may end a little early.
+                if std.sys.Clock.now() - ticked >= TICK_MS * 900_000 {
+                    ticked = std.sys.Clock.now()
+                    if h.tick() { rocketchat.bell.ring(pipe.write) }
+                }
                 if h.badge() != badge {
                     badge = h.badge()
                     if (try ui.desktop.Host.set_dock_badge(if badge.is_empty() { .None } else { .Some(badge.clone()) })).is_err() { std.sys.Stdio.eprintln("rocketchat: the Dock took no badge") }
@@ -265,6 +275,7 @@ pub fn main() -> u8 {
                 for (slot, e) in h.errands() {
                     if h.servers.find_index({ s => s.slot == slot }) is .Some(i) { use_window(e, mut r, mut h.servers[i]) } else { let_go(e, mut r) }
                     run_errand(e, mut h, orders[slot], place)
+                    r.invalidate(ui.app.MAIN)
                 }
                 if h.servers[h.at].dark != dark {
                     dark = h.servers[h.at].dark
@@ -298,7 +309,7 @@ pub fn main() -> u8 {
                 if settle(mut r, mut h.servers[at].thread_feed, rocketchat.view.feed_id(true)) || moved { r.invalidate(ui.app.MAIN) }
                 if settle_side(mut r, mut h.servers[at]) { r.invalidate(ui.app.MAIN); r.wake_now() }
                 if settle_width(mut r, mut h.servers[at]) { rocketchat.bell.ring(pipe.write) }
-                h.servers[at].look_around()
+                if h.servers[at].look_around() { r.invalidate(ui.app.MAIN) }
                 if pose(mut o, mut h.servers[at]) { r.invalidate(ui.app.MAIN) }
                 if o.race > 0 && rocketchat.desk.now() > opened + o.after * 1000 {
                     let now = std.sys.Clock.now()

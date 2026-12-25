@@ -241,6 +241,8 @@ pub struct State {
     /// Unix milliseconds, and how far local time is ahead of UTC.
     pub now: i64 = 0
     pub zone_ms: i64 = 0
+    /// The day of the last [[State.tick]], which the dates on screen count from.
+    priv day: i64 = 0
     pub errands: Vec<Errand> = []
     /// The files the next messages take along, of every room.
     priv held: Vec<Held> = []
@@ -979,6 +981,20 @@ priv fn begin_ask(mut s: State) {
     if due { intend(mut s, .FindAnyone { text }) }
 }
 
+/// Does what is due by now. Returns whether the window has to change for it: most of the time it does not, and a frame
+/// costs more than all the rest of a quiet second.
+pub fn State.tick(mut s: State) -> bool {
+    let asked = s.count
+    let typing = s.store.tick(s.now)
+    s.keep()
+    begin_ask(mut s)
+    if s.ask_me_at > 0 && s.now >= s.ask_me_at { s.ask_me_at = 0; s.store.jobs.push(.Me) }
+    if s.ask_rooms_at > 0 && s.now >= s.ask_rooms_at { s.ask_rooms_at = 0; s.store.jobs.push(.Rooms) }
+    // At midnight, « Aujourd’hui » becomes « Hier ».
+    let day = std.mem.replace(mut s.day, rocketchat.clock.day(s.now, s.zone_ms))
+    typing || s.day != day || s.count != asked
+}
+
 /// Whether [[Msg.Tick]] has to come often.
 pub fn State.hurries(s: State) -> bool { if s.begins is .Some(b) { b.ask_at > 0 } else { false } }
 
@@ -1024,13 +1040,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if s.to_composer { s.to_composer = false; s.write(mut cmds) }
     match move msg {
         .Drain => {}
-        .Tick => {
-            let _ = s.store.tick(s.now)
-            s.keep()
-            begin_ask(mut s)
-            if s.ask_me_at > 0 && s.now >= s.ask_me_at { s.ask_me_at = 0; s.store.jobs.push(.Me) }
-            if s.ask_rooms_at > 0 && s.now >= s.ask_rooms_at { s.ask_rooms_at = 0; s.store.jobs.push(.Rooms) }
-        }
+        .Tick => { let _ = s.tick() }
         .Do { intent } => {
             no_more(mut s)
             if intent is .OpenRoom { room } { open_room(mut s, room, mut cmds); return }
@@ -1193,7 +1203,15 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
 pub fn is_web(url: str) -> bool { url.starts_with("https://") || url.starts_with("http://") }
 
 /// What the window needs after each frame: older messages near the top, and the room read once its end is in sight.
-pub fn State.look_around(mut s: State) {
+/// Returns whether the next frame would differ.
+pub fn State.look_around(mut s: State) -> bool {
+    let asked = s.count
+    let seeks = !s.seeking.is_empty()
+    look(mut s)
+    s.count != asked || seeks && s.seeking.is_empty()
+}
+
+priv fn look(mut s: State) {
     let room = s.store.screen.room.clone()
     if room.is_empty() || !s.signed_in { return }
     look_at_pictures(mut s)

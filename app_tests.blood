@@ -544,6 +544,34 @@ test "a found message further back loads its page and shows, picked" {
     assert s.seeking == ""
 }
 
+test "a quiet second changes nothing, and a second that does something says so" {
+    let s = ready()
+    s.now = 10_000
+    let _ = s.tick()
+    s.now = 11_000
+    assert !s.tick()
+    // Somebody types, then stops without a word.
+    tell(mut s, .Typing { room: "a", username: "bob", on: true })
+    assert !s.tick()
+    s.now += 60_000
+    assert s.tick() && s.store.screen.typing.is_empty() && !s.tick()
+    // The dates of the messages move at midnight.
+    s.now += 86_400_000
+    assert s.tick() && !s.tick()
+    // What the person writes is kept, and shows already.
+    update(mut s, .Edit { thread: false, step: .Type { text: "x" }, top: 0 }, mut ui.Cmds.new<Msg>())
+    s.errands = []
+    assert !s.tick() && s.errands.any { e => e is .Remember { .. } }
+}
+
+test "a room that is read shows it at once, and only once" {
+    let s = ready()
+    let b = show(s)
+    b.rest(mut s)
+    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 1 } })
+    assert s.look_around() && !s.look_around()
+}
+
 test "a search for people waits until the typing rests, and the room is made with those chosen" {
     let s = ready()
     let cmds = ui.Cmds.new<Msg>()
