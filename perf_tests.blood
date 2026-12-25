@@ -246,6 +246,62 @@ pub fn bench_deep_older(mut b: std.perf.Bencher) -> u64 {
     s.store.screen.timeline.messages.len()
 }
 
+/// The open room with 5000 messages, its window at rest.
+priv fn deep() -> (State, Bench) {
+    let s = ready()
+    tell(mut s, .Page { room: "a", messages: many("a", 5_000), more: true })
+    let b = show(s)
+    b.rest(mut s)
+    s.store.jobs = []
+    (s, b)
+}
+
+/// A message comes at its end, and goes.
+pub fn bench_deep_new(mut b: std.perf.Bencher) -> u64 {
+    let (s, _) = deep()
+    let n: u64 = 0
+    while b.step() {
+        tell(mut s, .Message { message: msg("new$n", 900_000_000 + n.to_i64()) })
+        tell(mut s, .Removed { room: "a", message: "new$n" })
+        n += 1
+    }
+    s.store.screen.timeline.messages.len()
+}
+
+pub fn bench_deep_frame(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = deep()
+    while b.step() { w.frame(s) }
+    s.feed.list.len()
+}
+
+pub fn bench_deep_wheel(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = deep()
+    let n: u64 = 0
+    while b.step() {
+        update(mut s, .Wheel { thread: false, dy: if n % 400 < 200 { -40.0 } else { 40.0 } }, mut ui.Cmds.new<Msg>())
+        w.frame(s)
+        late(w, mut s)
+        s.store.jobs = []
+        n += 1
+    }
+    n
+}
+
+/// A letter in the composer.
+pub fn bench_deep_type(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = deep()
+    let n: u64 = 0
+    while b.step() {
+        update(mut s, .Edit { thread: false, step: .Type { text: if n % 60 == 59 { "\n" } else { "e" } }, top: 0 }, mut ui.Cmds.new<Msg>())
+        if n % 300 == 299 { s.draft = rocketchat.editor.Editor.new() }
+        w.frame(s)
+        s.store.jobs = []
+        s.store.orders = []
+        n += 1
+    }
+    n
+}
+
 /// The list of rooms comes again, as after each cut of the link.
 pub fn bench_huge_rooms(mut b: std.perf.Bencher) -> u64 {
     let (s, _) = huge()
@@ -397,4 +453,17 @@ pub fn bench_read_rooms(mut b: std.perf.Bencher) -> u64 {
     }
     assert n > 0
     seats.len() + places.len()
+}
+
+/// Frames of the large account while the wheel turns, for `blood profile`: call it from the `main` of a file of yours,
+/// `namespace rocketchat.perf  pub fn main() -> u8 { if rocketchat.app.spin(20_000) > 0 { 0 } else { 1 } }`, and run
+/// `blood profile rocketchat.perf.main --sample --folded FILE`.
+pub fn spin(turns: u64) -> u64 {
+    let (s, w) = large()
+    for n in 0..turns {
+        update(mut s, .Wheel { thread: false, dy: if n % 400 < 200 { -40.0 } else { 40.0 } }, mut ui.Cmds.new<Msg>())
+        w.frame(s)
+        late(w, mut s)
+    }
+    s.feed.list.len()
 }
