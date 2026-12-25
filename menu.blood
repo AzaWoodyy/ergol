@@ -91,6 +91,7 @@ priv fn open_menu(mut s: State, menu: Menu, mut cmds: ui.Cmds<Msg>) {
     if again { s.menu = .None; s.write(mut cmds); return }
     s.begins = .None
     s.viewing = .None
+    no_more(mut s)
     s.menu = menu.clone()
     if menu is .Jump { text, .. } { s.menu = jump_to(s, text); cmds.focus(rocketchat.view.jump_id()) }
     if menu is .People { text } {

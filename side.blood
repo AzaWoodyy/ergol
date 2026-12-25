@@ -27,6 +27,7 @@ priv fn side(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
             })
             v.field(rocketchat.app.FILTER, "Rechercher", s.filter, ui.FieldSpec { h: .Fixed(34.0), style: st, font: .Some(font(14.0)) }) { move text => .Filter { text } }
             v.on_key(.Enter, ui.Mods {}, .FilterGo)
+            v.on_key(.Escape, ui.Mods {}, .FilterShut)
             v.row("signs", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
                 v.decorative()
                 v.system_symbol("lens", "magnifyingglass", 18.0, 12.0, 2, .Color { color: l.soft })

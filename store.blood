@@ -14,6 +14,8 @@ pub enum Job {
     /// What changed in a room since a time, after the link was down.
     Sync { room: str, since: i64 }
     Thread { room: str, thread: str }
+    /// The first message of a thread, when the room did not load it.
+    Root { thread: str }
     Read { room: str }
     Send { room: str, thread: str, id: str, text: str }
     Edit { room: str, message: str, text: str }
@@ -126,6 +128,8 @@ pub struct Store {
     priv signs: Vec<Sign> = []
     /// What [[Job.People]] was asked for in the open room, and whether it told them all.
     priv sought: Vec<str> = []
+    /// Those that failed. They count as asked until the person starts over, or each letter would ask again.
+    priv unmet: Vec<str> = []
     priv met_all: bool = false
     /// A room to open once its seat is here, or "".
     priv heading: str = ""
@@ -142,6 +146,13 @@ pub fn put(mut t: rocketchat.model.Timeline, move m: rocketchat.model.Message) {
     let i = t.messages.len()
     t.messages.push(m)
     while i > 0 && t.messages[i - 1].at > t.messages[i].at { t.messages.swap(i - 1, i); i -= 1 }
+}
+
+/// A page, and what was here before it. What came live, or was sent, while the page was on its way is newer.
+priv fn join(known: rocketchat.model.Timeline, move page: Vec<rocketchat.model.Message>, more: bool) -> rocketchat.model.Timeline {
+    let t = rocketchat.model.Timeline { messages: page, more }
+    for m in known.messages { put(mut t, m.clone()) }
+    t
 }
 
 priv fn index_of(t: rocketchat.model.Timeline, id: str) -> Option<u64> { t.messages.find_index { m => m.id == id } }
@@ -244,6 +255,7 @@ priv fn open(mut s: Store, room: str) {
     s.screen.shelf = .Closed
     s.screen.shelved = rocketchat.model.Timeline {}
     s.sought = []
+    s.unmet = []
     s.met_all = false
     let k = s.kept.remove(room) ?? Kept {}
     s.screen.timeline = k.timeline
@@ -294,6 +306,7 @@ priv fn quotes_of(s: Store, id: str) -> Vec<rocketchat.model.Quote> {
 /// Asks for the people of the open room, and for those of a big room again by the first two letters.
 priv fn find_people(mut s: Store, text: str) {
     let .Some(seat) = s.seats.lookup(s.screen.room) else { return }
+    if text.is_empty() { for t in std.mem.take(mut s.unmet) { s.sought.retain { o => o != t } } }
     let wanted = if s.sought.is_empty() { "" } else { text[0..text.floor_char_boundary(std.num.min(text.len(), 2))].lower() }
     if s.met_all || s.sought.contains(wanted) { return }
     s.sought.push(wanted.clone())
@@ -370,6 +383,7 @@ pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: st
             s.screen.thread = message.clone()
             s.screen.replies = rocketchat.model.Timeline { loading: true, more: false }
             if index_of(s.screen.timeline, message) is .Some(i) { s.screen.replies.messages.push(s.screen.timeline.messages[i].clone()) }
+            else { s.jobs.push(.Root { thread: message.clone() }) }
             show_unsent(mut s)
             s.jobs.push(.Thread { room: room.clone(), thread: message.clone() })
         }
@@ -410,6 +424,9 @@ pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: st
         .DismissNotice => s.screen.notice = ""
     }
 }
+
+/// The messages of the open room that nobody has read are new to the person, who was away.
+pub fn Store.mark_new(mut s: Store) { if s.seats.get_view(s.screen.room) is .Some(seat) && (seat.unread > 0 || seat.alert) && seat.seen_at > 0 { s.screen.read_to = seat.seen_at } }
 
 /// Goes in `room` as soon as the person has a seat there.
 priv fn head(mut s: Store, room: str) {
@@ -492,8 +509,29 @@ priv fn refused(mut s: Store, job: Job, why: str) {
         .Join { .. } => s.screen.notice = "Le salon ne t’a pas laissé entrer : $why"
         .Create { name, .. } => s.screen.notice = "$name n’a pas été créé : $why"
         .Unhide { .. } => s.screen.notice = "La conversation n’est pas revenue : $why"
-        .Me | .Read { .. } | .Presences | .People { .. } | .Picture { .. } => {}
+        .People { room, text, .. } => if room == s.screen.room {
+            s.unmet.push(text.clone())
+            if s.screen.people.is_empty() { s.screen.notice = "Les personnes de la conversation n’ont pas pu être chargées : $why" }
+        }
+        // The replies show without the message they answer: it can be deleted.
+        .Me | .Read { .. } | .Presences | .Root { .. } | .Picture { .. } => {}
     }
+}
+
+/// Leaves the open room, which is no longer in the list.
+priv fn shut(mut s: Store) {
+    s.screen.room = ""
+    s.screen.timeline = rocketchat.model.Timeline {}
+    s.screen.thread = ""
+    s.screen.replies = rocketchat.model.Timeline {}
+    s.screen.shelf = .Closed
+}
+
+/// The same, when the person hid it or left it elsewhere.
+priv fn shut_lost(mut s: Store) {
+    if s.screen.room.is_empty() { return }
+    if s.seats.get_view(s.screen.room) is .Some(seat) && seat.open { return }
+    shut(mut s)
 }
 
 priv fn down(mut s: Store, link: rocketchat.model.Link) {
@@ -530,6 +568,7 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             for seat in move seats { s.seats.insert(seat.room.clone(), seat) }
             for place in move places { s.places.insert(place.room.clone(), place) }
             s.screen.ready = true
+            shut_lost(mut s)
             arrange(mut s)
             // A new room whose seat came while the link was down.
             let next = s.heading.clone()
@@ -555,6 +594,7 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             let room = seat.room.clone()
             let arrives = seat.open && room == s.heading
             s.seats.insert(room.clone(), seat)
+            shut_lost(mut s)
             arrange(mut s)
             if arrives { head(mut s, room) }
         }
@@ -579,21 +619,19 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             let _ = s.seats.remove(room)
             let _ = s.kept.remove(room)
             s.left.retain { r => r != room }
-            if s.screen.room == room {
-                s.screen.room = ""
-                s.screen.timeline = rocketchat.model.Timeline {}
-                s.screen.thread = ""
-                s.screen.shelf = .Closed
-            }
+            if s.screen.room == room { shut(mut s) }
             arrange(mut s)
         }
         .Page { room, messages, more } => {
-            if room != s.screen.room { return }
             for m in messages { if m.at > s.heard { s.heard = m.at } }
-            // What came live, or was sent, while the page was on its way is newer than the page.
-            let known = std.mem.replace(mut s.screen.timeline, rocketchat.model.Timeline { messages, more })
-            for m in move known.messages { put(mut s.screen.timeline, m) }
-            s.since = from_now(s, s.since)
+            if room == s.screen.room {
+                let known = std.mem.replace(mut s.screen.timeline, rocketchat.model.Timeline {})
+                s.screen.timeline = join(known, messages, more)
+                s.since = from_now(s, s.since)
+            } else if s.kept.remove(room) is .Some(k) {
+                // The person went on to another room meanwhile.
+                s.kept.insert(room.clone(), Kept { timeline: join(k.timeline, messages, more), since: from_now(s, k.since) })
+            }
         }
         .Synced { room, messages, removed } => {
             for m in move messages { take(mut s, m) }

@@ -37,6 +37,7 @@ pub fn call(job: rocketchat.store.Job) -> Call {
         }
         .Sync { room, since } => Call { endpoint: "chat.syncMessages", query: "roomId=${param(room)}&lastUpdate=${date(since)}" }
         .Thread { thread, .. } => Call { endpoint: "chat.getThreadMessages", query: "tmid=${param(thread)}&count=100&sort=${param("{\"ts\":-1}")}" }
+        .Root { thread } => Call { endpoint: "chat.getMessage", query: "msgId=${param(thread)}" }
         .Read { room } => Call { endpoint: "subscriptions.read", body: "{\"rid\":${quoted(room)}}" }
         .Send { room, thread, id, text } => {
             let reply = if thread.is_empty() { "" } else { ",\"tmid\":${quoted(thread)}" }
@@ -84,7 +85,7 @@ pub fn news(job: rocketchat.store.Job, v: std.json.Value, more: std.json.Value, 
             out.push(.Synced { room: room.clone(), messages: rocketchat.wire.messages(r, "updated", me), removed: rocketchat.wire.ids(r, "deleted") })
         }
         .Thread { thread, .. } => out.push(.Thread { thread: thread.clone(), messages: rocketchat.wire.messages(v, "messages", me) })
-        .Send { .. } | .Edit { .. } => if v.get_view("message") is .Some(m) && rocketchat.wire.message(m, me) is .Some(message) { out.push(.Message { message }) }
+        .Root { .. } | .Send { .. } | .Edit { .. } => if v.get_view("message") is .Some(m) && rocketchat.wire.message(m, me) is .Some(message) { out.push(.Message { message }) }
         .Search { room, text } => out.push(.Shelved { room: room.clone(), shelf: .Found, text: text.clone(), messages: rocketchat.wire.messages(v, "messages", me) })
         .Pinned { room } => out.push(.Shelved { room: room.clone(), shelf: .Pinned, text: "", messages: rocketchat.wire.messages(v, "messages", me) })
         .Starred { room } => out.push(.Shelved { room: room.clone(), shelf: .Starred, text: "", messages: rocketchat.wire.messages(v, "messages", me) })

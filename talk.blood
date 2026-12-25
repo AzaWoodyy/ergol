@@ -152,7 +152,12 @@ priv fn rows(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
         }
     }
     v.describe(0, if in_thread { "Réponses" } else { "Messages" })
-    v.on_input({ move e => if e.kind is .Wheel { dy, .. } { .Send(.Wheel { thread: in_thread, dy }) } else { .Pass } })
+    let open = s.more != .None || !s.picked.is_empty()
+    v.on_input({ move e => match e.kind {
+        .Wheel { dy, .. } => .Send(.Wheel { thread: in_thread, dy })
+        .Down { .. } if open => .Send(.Pick { message: "" })
+        _ => .Pass
+    } })
 }
 
 priv fn message(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, t: rocketchat.model.Timeline, i: u64, in_thread: bool, left: f32, col: f32, above: f32, below: f32) {
@@ -162,10 +167,12 @@ priv fn message(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: 
     let new_day = i == 0 || rocketchat.clock.day(m.at, zone) != rocketchat.clock.day(t.messages[i - 1].at, zone)
     let read_to = s.store.screen.read_to
     let new_part = !in_thread && read_to > 0 && m.at > read_to && (i == 0 || t.messages[i - 1].at <= read_to)
-    let first_reply = in_thread && i == 1
+    // The message the replies answer comes first, unless it is deleted or on its way.
+    let rooted = in_thread && t.messages[0].id == s.store.screen.thread
+    let first_reply = in_thread && i == (if rooted { 1 } else { 0 })
     let head = new_day || new_part || first_reply || i == 0 || !together(t.messages[i - 1], m, zone)
     let next_new = !last && !in_thread && read_to > 0 && m.at <= read_to && t.messages[i + 1].at > read_to
-    let tail = last || next_new || (in_thread && i == 0) || !together(m, t.messages[i + 1], zone)
+    let tail = last || next_new || (rooted && i == 0) || !together(m, t.messages[i + 1], zone)
     let glides = if in_thread { s.thread_glides } else { s.glides }
     let motion: ui.Transition = .Curve(ui.motion.Spring { duration: 0.34, bounce: 0.0 })
     let st = v.style(ui.Style { animate: glides && !last, transition: if glides { motion } else { .Snap }, fade_enter: glides && last, enter_dy: if glides && last { 56.0 } else { 0.0 } })
@@ -183,7 +190,7 @@ priv fn message(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: 
         }
         if first_reply {
             v.row("cut", ui.Box { w: .Fixed(col), h: .Fixed(34.0), align: .Center, gap: 10.0 }) { mut v =>
-                v.text("t", answers(t.messages.len() - 1), ink(mut v, 12.5, ui.FACE_REGULAR, l.soft))
+                v.text("t", answers(t.messages.len() - (if rooted { 1 } else { 0 })), ink(mut v, 12.5, ui.FACE_REGULAR, l.soft))
                 v.rect("r", ui.Box { w: .Fill, h: .Fixed(1.0), style: fill(mut v, l.line) })
             }
         }

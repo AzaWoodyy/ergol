@@ -350,3 +350,31 @@ test "only a message that failed goes out again, and a search stays in its room"
     s.ask(.Search { room: "b", text: "x" }, 0, "")
     assert s.jobs.len() == 1 && s.screen.shelf is .Closed
 }
+
+test "a thread asks for its first message when the room did not load it, and shows without it" {
+    let s = ready()
+    s.jobs = []
+    s.ask(.OpenThread { room: "a", message: "m0" }, 0, "")
+    assert s.jobs == [Job.Root { thread: "m0" }, Job.Thread { room: "a", thread: "m0" }]
+    s.hear(.Thread { thread: "m0", messages: [msg("r1", 210_000, "a", "m0")] }, 0)
+    s.hear(.Refused { job: .Root { thread: "m0" }, why: "gone" }, 0)
+    assert s.screen.notice.is_empty() && s.screen.replies.messages.len() == 1
+    s.hear(.Message { message: msg("m0", 90_000) }, 0)
+    assert s.screen.replies.messages[0].id == "m0"
+}
+
+test "people that did not come are asked for once more at each start, not at each letter" {
+    let s = ready()
+    s.jobs = []
+    s.ask(.FindPeople { room: "a", text: "" }, 0, "")
+    let job = s.jobs[0].clone()
+    s.hear(.Refused { job: job.clone(), why: "no" }, 0)
+    s.jobs = []
+    s.ask(.FindPeople { room: "a", text: "c" }, 0, "")
+    s.hear(.Refused { job: s.jobs[0].clone(), why: "no" }, 0)
+    s.jobs = []
+    s.ask(.FindPeople { room: "a", text: "c" }, 0, "")
+    assert s.jobs.is_empty()
+    s.ask(.FindPeople { room: "a", text: "" }, 0, "")
+    assert s.jobs == [job]
+}

@@ -33,6 +33,8 @@ pub enum Msg {
     Filter { text: str }
     /// Opens the first room the filter leaves.
     FilterGo
+    /// Empties the filter and gives the keyboard back.
+    FilterShut
     /// Closes what is open, the innermost first.
     Escape
     Dark
@@ -218,6 +220,8 @@ pub struct State {
     pub wall: rocketchat.view.Wall = rocketchat.view.Wall.new()
     /// This app is the one in front.
     pub active: bool = true
+    /// Messages came to the open room that the person could not see.
+    priv away: bool = false
     /// The window shows this server, and not another.
     pub shown: bool = true
     /// The notifications that may still show, by room.
@@ -243,7 +247,7 @@ pub struct State {
     priv seeks: u64 = 0
     /// The composer takes the focus at the next message.
     priv to_composer: bool = false
-    /// Drafts of the rooms that are not open.
+    /// Drafts of the rooms and threads that are not open, by the id of the room, and of the thread after a space.
     priv drafts: Map<str, str> = []
     /// What was in the composer before an edit took its place.
     priv aside: str = ""
@@ -522,6 +526,8 @@ priv fn hear(mut s: State, told: rocketchat.desk.Told) {
     // The room can be gone, or a new one ready.
     moved(mut s, room, thread, look)
     refresh(mut s)
+    // The room the switcher was on can be gone.
+    if s.menu is .Jump { text, room } { let text = text.clone(); if !s.found(text).any({ r => r.id == room }) { s.menu = jump_to(s, text) } }
     go(mut s)
 }
 
@@ -591,7 +597,12 @@ priv fn moved(mut s: State, room: str, thread: str, was: Bare) {
         close_menus(mut s)
         s.seeking = ""
     }
-    if s.store.screen.thread != thread { s.reply = rocketchat.editor.Editor.new(); s.reply_quoting = ""; s.thread_feed = rocketchat.feed.Feed.new() }
+    if s.store.screen.thread != thread {
+        // Half a reply waits for its thread like half a message for its room.
+        if !thread.is_empty() { s.drafts.insert("$room $thread", s.reply.text.clone()) }
+        s.reply = rocketchat.editor.Editor.new()
+        if !s.store.screen.thread.is_empty() { s.reply.set(s.drafts.lookup("${s.store.screen.room} ${s.store.screen.thread}") ?? "") }
+        s.reply_quoting = ""; s.thread_feed = rocketchat.feed.Feed.new() }
 }
 
 priv fn intend(mut s: State, intent: rocketchat.model.Intent) {
@@ -807,11 +818,17 @@ priv fn begin_ask(mut s: State) {
 pub fn State.hurries(s: State) -> bool { if s.begins is .Some(b) { b.ask_at > 0 } else { false } }
 
 /// Leads to a message of the shelf: in its thread, or in the room, whose older pages load on the way.
-priv fn go_to_message(mut s: State, id: str) {
+priv fn go_to_message(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
     let found: Option<rocketchat.model.Message> = .None
     for m in s.store.screen.shelved.messages { if m.id == id { found = .Some(m.clone()) } }
     let .Some(m) = found else { return }
-    if !m.in_room { intend(mut s, .OpenThread { room: m.room.clone(), message: m.thread.clone() }); return }
+    if !m.in_room {
+        intend(mut s, .OpenThread { room: m.room.clone(), message: m.thread.clone() })
+        // The list that had the keyboard is gone.
+        s.in_thread = true
+        s.write(mut cmds)
+        return
+    }
     s.seeking = id.clone()
     s.seeks = SEEKS
 }
@@ -913,7 +930,13 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.side_at = std.num.clamp(std.num.min(s.side_at, end) + dy, 0.0, end)
         }
         .ToEnd { thread } => if thread { s.thread_feed.to_end() } else { s.seeking = ""; s.feed.to_end() }
-        .Pick { message } => { s.no_offers = true; s.picked = if s.picked == message { "" } else { message }; s.doomed = "" }
+        // An empty one is a press beside every message.
+        .Pick { message } => {
+            if message != s.more_of { no_more(mut s) }
+            if message.is_empty() { s.picked = ""; s.doomed = ""; s.write(mut cmds); return }
+            s.no_offers = true; s.picked = if s.picked == message { "" } else { message }
+            s.doomed = ""
+        }
         .StartEdit { message } => if s.message(message) is .Some(m) {
             if s.editing.is_empty() { s.aside = s.draft.text.clone() }
             s.draft.set(m.text)
@@ -934,6 +957,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.filter = ""
             s.side_room = ""
         }
+        .FilterShut => { act(mut s, .Filter { text: "" }, mut cmds); s.write(mut cmds) }
         .Escape => escape(mut s, mut cmds)
         .Dark => s.dark = !s.dark
         .Open { menu } => open_menu(mut s, menu, mut cmds)
@@ -963,7 +987,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .ShelfText { text } => s.shelf_text = text
         .ShelfGo => if s.store.screen.shelf is .Found { let room = s.store.screen.room.clone(); let text = s.shelf_text.clone(); intend(mut s, .Search { room, text }) }
-        .GoTo { message } => go_to_message(mut s, message)
+        .GoTo { message } => go_to_message(mut s, message, mut cmds)
         .Begin => {
             if s.begins.is_some() { s.begins = .None; s.write(mut cmds); return }
             close_menus(mut s)
@@ -1001,10 +1025,15 @@ pub fn State.look_around(mut s: State) {
     let t = s.store.screen.timeline
     if t.more && !t.loading && !t.broken && !t.messages.is_empty() && s.feed.nears_top() { intend(mut s, .LoadOlder { room: room.clone() }) }
     // Nobody reads a window that is behind another app, or a server that does not show.
-    if s.active && s.shown && s.feed.follows && s.store.room(room) is .Some(r) {
+    if !s.active || !s.shown { s.away = true; return }
+    if s.feed.follows && s.store.room(room) is .Some(r) {
         let unread = r.unread > 0 || r.mentions > 0 || r.alert
         unnotify(mut s, room)
-        if unread { intend(mut s, .MarkRead { room }) }
+        if unread {
+            if s.away { s.store.mark_new() }
+            intend(mut s, .MarkRead { room })
+        }
+        s.away = false
     }
 }
 
