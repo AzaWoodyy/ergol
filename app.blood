@@ -184,6 +184,8 @@ pub struct State {
     pub account: Option<rocketchat.desk.Account> = .None
     /// The server has said yes to this sign-in.
     pub signed_in: bool = false
+    /// The server ended a sign-in that worked.
+    pub ended: bool = false
     pub form: Form = Form {}
     pub draft: rocketchat.editor.Editor = rocketchat.editor.Editor.new()
     pub reply: rocketchat.editor.Editor = rocketchat.editor.Editor.new()
@@ -269,6 +271,8 @@ pub struct State {
     priv late: bool = false
     /// When to ask again who is signed in, or 0.
     priv ask_me_at: i64 = 0
+    /// The same for the list of rooms.
+    priv ask_rooms_at: i64 = 0
     priv typing_at: i64 = 0
     /// Tells this run's messages from those of every other client.
     priv salt: str = ""
@@ -313,7 +317,9 @@ pub fn State.enter(mut s: State, sign_in: rocketchat.keychain.SignIn, guest: boo
     s.count += 1
     s.guest = guest
     s.signed_in = false
+    s.ended = false
     s.ask_me_at = 0
+    s.ask_rooms_at = 0
     s.store = rocketchat.store.Store.new(sign_in.server)
     let account = rocketchat.desk.Account { number: s.count * SLOTS + s.slot, server: sign_in.server.clone(), user: sign_in.user.clone(), token: sign_in.token.clone() }
     s.account = .Some(account.clone())
@@ -409,10 +415,12 @@ priv fn take_back(mut s: State, id: str) {
     intend(mut s, .Discard { room: m.room.clone(), message: id.clone() })
 }
 
-priv fn leave(mut s: State, why: str) {
+priv fn leave(mut s: State, why: str, keep_token: bool = false) {
     s.keep()
     s.errands.push(.Stop)
-    if s.account is .Some(a) { s.form = Form { server: a.server.clone(), user: a.user.clone(), trouble: why.clone() } }
+    if s.account is .Some(a) { s.form = Form { server: a.server.clone(), user: a.user.clone(), trouble: why.clone(), token: if keep_token { a.token.clone() } else { "" } } }
+    s.ended = s.signed_in && !why.is_empty()
+    s.ask_rooms_at = 0
     s.account = .None
     s.signed_in = false
     s.store = rocketchat.store.Store.new("")
@@ -586,23 +594,25 @@ priv fn hear(mut s: State, told: rocketchat.desk.Told) {
             }
             // A saved sign-in has worked before, so only a clear no of the server ends it.
             .Refused { job: .Me, why } => {
-                if s.form.busy { leave(mut s, "La connexion a échoué : $why."); return }
+                if s.form.busy { leave(mut s, "La connexion a échoué : $why.", true); return }
                 s.ask_me_at = s.now + 10_000
             }
-            .Offline { why } if s.form.busy => { leave(mut s, why); return }
+            // The token may be right, and the server shows it only once.
+            .Offline { why } if s.form.busy => { leave(mut s, why, true); return }
             _ => {}
         }
     }
     if told.news is .SignedOut { why } {
         // The saved token is of no use any more.
         forget_me(mut s)
-        leave(mut s, why)
+        leave(mut s, if s.form.busy { "Le serveur refuse ce jeton. Vérifie-le, ou crées-en un autre." } else { why })
         return
     }
     match told.news {
         .Picture { url, side, w, h, rgba } => { let key = picture_key(url, side); if s.coming(key) { s.errands.push(.Load { key, w, h, rgba: rgba.clone() }) }; return }
         .Refused { job: .Picture { url, side }, .. } => { let key = picture_key(url, side); if s.coming(key) { s.pictures.insert(key, .Missing) }; return }
         .Alert { alert } => { notify(mut s, alert); return }
+        .Refused { job: .Rooms, .. } => s.ask_rooms_at = s.now + 10_000
         .Refused { job: .Create { .. }, .. } => if std.mem.take(mut s.begins) is .Some(b) { b.busy = false; s.begins = .Some(b) }
         .Saved { path, .. } => s.errands.push(.Reveal { path: path.clone() })
         // What did not come while the link was down may come now.
@@ -969,6 +979,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.keep()
             begin_ask(mut s)
             if s.ask_me_at > 0 && s.now >= s.ask_me_at { s.ask_me_at = 0; s.store.jobs.push(.Me) }
+            if s.ask_rooms_at > 0 && s.now >= s.ask_rooms_at { s.ask_rooms_at = 0; s.store.jobs.push(.Rooms) }
         }
         .Do { intent } => {
             no_more(mut s)

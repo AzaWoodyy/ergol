@@ -15,6 +15,9 @@ priv const QUIET_MS: u64 = 20_000
 priv const DEAD_MS: u64 = 35_000
 priv const HANDSHAKE_MS: u64 = 15_000
 priv const SEND_MS: u64 = 5_000
+/// A link that lived less than this counts as one more failed try, or a server that drops each one would get a new one
+/// every other second.
+priv const STEADY_MS: u64 = 30_000
 
 /// The wait before try number `tries`, in milliseconds: half of it fixed, half by chance, so that a server that comes
 /// back does not meet all its clients at once.
@@ -128,7 +131,8 @@ priv fn talk(session: rocketchat.web.Obj, a: rocketchat.desk.Account, orders: st
             .Connected => say(line, rocketchat.ddp.login("login", a.token), orders)?
             .Refused => return .Cut { why: "Le serveur parle une autre version du protocole." }
             .Result { id, error, .. } => if id == "login" {
-                if error == "403" { return .SignedOut }
+                // 401 is for a token that no longer is, 403 for one that may no longer.
+                if error == "401" || error == "403" { return .SignedOut }
                 if !error.is_empty() { return .Cut { why: "Le serveur refuse la connexion pour l’instant." } }
                 for (id, stream, key) in streams { say(line, rocketchat.ddp.subscribe(id, stream, key), orders)? }
             }
@@ -140,7 +144,10 @@ priv fn talk(session: rocketchat.web.Obj, a: rocketchat.desk.Account, orders: st
                     desk.tell(a.number, .Live)
                 } } }
             }
-            .Gone { id, .. } => for (own, _, _) in streams { if own == id { return .Cut { why: "Le serveur a refusé un abonnement." } } }
+            .Gone { id, .. } => for (own, stream, _) in streams { if own == id {
+                // Those of a person are for that person alone.
+                return .Cut { why: if stream == "stream-notify-user" { "Cet identifiant ne va pas avec ce jeton. Prends celui que le serveur affiche avec le jeton, pas ton nom d’utilisateur." } else { "Le serveur a refusé un abonnement." } }
+            } }
             .Event { stream, key, args } => for n in move news(stream, key, args, a.user) { desk.tell(a.number, n) }
             .Pong | .Other => {}
         }
@@ -162,8 +169,9 @@ pub fn run(session: rocketchat.web.Obj, orders: std.sync.Channel<Order>, desk: r
         }
         desk.tell(a.number, .Connecting)
         let lived = false
+        let begun = std.sys.Clock.now()
         let end = talk(session, a, orders, desk, mut rooms, mut lived) catch { rocketchat.web.Trouble.Stopped if orders.is_closed() => .Closed, e => .Cut { why: sentence(e.why()) } }
-        if lived { tries = 0 }
+        if lived && std.sys.Clock.now() - begun > STEADY_MS * 1_000_000 { tries = 0 }
         let wait: u64 = 0
         match end {
             .Closed => return

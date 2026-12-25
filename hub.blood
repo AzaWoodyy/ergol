@@ -45,7 +45,7 @@ priv fn Hub.renew(mut h: Hub, index: u64) {
 /// Makes room for one more server and shows its sign-in form. False when the window is full.
 pub fn Hub.add(mut h: Hub) -> bool {
     // An empty form is there already.
-    if h.servers.find_index({ s => s.account.is_none() }) is .Some(i) { h.go(i); return true }
+    if h.servers.find_index({ s => s.account.is_none() && !s.ended }) is .Some(i) { h.go(i); return true }
     let .Some(slot) = h.free() else { return false }
     let s = rocketchat.app.State.new(h.salt, slot, h.made)
     h.made += 1
@@ -130,7 +130,9 @@ pub fn Hub.look(mut h: Hub, now: i64, active: bool) {
 priv fn Hub.list(mut h: Hub) {
     let tabs = h.servers.map { s =>
         let (n, some) = s.waiting()
-        rocketchat.app.Tab { server: if s.account is .Some(a) { a.server.clone() } else { "" }, link: s.store.screen.link, badge: rocketchat.app.badge(n, some) }
+        // One whose sign-in ended says so, also from the back.
+        if s.ended { rocketchat.app.Tab { server: s.form.server.clone(), link: .SignedOut, badge: "!" } }
+        else { rocketchat.app.Tab { server: if s.account is .Some(a) { a.server.clone() } else { "" }, link: s.store.screen.link, badge: rocketchat.app.badge(n, some) } }
     }
     let dark = h.servers[h.at].dark
     for i in 0..h.servers.len() {

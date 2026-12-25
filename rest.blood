@@ -61,6 +61,9 @@ pub fn call(job: rocketchat.store.Job) -> Call {
     }
 }
 
+/// Whether it fills the conversation. The others can wait, and never hold these.
+pub fn is_talk(job: rocketchat.store.Job) -> bool { match job { .Page { .. } | .Sync { .. } | .Thread { .. } | .Root { .. } => true, _ => false } }
+
 /// Whether a person waits to see this happen.
 pub fn is_deed(job: rocketchat.store.Job) -> bool { match job { .Send { .. } | .Edit { .. } | .Delete { .. } | .React { .. } | .Pin { .. } | .Star { .. } | .Direct { .. } | .Join { .. } | .Create { .. } | .Unhide { .. } => true, _ => false } }
 
@@ -116,7 +119,9 @@ priv enum Answer {
 priv fn request(a: rocketchat.desk.Account, c: Call) -> rocketchat.web.Request {
     let url = "${a.server}/api/v1/${c.endpoint}${if c.query.is_empty() { "" } else { "?" }}${c.query}"
     let r = rocketchat.web.Request { url, headers: [("X-User-Id", a.user.clone()), ("X-Auth-Token", a.token.clone())] }
-    if !c.body.is_empty() { r.method = "POST"; r.headers.push(("Content-Type", "application/json")); r.body = std.bytes.of_str(c.body) }
+    // A read that does not answer holds those behind it.
+    if c.body.is_empty() { r.secs = 12 }
+    else { r.method = "POST"; r.headers.push(("Content-Type", "application/json")); r.body = std.bytes.of_str(c.body) }
     r
 }
 

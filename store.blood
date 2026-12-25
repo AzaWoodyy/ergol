@@ -97,6 +97,8 @@ priv const KEPT: u64 = 20
 /// Events may cross on their way, so a catch-up starts this long before the last one heard.
 priv const OVERLAP_MS: i64 = 10_000
 
+priv const NO_ROOMS: str = "Les conversations n’ont pas pu être chargées"
+
 priv struct Kept {
     timeline: rocketchat.model.Timeline = rocketchat.model.Timeline {}
     /// The link was down since this time, so later messages may be missing. 0 when nothing is.
@@ -121,7 +123,7 @@ pub struct Store {
     priv left: Vec<str> = []
     /// The same as [[Kept.since]], for the open room.
     priv since: i64 = 0
-    /// The server's time of the newest message known.
+    /// The server's time of the newest message the link brought, or of the first page.
     priv heard: i64 = 0
     /// Our own messages the server has not confirmed. They outlive a closed room or thread.
     priv unsent: Vec<rocketchat.model.Message> = []
@@ -133,6 +135,8 @@ pub struct Store {
     /// Those that failed. They count as asked until the person starts over, or each letter would ask again.
     priv unmet: Vec<str> = []
     priv met_all: bool = false
+    /// Why the link does not come up, as the notice told it, or "".
+    priv trouble: str = ""
     /// A room to open once its seat is here, or "".
     priv heading: str = ""
 }
@@ -456,7 +460,8 @@ priv fn reshelve(mut s: Store, m: rocketchat.model.Message) {
 /// A message as the server has it now.
 priv fn take(mut s: Store, move m: rocketchat.model.Message) {
     reshelve(mut s, m)
-    if m.at > s.heard { s.heard = m.at }
+    // Ours comes by REST too, which tells nothing of the link: it may be dead and nobody knows yet.
+    if m.at > s.heard && m.author.id != s.screen.me.id { s.heard = m.at }
     s.unsent.retain { o => o.id != m.id }
     if !s.screen.thread.is_empty() && (m.thread == s.screen.thread || m.id == s.screen.thread) { put(mut s.screen.replies, m.clone()) }
     if !m.in_room { return }
@@ -499,7 +504,7 @@ priv fn refused(mut s: Store, job: Job, why: str) {
         .Save { url, .. } => { s.screen.saving.retain { u => u != url }; s.screen.notice = "Le fichier n’a pas été enregistré : $why" }
         .Page { room, .. } | .Sync { room, .. } => if room == s.screen.room { s.screen.timeline.loading = false; s.screen.timeline.broken = true }
         .Thread { thread, .. } => if thread == s.screen.thread { s.screen.replies.loading = false; s.screen.replies.broken = true }
-        .Rooms => s.screen.notice = "Les conversations n’ont pas pu être chargées : $why"
+        .Rooms => s.screen.notice = "$NO_ROOMS : $why"
         .Edit { .. } => s.screen.notice = "Le message n’a pas été modifié : $why"
         .React { .. } => s.screen.notice = "La réaction a été refusée : $why"
         .Delete { .. } => s.screen.notice = "Le message n’a pas été supprimé : $why"
@@ -553,10 +558,16 @@ priv fn down(mut s: Store, link: rocketchat.model.Link) {
 pub fn Store.hear(mut s: Store, move news: News, now: i64) {
     match move news {
         .Connecting => s.screen.link = .Connecting
-        .Offline { .. } => down(mut s, .Offline)
+        .Offline { why } => {
+            down(mut s, .Offline)
+            // Without any room yet, the reason is all there is to show.
+            if !s.screen.ready && s.trouble != why { s.trouble = why.clone(); s.screen.notice = why }
+        }
         .SignedOut { why } => { down(mut s, .SignedOut); s.screen.notice = why }
         .Live => {
             s.screen.link = .Live
+            if s.screen.notice == s.trouble { s.screen.notice = "" }
+            s.trouble = ""
             s.jobs.push(.Me)
             s.jobs.push(.Rooms)
             s.jobs.push(.Presences)
@@ -572,6 +583,7 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             for seat in move seats { s.seats.insert(seat.room.clone(), seat) }
             for place in move places { s.places.insert(place.room.clone(), place) }
             s.screen.ready = true
+            if s.screen.notice.starts_with(NO_ROOMS) { s.screen.notice = "" }
             shut_lost(mut s)
             arrange(mut s)
             // A new room whose seat came while the link was down.
@@ -627,7 +639,9 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             arrange(mut s)
         }
         .Page { room, messages, more } => {
-            for m in messages { if m.at > s.heard { s.heard = m.at }; s.unsent.retain { o => o.id != m.id } }
+            // Later pages come while the link may be dead, so they do not tell what it brought.
+            if s.heard == 0 && !messages.is_empty() { s.heard = messages[messages.len() - 1].at }
+            for m in messages { s.unsent.retain { o => o.id != m.id } }
             if room == s.screen.room {
                 let known = std.mem.replace(mut s.screen.timeline, rocketchat.model.Timeline {})
                 s.screen.timeline = join(known, messages, more)

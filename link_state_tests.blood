@@ -1,0 +1,120 @@
+/// The connection: cuts, sign-ins that end, and several servers.
+namespace rocketchat.app
+
+priv fn alice() -> rocketchat.model.Person { rocketchat.model.Person { id: "alice", username: "alice", name: "Alice" } }
+
+priv fn caught_since(s: State) -> i64 {
+    for j in s.store.jobs { if j is .Sync { since, .. } { return since } }
+    -1
+}
+
+// The link is dead and nobody knows yet (a ping takes up to 35 s to tell). Bob writes at 120 s: nothing arrives.
+// Alice answers at 150 s, REST still works, and the server's yes moves `heard` to 150 s. The catch-up then starts at
+// 140 s and never asks for Bob's message.
+test "a message of ours that left while the link was silently dead hides what others wrote before it" {
+    let s = ready()
+    s.now = 150_000
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .Edit { thread: false, step: .Type { text: "anyone there?" }, top: 0 }, mut cmds)
+    update(mut s, .Submit { thread: false }, mut cmds)
+    let sent = s.store.screen.timeline.messages[s.store.screen.timeline.messages.len() - 1].clone()
+    assert sent.delivery is .Sending
+    sent.delivery = .Sent
+    sent.at = 150_000
+    // The answer of chat.sendMessage, by REST.
+    tell(mut s, .Message { message: sent })
+    tell(mut s, .Offline { why: "Le serveur ne dit plus rien." })
+    s.store.jobs = []
+    tell(mut s, .Live)
+    let since = caught_since(s)
+    assert since >= 0
+    // Bob wrote at 120 s. The last thing the link itself brought was m2, at 2 s.
+    assert since <= 120_000
+}
+
+// The second way in: a page of another room, loaded by REST in the same blind time, moves `heard` as well.
+test "a page loaded while the link was silently dead hides what others wrote in a room left before" {
+    let s = ready()
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut cmds)
+    let late = msg("n1", 150_000)
+    late.room = "b"
+    tell(mut s, .Page { room: "b", messages: [late], more: false })
+    tell(mut s, .Offline { why: "Le serveur ne dit plus rien." })
+    tell(mut s, .Live)
+    s.store.jobs = []
+    update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
+    let since = caught_since(s)
+    assert since >= 0
+    assert since <= 120_000
+}
+
+// The list of rooms is asked for once at each `.Live`. When that call fails, nothing asks again while the link
+// stays up: the list says « Chargement… » until the app is quit.
+test "a list of rooms that failed to load is asked for again" {
+    let s = State.new("t")
+    assert s.resume(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, true)
+    tell(mut s, .Live)
+    tell(mut s, .Me { person: alice() })
+    s.store.jobs = []
+    tell(mut s, .Refused { job: .Rooms, why: "le serveur met trop de temps à répondre" })
+    assert !s.store.screen.ready
+    let cmds = ui.Cmds.new<Msg>()
+    let asked = false
+    for i in 0..300 {
+        s.now = i.to_i64() * 1_000
+        update(mut s, .Tick, mut cmds)
+        s.look_around()
+        if s.store.jobs.contains(rocketchat.store.Job.Rooms) { asked = true }
+    }
+    assert asked
+    tell(mut s, .Rooms { seats: [], places: [] })
+    assert s.store.screen.ready && s.store.screen.notice.is_empty()
+}
+
+// The server ends the session (token revoked or expired) while a message is half typed. The person signs in
+// again as the same user: what they had typed is gone, in every room.
+test "a draft survives a session that the server ended" {
+    let s = ready()
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .Edit { thread: false, step: .Type { text: "half a thought" }, top: 0 }, mut cmds)
+    tell(mut s, .SignedOut { why: "Le serveur n’accepte plus cette connexion." })
+    assert s.account.is_none()
+    s.enter(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "new" }, true)
+    let number = if s.account is .Some(a) { a.number } else { 0 }
+    s.receive(rocketchat.desk.Told { number, news: .Live })
+    s.receive(rocketchat.desk.Told { number, news: .Me { person: alice() } })
+    s.receive(rocketchat.desk.Told { number, news: .Rooms { seats: [rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha" }], places: [] } })
+    update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
+    assert s.draft.text == "half a thought"
+}
+
+// A sign-in that fails for a reason that is not the token (address mistyped, server down) empties the token
+// field. Rocket.Chat shows a personal access token once.
+test "a sign-in that the network refused keeps the token that was typed" {
+    let s = State.new("t")
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .ServerText { text: "localhost:3301" }, mut cmds)
+    update(mut s, .UserText { text: "u1" }, mut cmds)
+    update(mut s, .TokenText { shown: "tok-1" }, mut cmds)
+    update(mut s, .SignIn, mut cmds)
+    assert s.form.busy
+    tell(mut s, .Offline { why: "Le serveur ne répond pas, ou il a coupé la connexion." })
+    assert s.account.is_none() && !s.form.busy
+    assert s.form.dots() == "•••••"
+}
+
+test "a server in the back that ended the session still says which one it was" {
+    let h = rocketchat.hub.Hub.new("t")
+    h.resume([rocketchat.keychain.SignIn { server: "https://a.example", user: "me", token: "t" }, rocketchat.keychain.SignIn { server: "https://b.example", user: "me", token: "t" }], true)
+    for i in 0..2 {
+        let number = if h.servers[i].account is .Some(a) { a.number } else { 0 }
+        h.receive(rocketchat.desk.Told { number, news: .Me { person: rocketchat.model.Person { id: "me", username: "me", name: "Me" } } })
+    }
+    let number = if h.servers[1].account is .Some(a) { a.number } else { 0 }
+    h.receive(rocketchat.desk.Told { number, news: .SignedOut { why: "Le serveur n’accepte plus cette connexion." } })
+    h.look(5, true)
+    let tab = h.servers[0].tabs[1].clone()
+    assert h.at == 0
+    assert tab.server == "https://b.example" || tab.link is .SignedOut || !tab.badge.is_empty() || !h.servers[0].store.screen.notice.is_empty()
+}

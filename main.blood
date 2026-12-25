@@ -182,7 +182,8 @@ priv const READS: u64 = 0
 priv const WRITES: u64 = 1
 priv const PICTURES: u64 = 2
 priv const TRANSFERS: u64 = 3
-priv const LANES: u64 = 4
+priv const LISTS: u64 = 4
+priv const LANES: u64 = 5
 
 /// Sends what the state asks of the network. Each kind of work has a lane of its own, so a page that loads or a large
 /// file delays no message.
@@ -194,7 +195,7 @@ priv fn send_out(mut s: app.State, lanes: Vec<std.sync.Channel<rest.Task>>, orde
         let lane = match job {
             .Picture { .. } => PICTURES
             .Save { .. } | .Upload { .. } => TRANSFERS
-            _ => if rocketchat.rest.is_deed(job) { WRITES } else { READS }
+            _ => if rocketchat.rest.is_deed(job) { WRITES } else if rocketchat.rest.is_talk(job) { READS } else { LISTS }
         }
         let _ = lanes[s.slot * LANES + lane].send(task)
     }
@@ -220,7 +221,7 @@ pub fn main() -> u8 {
             let running: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
             for slot in 0..rocketchat.app.SLOTS {
                 running.push_linear(fork { rocketchat.link.run(session, orders[slot], table) })
-                for lane in [READS, WRITES] { running.push_linear(fork { rocketchat.rest.run(session, lanes[slot * LANES + lane], table) }) }
+                for lane in [READS, WRITES, LISTS] { running.push_linear(fork { rocketchat.rest.run(session, lanes[slot * LANES + lane], table) }) }
                 for lane in [PICTURES, TRANSFERS] { running.push_linear(fork { rocketchat.files.run(session, lanes[slot * LANES + lane], table) }) }
             }
             let r = ui.app.Runner.open<ui.app.Main, app.Msg>()
