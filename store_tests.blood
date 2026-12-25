@@ -256,3 +256,63 @@ test "a file is saved once at a time, and only one of the server" {
     s.hear(.Refused { job: .Save { url: "/file-upload/1/a", path: "/tmp/a" }, why: "no room" }, 0)
     assert s.screen.saving.is_empty() && s.screen.notice.contains("no room")
 }
+
+test "a list beside the room stays true, and a late one is not shown" {
+    let s = ready()
+    s.ask(.OpenShelf { shelf: .Starred }, 0, "")
+    assert s.jobs == [Job.Starred { room: "a" }] && s.screen.shelved.loading
+    let star = msg("m1", 100_000)
+    star.starred = true
+    s.hear(.Shelved { room: "a", shelf: .Starred, text: "", messages: [star.clone()] }, 0)
+    assert ids(s.screen.shelved) == "m1"
+    let other = msg("m2", 200_000)
+    other.starred = true
+    s.hear(.Message { message: other }, 0)
+    s.hear(.Message { message: msg("m1", 100_000) }, 0)
+    assert ids(s.screen.shelved) == "m2"
+    s.ask(.Search { room: "a", text: " one " }, 0, "")
+    s.ask(.Search { room: "a", text: "two" }, 0, "")
+    s.hear(.Shelved { room: "a", shelf: .Found, text: "one", messages: [msg("old", 1)] }, 0)
+    s.hear(.Shelved { room: "a", shelf: .Starred, text: "", messages: [star] }, 0)
+    assert s.screen.shelved.loading && s.screen.shelved.messages.is_empty()
+    s.hear(.Shelved { room: "a", shelf: .Found, text: "two", messages: [msg("m2", 200_000)] }, 0)
+    s.hear(.Removed { room: "a", message: "m2" }, 0)
+    assert s.screen.shelved.messages.is_empty() && !s.screen.shelved.loading
+}
+
+test "a new talk opens once its seat is here, whichever comes first" {
+    let s = ready()
+    s.ask(.StartDirect { username: "chloe" }, 0, "")
+    assert s.jobs == [Job.Direct { username: "chloe" }]
+    s.hear(.Ready { room: "d" }, 0)
+    assert s.screen.room == "a"
+    s.hear(.Seat { seat: seat("d", 0, .Direct) }, 0)
+    assert s.screen.room == "d"
+    s.hear(.Seat { seat: seat("e") }, 0)
+    assert s.screen.room == "d"
+    s.hear(.Ready { room: "e" }, 0)
+    assert s.screen.room == "e"
+}
+
+test "a hidden talk comes back before it opens" {
+    let s = ready()
+    let hidden = seat("d", 0, .Direct)
+    hidden.open = false
+    s.hear(.Seat { seat: hidden.clone() }, 0)
+    s.hear(.Ready { room: "d" }, 0)
+    assert s.jobs == [Job.Unhide { room: "d", kind: .Direct }] && s.screen.room == "a"
+    hidden.open = true
+    s.hear(.Seat { seat: hidden }, 0)
+    assert s.screen.room == "d"
+}
+
+test "only the answer to the last text typed counts" {
+    let s = ready()
+    s.ask(.FindAnyone { text: "ch" }, 0, "")
+    s.ask(.FindAnyone { text: "chl" }, 0, "")
+    let chloe = rocketchat.model.Person { id: "u3", username: "chloe", name: "Chloé" }
+    s.hear(.Anyone { text: "ch", people: [chloe.clone(), chloe.clone()], rooms: [] }, 0)
+    assert s.screen.reach.loading && s.screen.reach.people.is_empty()
+    s.hear(.Anyone { text: "chl", people: [chloe], rooms: [] }, 0)
+    assert s.screen.reach.people.len() == 1
+}

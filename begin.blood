@@ -1,0 +1,56 @@
+/// The page where a talk or a room starts.
+namespace rocketchat.view
+
+priv const BEGIN_W: f32 = 520.0
+
+pub fn begin_id() -> ui.Id { ui.key("root").child("begin").child("in").child("find") }
+
+priv fn begin(s: rocketchat.app.State, b: rocketchat.app.Beginning, l: rocketchat.look.Look, mut v: ui.View<rocketchat.app.Msg>) {
+    let sc = s.store.screen
+    v.scroll("begin", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("in", ui.Box { w: .Fixed(BEGIN_W), gap: 10.0, pad: ui.Insets.all(SIDE) }) { mut v =>
+            v.row("head", ui.Box { align: .Center }) { mut v =>
+                v.row("n", ui.Box { w: .Fill }) { mut v => words(mut v, "t", "Start a talk", 18.0, ui.FACE_SEMIBOLD, l.ink) }
+                small(mut v, l, "close", "Close", l.muted, .Begin)
+            }
+            if !sc.notice.is_empty() { words(mut v, "notice", sc.notice, 13.0, ui.FACE_REGULAR, l.bad) }
+            let st = field_style(mut v, l, "find", b.text)
+            v.field("find", "Name of a person or of a channel", b.text, ui.FieldSpec { style: st }) { move text => .BeginEdit { step: .Text { text } } }
+            reach(s, b, l, mut v)
+            rule(mut v, "rule", l.line)
+            words(mut v, "new", "Create a room", 16.0, ui.FACE_SEMIBOLD, l.ink)
+            let st = field_style(mut v, l, "name", b.name)
+            v.field("name", "Its name, without spaces", b.name, ui.FieldSpec { style: st }) { move text => .BeginEdit { step: .Name { text } } }
+            v.on_key(.Enter, ui.Mods {}, .BeginGo)
+            v.row("kind", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                small(mut v, l, "open", "Channel, open to all", if b.private { l.muted } else { l.accent }, .BeginEdit { step: .Private { on: false } })
+                small(mut v, l, "private", "Private group", if b.private { l.accent } else { l.muted }, .BeginEdit { step: .Private { on: true } })
+            }
+            if b.chosen.is_empty() { words(mut v, "who", "Find people above and press “Add” to invite them.", 13.0, ui.FACE_REGULAR, l.muted) }
+            for p in b.chosen { person_row(mut v, l, p, "Take off", .Some(.BeginEdit { step: .Pick { person: p.clone() } }), BEGIN_W - 2.0 * SIDE) }
+            v.row("go", ui.Box {}) { mut v => strong(mut v, l, "b", "Create", .BeginGo) }
+        }
+    }
+}
+
+/// What the server found for the text.
+priv fn reach(s: rocketchat.app.State, b: rocketchat.app.Beginning, l: rocketchat.look.Look, mut v: ui.View<rocketchat.app.Msg>) {
+    let r = s.store.screen.reach
+    if b.text.trim().is_empty() { return }
+    if r.loading || b.ask_at > 0 { words(mut v, "wait", "Looking…", 13.0, ui.FACE_REGULAR, l.muted); return }
+    if r.people.is_empty() && r.rooms.is_empty() { words(mut v, "none", "Nobody, and no channel you are not in yet, has this name.", 13.0, ui.FACE_REGULAR, l.muted) }
+    v.col("reach", ui.Box { gap: 6.0 }) { mut v =>
+        for p in r.people {
+            v.row("r:${p.id}", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                v.row("who", ui.Box { w: .Fill }) { mut v => person_row(mut v, l, p, "Write", .Some(.Do { intent: .StartDirect { username: p.username.clone() } }), BEGIN_W - 110.0) }
+                small(mut v, l, "add", if b.chosen.any({ c => c.id == p.id }) { "Take off" } else { "Add" }, l.accent, .BeginEdit { step: .Pick { person: p.clone() } })
+            }
+        }
+        for c in r.rooms {
+            v.row("c:${c.id}", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                v.row("n", ui.Box { w: .Fill }) { mut v => line(mut v, "t", "# ${c.name}", BEGIN_W - 150.0, 14.0, ui.FACE_REGULAR, l.ink) }
+                small(mut v, l, "join", "Join", l.ink, .Do { intent: .Join { room: c.id.clone() } })
+            }
+        }
+    }
+}

@@ -201,6 +201,15 @@ pub fn ids(v: std.json.Value, key: str) -> Vec<str> { each(v, key) { e => .Some(
 
 pub fn people(v: std.json.Value, key: str) -> Vec<rocketchat.model.Person> { each(v, key) { u => .Some(person(u)) } }
 
+/// Rooms that the person has no seat in.
+pub fn rooms(v: std.json.Value, key: str) -> Vec<rocketchat.model.Room> {
+    each(v, key) { r =>
+        let id = text(r, "_id")
+        let label = text(r, "fname")
+        if kind(text(r, "t")) is .Some(kind) && !id.is_empty() { .Some(rocketchat.model.Room { id, kind, name: if label.is_empty() { text(r, "name") } else { label } }) } else { .None }
+    }
+}
+
 priv fn item(v: std.json.Value, i: u64) -> str { if v.at_view(i) is .Some(f) { f.as_str() ?? "" } else { "" } }
 
 /// The realtime link tells a presence as a list: id, username, a number, a status text and the name.

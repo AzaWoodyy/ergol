@@ -21,6 +21,18 @@ pub enum Job {
     React { message: str, emoji: str, on: bool }
     /// The people of a room whose name holds `text`.
     People { room: str, kind: rocketchat.model.RoomKind, text: str }
+    Search { room: str, text: str }
+    Pinned { room: str }
+    Starred { room: str }
+    Pin { message: str, on: bool }
+    Star { message: str, on: bool }
+    /// The people and the channels of the server whose name holds `text`.
+    Anyone { text: str }
+    Direct { username: str }
+    Join { room: str }
+    Create { name: str, private: bool, usernames: Vec<str> }
+    /// Puts a room the person had hidden back in their list.
+    Unhide { room: str, kind: rocketchat.model.RoomKind }
     /// The pixels of a picture on the server, no more than `side` in width and in height.
     Picture { url: str, side: u64 }
     Save { url: str, path: str }
@@ -48,6 +60,11 @@ pub enum News {
     Presences { people: Vec<rocketchat.model.Person> }
     /// `all` when the room has no others.
     People { room: str, people: Vec<rocketchat.model.Person>, all: bool }
+    /// What was asked for `shelf`, with `text` when it was a search.
+    Shelved { room: str, shelf: rocketchat.model.Shelf, text: str, messages: Vec<rocketchat.model.Message> }
+    Anyone { text: str, people: Vec<rocketchat.model.Person>, rooms: Vec<rocketchat.model.Room> }
+    /// The person can go in this room now.
+    Ready { room: str }
     Seat { seat: rocketchat.wire.Seat }
     Place { place: rocketchat.wire.Place }
     RoomGone { room: str }
@@ -110,6 +127,8 @@ pub struct Store {
     /// What [[Job.People]] was asked for in the open room, and whether it told them all.
     priv sought: Vec<str> = []
     priv met_all: bool = false
+    /// A room to open once its seat is here, or "".
+    priv heading: str = ""
 }
 
 pub fn Store.new(server: str) -> Store { Store { screen: rocketchat.model.Screen { server: server.clone(), link: .Connecting } } }
@@ -222,11 +241,14 @@ priv fn open(mut s: Store, room: str) {
         }
     }
     s.left.retain { r => r != room }
+    s.heading = ""
     s.screen.room = room.clone()
     s.screen.read_to = if seat.unread > 0 || seat.alert { seat.seen_at } else { 0 }
     s.screen.thread = ""
     s.screen.replies = rocketchat.model.Timeline {}
     s.screen.people = []
+    s.screen.shelf = .Closed
+    s.screen.shelved = rocketchat.model.Timeline {}
     s.sought = []
     s.met_all = false
     let k = s.kept.remove(room) ?? Kept {}
@@ -344,6 +366,7 @@ pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: st
         .Delete { room, message } => s.jobs.push(.Delete { room: room.clone(), message: message.clone() })
         .React { message, emoji, on } => s.jobs.push(.React { message: message.clone(), emoji: emoji.clone(), on })
         .OpenThread { room, message } => {
+            s.screen.shelf = .Closed
             s.screen.thread = message.clone()
             s.screen.replies = rocketchat.model.Timeline { loading: true, more: false }
             if index_of(s.screen.timeline, message) is .Some(i) { s.screen.replies.messages.push(s.screen.timeline.messages[i].clone()) }
@@ -351,15 +374,68 @@ pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: st
             s.jobs.push(.Thread { room: room.clone(), thread: message.clone() })
         }
         .CloseThread => { s.screen.thread = ""; s.screen.replies = rocketchat.model.Timeline {} }
-        .Search { .. } | .StartDirect { .. } => {}
+        .OpenShelf { shelf } => {
+            s.screen.shelf = shelf
+            s.screen.sought = ""
+            s.screen.shelved = rocketchat.model.Timeline { more: false }
+            if shelf is .Closed || s.screen.room.is_empty() { return }
+            s.screen.thread = ""
+            s.screen.replies = rocketchat.model.Timeline {}
+            let room = s.screen.room.clone()
+            match shelf {
+                .Pinned => { s.screen.shelved.loading = true; s.jobs.push(.Pinned { room }) }
+                .Starred => { s.screen.shelved.loading = true; s.jobs.push(.Starred { room }) }
+                .People => find_people(mut s, "")
+                .Closed | .Found => {}
+            }
+        }
+        .Search { room, text } => if room == s.screen.room && !text.trim().is_empty() {
+            s.screen.shelf = .Found
+            s.screen.sought = text.trim()
+            s.screen.shelved = rocketchat.model.Timeline { loading: true, more: false }
+            s.jobs.push(.Search { room: room.clone(), text: text.trim() })
+        }
+        .Pin { message, on } => s.jobs.push(.Pin { message: message.clone(), on })
+        .Star { message, on } => s.jobs.push(.Star { message: message.clone(), on })
+        .FindAnyone { text } => {
+            let wanted = text.trim()
+            if wanted == s.screen.reach.text { return }
+            s.screen.reach = rocketchat.model.Reach { text: wanted.clone(), loading: !wanted.is_empty() }
+            if !wanted.is_empty() { s.jobs.push(.Anyone { text: wanted }) }
+        }
+        .StartDirect { username } => s.jobs.push(.Direct { username: username.clone() })
+        .Join { room } => s.jobs.push(.Join { room: room.clone() })
+        .Create { name, private, usernames } => s.jobs.push(.Create { name: name.trim(), private, usernames: usernames.clone() })
         .Typing { room, on } => s.orders.push(.Typing { room: room.clone(), username: s.screen.me.username.clone(), on })
         .FindPeople { room, text } => if room == s.screen.room { find_people(mut s, text) }
         .DismissNotice => s.screen.notice = ""
     }
 }
 
+/// Goes in `room` as soon as the person has a seat there.
+priv fn head(mut s: Store, room: str) {
+    s.heading = room.clone()
+    let .Some(seat) = s.seats.get_view(room) else { return }
+    if !seat.open { s.jobs.push(.Unhide { room: room.clone(), kind: seat.kind }); return }
+    s.heading = ""
+    open(mut s, room)
+}
+
+/// Keeps the open shelf true: a message that is no longer pinned or starred leaves it, and a new one comes.
+priv fn reshelve(mut s: Store, m: rocketchat.model.Message) {
+    if m.room != s.screen.room { return }
+    let belongs = match s.screen.shelf {
+        .Pinned => m.pinned
+        .Starred => m.starred
+        .Found => index_of(s.screen.shelved, m.id).is_some()
+        .Closed | .People => false
+    }
+    if belongs { put(mut s.screen.shelved, m.clone()) } else { drop(mut s.screen.shelved, m.id) }
+}
+
 /// A message as the server has it now.
 priv fn take(mut s: Store, move m: rocketchat.model.Message) {
+    reshelve(mut s, m)
     if m.at > s.heard { s.heard = m.at }
     s.unsent.retain { o => o.id != m.id }
     if !s.screen.thread.is_empty() && (m.thread == s.screen.thread || m.id == s.screen.thread) { put(mut s.screen.replies, m.clone()) }
@@ -377,6 +453,7 @@ priv fn take(mut s: Store, move m: rocketchat.model.Message) {
 priv fn forget(mut s: Store, room: str, id: str) {
     drop(mut s.screen.timeline, id)
     drop(mut s.screen.replies, id)
+    drop(mut s.screen.shelved, id)
     if s.kept.remove(room) is .Some(k) {
         let back = k.clone()
         drop(mut back.timeline, id)
@@ -400,6 +477,14 @@ priv fn refused(mut s: Store, job: Job, why: str) {
         .Edit { .. } => s.screen.notice = "The message was not changed: $why"
         .React { .. } => s.screen.notice = "The reaction was refused: $why"
         .Delete { .. } => s.screen.notice = "The message was not deleted: $why"
+        .Search { .. } | .Pinned { .. } | .Starred { .. } => { s.screen.shelved.loading = false; s.screen.shelved.broken = true; s.screen.notice = "The list did not load: $why" }
+        .Pin { on, .. } => s.screen.notice = "The message was not ${if on { "pinned" } else { "unpinned" }}: $why"
+        .Star { .. } => s.screen.notice = "The star was refused: $why"
+        .Anyone { text } => if text == s.screen.reach.text { s.screen.reach.loading = false; s.screen.notice = "The search did not work: $why" }
+        .Direct { .. } => s.screen.notice = "The talk did not start: $why"
+        .Join { .. } => s.screen.notice = "The channel did not let you in: $why"
+        .Create { name, .. } => s.screen.notice = "$name was not created: $why"
+        .Unhide { .. } => s.screen.notice = "The room did not come back: $why"
         .Me | .Read { .. } | .Presences | .People { .. } | .Picture { .. } => {}
     }
 }
@@ -452,13 +537,25 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             for p in people {
                 s.presences.insert(p.id.clone(), p.presence)
                 if p.id == s.screen.me.id { s.screen.me.presence = p.presence }
+                if s.screen.people.find_index({ o => o.id == p.id }) is .Some(i) { s.screen.people[i].presence = p.presence }
             }
             arrange(mut s)
         }
         .Seat { seat } => {
-            s.seats.insert(seat.room.clone(), seat)
+            let room = seat.room.clone()
+            let arrives = seat.open && room == s.heading
+            s.seats.insert(room.clone(), seat)
             arrange(mut s)
+            if arrives { head(mut s, room) }
         }
+        .Ready { room } => head(mut s, room)
+        .Shelved { room, shelf, text, messages } => {
+            if room != s.screen.room || shelf != s.screen.shelf || (shelf is .Found && text != s.screen.sought) { return }
+            let t = rocketchat.model.Timeline { more: false }
+            for m in move messages { put(mut t, m) }
+            s.screen.shelved = t
+        }
+        .Anyone { text, people, rooms } => if text == s.screen.reach.text { s.screen.reach = rocketchat.model.Reach { text, people, rooms } }
         .Place { place } => {
             s.places.insert(place.room.clone(), place)
             arrange(mut s)
@@ -471,6 +568,7 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
                 s.screen.room = ""
                 s.screen.timeline = rocketchat.model.Timeline {}
                 s.screen.thread = ""
+                s.screen.shelf = .Closed
             }
             arrange(mut s)
         }

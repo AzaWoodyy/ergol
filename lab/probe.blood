@@ -135,6 +135,29 @@ pub fn main() -> u8 {
             b.store.ask(.Discard { room: room.clone(), message: "svg$stamp" }, 0, "")
             b.store.ask(.Delete { room: room.clone(), message: sent_id }, rocketchat.desk.now(), "")
 
+            b.store.ask(.Search { room: room.clone(), text: from_bob.clone() }, rocketchat.desk.now(), "")
+            let _ = pump(mut b, news, tasks, files, orders, 5) { s => !s.shelved.loading }
+            b.store.ask(.Search { room: room.clone(), text: "bob corrects" }, rocketchat.desk.now(), "")
+            say(mut b, "a search finds bob's message", pump(mut b, news, tasks, files, orders, 5) { s => find(s.shelved, from_bob).is_some() })
+            b.store.ask(.Star { message: from_bob.clone(), on: true }, rocketchat.desk.now(), "")
+            say(mut b, "a star shows", pump(mut b, news, tasks, files, orders, 5) { s => if find(s.timeline, from_bob) is .Some(m) { m.starred } else { false } })
+            b.store.ask(.OpenShelf { shelf: .Starred }, rocketchat.desk.now(), "")
+            say(mut b, "the starred messages load", pump(mut b, news, tasks, files, orders, 5) { s => find(s.shelved, from_bob).is_some() })
+            b.store.ask(.Star { message: from_bob.clone(), on: false }, rocketchat.desk.now(), "")
+            say(mut b, "and lose the one without its star", pump(mut b, news, tasks, files, orders, 5) { s => find(s.shelved, from_bob).is_none() })
+            b.store.ask(.FindAnyone { text: "chl" }, rocketchat.desk.now(), "")
+            say(mut b, "chloe is found on the server", pump(mut b, news, tasks, files, orders, 5) { s => s.reach.people.any({ p => p.username == "chloe" }) })
+            b.store.ask(.StartDirect { username: "chloe" }, rocketchat.desk.now(), "")
+            say(mut b, "a talk with her opens", pump(mut b, news, tasks, files, orders, 8) { s => s.room != room })
+            b.store.ask(.Create { name: "probe-$stamp", private: true, usernames: ["bob"] }, rocketchat.desk.now(), "")
+            let name = "probe-$stamp"
+            say(mut b, "a new private group opens", pump(mut b, news, tasks, files, orders, 8) { s => s.rooms.any({ r => r.id == s.room && r.name == name }) })
+            let made = b.store.screen.room.clone()
+            if made != room { let _ = try rocketchat.web.fetch(session, rocketchat.web.Request { method: "POST", url: "$HTTP/api/v1/groups.delete", headers: [("X-User-Id", alice.user.clone()), ("X-Auth-Token", alice.token.clone()), ("Content-Type", "application/json")], body: std.bytes.of_str("{\"roomId\":\"$made\"}") }) { true } }
+            say(mut b, "and goes when it is deleted", pump(mut b, news, tasks, files, orders, 5) { s => s.room.is_empty() })
+            b.store.ask(.OpenRoom { room: room.clone() }, rocketchat.desk.now(), "")
+            let _ = pump(mut b, news, tasks, files, orders, 5) { s => !s.timeline.loading && !s.timeline.messages.is_empty() }
+
             let own = "own$stamp"
             b.store.ask(.Send { room: room.clone(), thread: "", text: "alice speaks", quote: "" }, rocketchat.desk.now(), own)
             let shown = if find(b.store.screen.timeline, own) is .Some(m) { m.delivery is .Sending } else { false }

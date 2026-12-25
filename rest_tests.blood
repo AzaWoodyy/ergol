@@ -48,3 +48,16 @@ test "the people of a room come a hundred at a time" {
     assert c.endpoint == "groups.members"
     assert c.query == "roomId=r1&count=100&filter=%C3%A9%26"
 }
+
+test "of the searches that wait only the last one goes out" {
+    let a = rocketchat.desk.Account { number: 1, server: "", user: "", token: "" }
+    let due: Vec<Task> = []
+    for text in ["c", "ch", "chl"] { join(mut due, Task { account: a.clone(), job: .Anyone { text: text.clone() } }) }
+    assert due.len() == 1 && due[0].job == .Anyone { text: "chl" }
+}
+
+test "a room that the server made can be opened" {
+    let v = read(r#"{"channel":{"_id":"r9","name":"x"},"success":true}"#)
+    assert news(.Create { name: "x", private: false, usernames: [] }, v, .Null, "u1")[0] is .Ready { room: "r9" }
+    assert call(.Create { name: "x\"", private: true, usernames: ["bob"] }) == Call { endpoint: "groups.create", body: "{\"name\":\"x\\\"\",\"members\":[\"bob\"]}" }
+}

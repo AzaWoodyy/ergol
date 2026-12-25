@@ -6,8 +6,8 @@ priv const LEAVE_MS: i64 = 3_000
 
 /// `--shot FILE` saves the window as a PNG after some seconds and quits. `--after SECS` says how many, `--room NAME`
 /// opens a room first and `--thread` its last thread, `--type TEXT` fills the composer, `--attach FILE` adds a file to it,
-/// `--view` shows the last picture of the room alone, `--light` and `--dark` pick the theme.
-priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", text: str = "", attach: str = "", thread: bool = false, view: bool = false, dark: Option<bool> = .None }
+/// `--panel NAME` or `NAME:TEXT` opens search, pinned, starred, members or new, `--view` shows the last picture of the room alone, `--light` and `--dark` pick the theme.
+priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", text: str = "", attach: str = "", panel: str = "", thread: bool = false, view: bool = false, dark: Option<bool> = .None }
 
 priv fn options(args: Vec<str>) -> Options {
     let o = Options {}
@@ -19,6 +19,7 @@ priv fn options(args: Vec<str>) -> Options {
             "--room" => o.room = next ?? ""
             "--type" => o.text = next ?? ""
             "--attach" => o.attach = next ?? ""
+            "--panel" => o.panel = next ?? ""
             "--view" => o.view = true
             "--thread" => o.thread = true
             "--light" => o.dark = .Some(false)
@@ -101,6 +102,7 @@ priv fn shell(s: app.State, bell: i32, mut sh: ui.app.Shell<ui.app.Main, app.Msg
     })
     sh.fd(bell, .Drain)
     sh.every("tick", std.time.millis(1_000), .Tick)
+    if s.hurries() { sh.every("soon", std.time.millis(200), .Tick) }
 }
 
 /// Gives a list the heights of the last frame. Returns whether the next one would differ.
@@ -186,6 +188,7 @@ pub fn main() -> u8 {
                 if o.thread && s.open_last_thread() { o.thread = false }
                 if !o.text.is_empty() && !s.store.screen.timeline.messages.is_empty() { s.fill(std.mem.take(mut o.text)); r.invalidate(ui.app.MAIN) }
                 if !o.attach.is_empty() && !s.store.screen.timeline.messages.is_empty() { hold(false, [std.mem.take(mut o.attach)], mut s); r.invalidate(ui.app.MAIN) }
+                if !o.panel.is_empty() && !s.store.screen.timeline.messages.is_empty() { s.open_panel(std.mem.take(mut o.panel)); r.invalidate(ui.app.MAIN) }
                 if o.view && s.view_last_picture() { o.view = false; r.invalidate(ui.app.MAIN) }
                 if o.shot is .Some(path) && s.now > opened + o.after * 1000 {
                     let saved = false

@@ -42,7 +42,44 @@ pub enum Msg {
     /// Shows a picture alone in the window.
     View { file: rocketchat.model.Attachment }
     SaveAs { file: rocketchat.model.Attachment }
+    /// Shows a list beside the room, or puts it away when it is there.
+    Shelve { shelf: rocketchat.model.Shelf }
+    ShelfText { text: str }
+    /// Searches the messages of the room for the text of the shelf.
+    ShelfGo
+    /// Leads to a message of the shelf.
+    GoTo { message: str }
+    /// Opens or closes the page where a talk or a room starts.
+    Begin
+    BeginEdit { step: Step }
+    /// Creates the room of that page.
+    BeginGo
 }
+
+/// A change on the page where a talk or a room starts.
+pub enum Step {
+    Text { text: str }
+    Name { text: str }
+    Private { on: bool }
+    /// Adds a person to the room, or takes them off.
+    Pick { person: rocketchat.model.Person }
+}
+
+pub struct Beginning {
+    /// What to look for on the server.
+    pub text: str = ""
+    /// The name of the room to create.
+    pub name: str = ""
+    pub private: bool = false
+    pub chosen: Vec<rocketchat.model.Person> = []
+    /// When to ask the server for [[Beginning.text]], or 0.
+    pub ask_at: i64 = 0
+}
+
+/// The server allows few searches a minute, so one leaves only once the typing rests.
+priv const REST_MS: i64 = 400
+/// How many pages a search for an old message may load.
+priv const SEEKS: u64 = 8
 
 /// Something only the main thread may do.
 pub enum Errand {
@@ -140,6 +177,14 @@ pub struct State {
     priv drawn: Vec<str> = []
     /// The picture shown alone.
     pub viewing: Option<rocketchat.model.Attachment> = .None
+    /// The field of the shelf.
+    pub shelf_text: str = ""
+    pub begins: Option<Beginning> = .None
+    /// The message to show once it is loaded, or "", and how many more pages may load for it.
+    priv seeking: str = ""
+    priv seeks: u64 = 0
+    /// The composer takes the focus at the next message.
+    priv to_composer: bool = false
     /// Drafts of the rooms that are not open.
     priv drafts: Map<str, str> = []
     /// What was in the composer before an edit took its place.
@@ -221,6 +266,9 @@ priv fn leave(mut s: State, why: str) {
     for (_, id) in s.notes.clone() { s.errands.push(.Unnotify { id: id.clone() }) }
     s.notes = []
     s.going = ""
+    s.begins = .None
+    s.shelf_text = ""
+    s.seeking = ""
     s.viewing = .None
     forget_pictures(mut s, []) { _ => true }
 }
@@ -376,9 +424,11 @@ pub fn State.receive(mut s: State, told: rocketchat.desk.Told) {
         _ => {}
     }
     let room = s.store.screen.room.clone()
+    let thread = s.store.screen.thread.clone()
     s.store.hear(told.news.clone(), s.now)
-    // The room can be gone.
-    if s.store.screen.room != room { s.draft.set(""); s.aside = ""; s.editing = ""; s.picked = ""; s.quoting = ""; s.reply = rocketchat.editor.Editor.new(); s.reply_quoting = "" }
+    if s.store.screen.room != room { s.to_composer = true }
+    // The room can be gone, or a new one ready.
+    moved(mut s, room, thread)
     refresh(mut s)
     go(mut s)
 }
@@ -398,15 +448,11 @@ priv fn end_edit(mut s: State) {
     s.draft.set(was)
 }
 
-priv fn intend(mut s: State, intent: rocketchat.model.Intent) {
-    let was = s.store.screen.room.clone()
-    let thread = s.store.screen.thread.clone()
-    s.count += 1
-    s.store.ask(intent, s.now, "${s.salt}${s.count}")
-    if s.store.screen.room != was {
-        s.viewing = .None
+/// What the window forgets when another room or thread opens than `room` and `thread`, or none.
+priv fn moved(mut s: State, room: str, thread: str) {
+    if s.store.screen.room != room {
         end_edit(mut s)
-        s.drafts.insert(was, s.draft.text.clone())
+        s.drafts.insert(room.clone(), s.draft.text.clone())
         let kept = s.drafts.lookup(s.store.screen.room) ?? ""
         s.draft.set(kept)
         s.quoting = ""
@@ -415,8 +461,20 @@ priv fn intend(mut s: State, intent: rocketchat.model.Intent) {
         s.filter = ""
         s.typing_at = 0
         s.feed = rocketchat.feed.Feed.new()
+        s.viewing = .None
+        s.shelf_text = ""
+        s.begins = .None
+        s.seeking = ""
     }
     if s.store.screen.thread != thread { s.reply = rocketchat.editor.Editor.new(); s.reply_quoting = ""; s.thread_feed = rocketchat.feed.Feed.new() }
+}
+
+priv fn intend(mut s: State, intent: rocketchat.model.Intent) {
+    let was = s.store.screen.room.clone()
+    let thread = s.store.screen.thread.clone()
+    s.count += 1
+    s.store.ask(intent, s.now, "${s.salt}${s.count}")
+    moved(mut s, was, thread)
     refresh(mut s)
 }
 
@@ -553,11 +611,74 @@ pub const COMPOSER: str = "composer"
 pub const REPLY: str = "reply"
 pub const FILTER: str = "filter"
 
+/// Changes the page where a talk or a room starts.
+priv fn begin_edit(mut s: State, step: Step) {
+    let now = s.now
+    let .Some(b) = std.mem.take(mut s.begins) else { return }
+    match step {
+        .Text { text } => { b.text = text.clone(); b.ask_at = now + REST_MS }
+        .Name { text } => b.name = text.clone()
+        .Private { on } => b.private = on
+        .Pick { person } => {
+            let was = b.chosen.len()
+            b.chosen.retain { p => p.id != person.id }
+            if b.chosen.len() == was { b.chosen.push(person.clone()) }
+        }
+    }
+    s.begins = .Some(b)
+}
+
+/// Asks the server for what was typed, once the typing rests.
+priv fn begin_ask(mut s: State) {
+    let now = s.now
+    let .Some(b) = std.mem.take(mut s.begins) else { return }
+    let due = b.ask_at > 0 && now >= b.ask_at
+    if due { b.ask_at = 0 }
+    let text = b.text.clone()
+    s.begins = .Some(b)
+    if due { intend(mut s, .FindAnyone { text }) }
+}
+
+/// Whether [[Msg.Tick]] has to come often.
+pub fn State.hurries(s: State) -> bool { if s.begins is .Some(b) { b.ask_at > 0 } else { false } }
+
+/// Leads to a message of the shelf: in its thread, or in the room, whose older pages load on the way.
+priv fn go_to_message(mut s: State, id: str) {
+    let found: Option<rocketchat.model.Message> = .None
+    for m in s.store.screen.shelved.messages { if m.id == id { found = .Some(m.clone()) } }
+    let .Some(m) = found else { return }
+    if !m.in_room { intend(mut s, .OpenThread { room: m.room.clone(), message: m.thread.clone() }); return }
+    s.seeking = id.clone()
+    s.seeks = SEEKS
+}
+
+/// Goes on towards [[State.seeking]].
+priv fn seek(mut s: State) {
+    if s.seeking.is_empty() { return }
+    let t = s.store.screen.timeline
+    if t.messages.any({ m => m.id == s.seeking }) {
+        s.feed.go_to(s.seeking)
+        s.picked = std.mem.replace(mut s.seeking, "")
+        return
+    }
+    if t.loading { return }
+    if !t.more || t.broken || s.seeks == 0 {
+        s.seeking = ""
+        s.store.screen.notice = "This message is further back than what is loaded here."
+        return
+    }
+    s.seeks -= 1
+    let room = s.store.screen.room.clone()
+    intend(mut s, .LoadOlder { room })
+}
+
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    if s.to_composer { s.to_composer = false; cmds.focus(rocketchat.view.composer_id()) }
     match move msg {
         .Drain => {}
         .Tick => {
             let _ = s.store.tick(s.now)
+            begin_ask(mut s)
             if s.ask_me_at > 0 && s.now >= s.ask_me_at { s.ask_me_at = 0; s.store.jobs.push(.Me) }
         }
         .Do { intent } => {
@@ -633,6 +754,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .FocusFilter => cmds.focus(rocketchat.view.filter_id())
         .Escape => {
             if s.viewing.is_some() { s.viewing = .None }
+            else if s.begins.is_some() { s.begins = .None }
             else if !s.doomed.is_empty() { s.doomed = "" }
             else if !s.picked.is_empty() { s.picked = "" }
             else if !s.editing.is_empty() { end_edit(mut s) }
@@ -640,8 +762,34 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             else if !s.reply_quoting.is_empty() { s.reply_quoting = "" }
             else if !s.filter.is_empty() { s.filter = "" }
             else if !s.store.screen.thread.is_empty() { intend(mut s, .CloseThread) }
+            else if !(s.store.screen.shelf is .Closed) { intend(mut s, .OpenShelf { shelf: .Closed }) }
         }
         .Link { url } => if is_web(url) { s.errands.push(.Browse { url }) }
+        .Shelve { shelf } => {
+            s.shelf_text = ""
+            let shows = if s.store.screen.shelf == shelf { rocketchat.model.Shelf.Closed } else { shelf }
+            intend(mut s, .OpenShelf { shelf: shows })
+            if shows is .Found | .People { cmds.focus(rocketchat.view.shelf_id()) }
+        }
+        .ShelfText { text } => {
+            s.shelf_text = text.clone()
+            if s.store.screen.shelf is .People { let room = s.store.screen.room.clone(); intend(mut s, .FindPeople { room, text }) }
+        }
+        .ShelfGo => if s.store.screen.shelf is .Found { let room = s.store.screen.room.clone(); let text = s.shelf_text.clone(); intend(mut s, .Search { room, text }) }
+        .GoTo { message } => go_to_message(mut s, message)
+        .Begin => {
+            if s.begins.is_some() { s.begins = .None; return }
+            s.begins = .Some(Beginning {})
+            intend(mut s, .FindAnyone { text: "" })
+            cmds.focus(rocketchat.view.begin_id())
+        }
+        .BeginEdit { step } => begin_edit(mut s, step)
+        .BeginGo => {
+            let .Some(b) = s.begins else { return }
+            if b.name.trim().is_empty() { return }
+            let intent: rocketchat.model.Intent = .Create { name: b.name.clone(), private: b.private, usernames: b.chosen.map { p => p.username.clone() } }
+            intend(mut s, intent)
+        }
         .Attach { thread } => s.errands.push(.Choose { thread })
         .LetGo { index } => if index < s.held.len() { let _ = s.held.remove(index) catch { std.NotFound { .. } => return } }
         .View { file } => s.viewing = .Some(file)
@@ -658,6 +806,7 @@ pub fn State.look_around(mut s: State) {
     if room.is_empty() || !s.signed_in { return }
     look_at_pictures(mut s)
     if s.viewing.is_some() { return }
+    seek(mut s)
     let t = s.store.screen.timeline
     if t.more && !t.loading && !t.broken && !t.messages.is_empty() && s.feed.nears_top() { intend(mut s, .LoadOlder { room: room.clone() }) }
     // Nobody reads a window that is behind another app.
@@ -666,6 +815,15 @@ pub fn State.look_around(mut s: State) {
         unnotify(mut s, room)
         if unread { intend(mut s, .MarkRead { room }) }
     }
+}
+
+/// The people of the open room that the field of the shelf leaves, those who are here first.
+pub fn State.people(s: State) -> Vec<rocketchat.model.Person> {
+    let wanted = s.shelf_text.trim().lower()
+    let out: Vec<rocketchat.model.Person> = []
+    for p in s.store.screen.people { if wanted.is_empty() || p.username.lower().starts_with(wanted) || starts(p.name, wanted) { out.push(p.clone()) } }
+    out.sort_by { a, b => if (a.presence is .Offline) != (b.presence is .Offline) { if b.presence is .Offline { .Less } else { .Greater } } else { a.name.lower().cmp(b.name.lower()) } }
+    out
 }
 
 /// Opens the room called `name` once it is known.
@@ -687,4 +845,15 @@ pub fn State.view_last_picture(mut s: State) -> bool {
     if found is .None { return false }
     s.viewing = found
     true
+}
+
+/// Opens a panel by its name, and fills its field with what follows a colon, for a picture.
+pub fn State.open_panel(mut s: State, panel: str) {
+    let parts = panel.split(":")
+    let text = if parts.len() > 1 { parts[1].clone() } else { "" }
+    if parts[0] == "new" { s.begins = .Some(Beginning { text, ask_at: 1 }); return }
+    let shelf: rocketchat.model.Shelf = match parts[0] { "search" => .Found, "pinned" => .Pinned, "starred" => .Starred, _ => .People }
+    intend(mut s, .OpenShelf { shelf })
+    s.shelf_text = text.clone()
+    if shelf is .Found { let room = s.store.screen.room.clone(); intend(mut s, .Search { room, text }) }
 }

@@ -1,0 +1,81 @@
+/// The lists beside the open room: what a search found, what is pinned or starred, and who is here.
+namespace rocketchat.view
+
+pub fn shelf_id() -> ui.Id { ui.key("root").child("shelf").child("top").child("field") }
+
+priv fn shelf_name(shelf: rocketchat.model.Shelf) -> str { match shelf { .Found => "Search", .Pinned => "Pinned messages", .Starred => "Starred messages", .People => "Members", .Closed => "" } }
+
+/// The buttons that open them.
+priv fn shelf_buttons(mut v: ui.View<rocketchat.app.Msg>, l: rocketchat.look.Look, open: rocketchat.model.Shelf, direct: bool) {
+    let all: Vec<(str, rocketchat.model.Shelf)> = [("Search", .Found), ("Pinned", .Pinned), ("Starred", .Starred), ("Members", .People)]
+    for i in 0..all.len() {
+        let (name, shelf) = all[i]
+        if direct && shelf is .People { continue }
+        v.row_ix(i, ui.Box { w: .Hug }) { mut v => small(mut v, l, "b", name, if shelf == open { l.accent } else { l.muted }, .Shelve { shelf }) }
+    }
+}
+
+priv fn shelf(s: rocketchat.app.State, l: rocketchat.look.Look, mut v: ui.View<rocketchat.app.Msg>) {
+    let sc = s.store.screen
+    v.col("shelf", ui.Box { w: .Fixed(THREAD_W), h: .Fill }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(52.0), pad: ui.Insets.xy(SIDE, 0.0), align: .Center }) { mut v =>
+            v.row("n", ui.Box { w: .Fill }) { mut v => words(mut v, "t", shelf_name(sc.shelf), 16.0, ui.FACE_SEMIBOLD, l.ink) }
+            small(mut v, l, "close", "Close", l.muted, .Shelve { shelf: sc.shelf })
+        }
+        rule(mut v, "rule", l.line)
+        if sc.shelf is .Found | .People {
+            v.col("top", ui.Box { pad: ui.Insets.xy(SIDE, 10.0) }) { mut v =>
+                let st = field_style(mut v, l, "field", s.shelf_text)
+                v.field("field", if sc.shelf is .Found { "Words to find in this room, then Enter" } else { "Name" }, s.shelf_text, ui.FieldSpec { style: st }) { move text => .ShelfText { text } }
+                v.on_key(.Enter, ui.Mods {}, .ShelfGo)
+            }
+        }
+        v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets.xy(SIDE, 6.0), gap: 10.0 }) { mut v => if sc.shelf is .People { members(s, l, mut v) } else { shelved(s, l, mut v) } }
+    }
+}
+
+priv fn members(s: rocketchat.app.State, l: rocketchat.look.Look, mut v: ui.View<rocketchat.app.Msg>) {
+    let me = s.store.screen.me.username
+    let all = s.people()
+    if all.is_empty() { words(mut v, "none", if s.store.screen.people.is_empty() { "Loading…" } else { "Nobody here has this name." }, 13.0, ui.FACE_REGULAR, l.muted) }
+    for p in all { person_row(mut v, l, p, if p.username == me { "You" } else { "Write" }, if p.username == me { .None } else { .Some(.Do { intent: .StartDirect { username: p.username.clone() } }) }, THREAD_W - 2.0 * SIDE) }
+}
+
+/// A person, and one thing to do with them.
+priv fn person_row(mut v: ui.View<rocketchat.app.Msg>, l: rocketchat.look.Look, p: rocketchat.model.Person, label: str, move msg: Option<rocketchat.app.Msg>, width: f32) {
+    v.row(p.id, ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        dot(mut v, "p", 8.0, presence_ink(l, p.presence))
+        v.row("n", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            line(mut v, "t", p.name, (width - 100.0) * 0.6, 14.0, ui.FACE_REGULAR, l.ink)
+            line(mut v, "u", "@${p.username}", (width - 100.0) * 0.4, 13.0, ui.FACE_REGULAR, l.muted)
+        }
+        match move msg {
+            .Some(m) => small(mut v, l, "do", label, l.ink, m)
+            .None => { let st = style(mut v, 12.0, ui.FACE_REGULAR, l.muted); v.text("you", label, st) }
+        }
+    }
+}
+
+priv fn shelved(s: rocketchat.app.State, l: rocketchat.look.Look, mut v: ui.View<rocketchat.app.Msg>) {
+    let sc = s.store.screen
+    let t = sc.shelved
+    if t.loading { words(mut v, "wait", "Loading…", 13.0, ui.FACE_REGULAR, l.muted); return }
+    if t.messages.is_empty() {
+        let none = match sc.shelf { .Found => if sc.sought.is_empty() { "" } else { "No message of this room holds “${sc.sought}”." }, .Pinned => "Nothing is pinned in this room.", _ => "You starred nothing in this room." }
+        if !t.broken { words(mut v, "none", none, 13.0, ui.FACE_REGULAR, l.muted) }
+        return
+    }
+    // The latest first.
+    for i in 0..t.messages.len() {
+        let m = t.messages[t.messages.len() - 1 - i]
+        v.col(m.id, ui.Box { gap: 2.0, pad: ui.Insets.xy(0.0, 4.0) }) { mut v =>
+            v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                line(mut v, "who", m.author.name, 150.0, 13.0, ui.FACE_SEMIBOLD, l.ink)
+                let st = style(mut v, 12.0, ui.FACE_REGULAR, l.muted)
+                v.text("at", "${rocketchat.clock.date(m.at, s.now, s.zone_ms)}, ${rocketchat.clock.hour(m.at, s.zone_ms)}", st)
+            }
+            words(mut v, "said", rocketchat.markup.some(rocketchat.markup.flat(rocketchat.wire.summary(m)), QUOTED), 13.0, ui.FACE_REGULAR, l.ink)
+            v.row("go", ui.Box {}) { mut v => small(mut v, l, "b", if m.in_room { "Show in the room" } else { "Open its thread" }, l.accent, .GoTo { message: m.id.clone() }) }
+        }
+    }
+}

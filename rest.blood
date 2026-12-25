@@ -45,13 +45,23 @@ pub fn call(job: rocketchat.store.Job) -> Call {
         .Edit { room, message, text } => Call { endpoint: "chat.update", body: "{\"roomId\":${quoted(room)},\"msgId\":${quoted(message)},\"text\":${quoted(text)}}" }
         .Delete { room, message } => Call { endpoint: "chat.delete", body: "{\"roomId\":${quoted(room)},\"msgId\":${quoted(message)}}" }
         .React { message, emoji, on } => Call { endpoint: "chat.react", body: "{\"messageId\":${quoted(message)},\"emoji\":${quoted(emoji)},\"shouldReact\":$on}" }
+        .Search { room, text } => Call { endpoint: "chat.search", query: "roomId=${param(room)}&count=$PAGE&searchText=${param(text)}" }
+        .Pinned { room } => Call { endpoint: "chat.getPinnedMessages", query: "roomId=${param(room)}&count=$PEOPLE" }
+        .Starred { room } => Call { endpoint: "chat.getStarredMessages", query: "roomId=${param(room)}&count=$PEOPLE" }
+        .Pin { message, on } => Call { endpoint: if on { "chat.pinMessage" } else { "chat.unPinMessage" }, body: "{\"messageId\":${quoted(message)}}" }
+        .Star { message, on } => Call { endpoint: if on { "chat.starMessage" } else { "chat.unStarMessage" }, body: "{\"messageId\":${quoted(message)}}" }
+        .Anyone { text } => Call { endpoint: "spotlight", query: "query=${param(text)}" }
+        .Direct { username } => Call { endpoint: "im.create", body: "{\"username\":${quoted(username)}}" }
+        .Join { room } => Call { endpoint: "channels.join", body: "{\"roomId\":${quoted(room)}}" }
+        .Create { name, private, usernames } => Call { endpoint: if private { "groups.create" } else { "channels.create" }, body: "{\"name\":${quoted(name)},\"members\":${std.json.encode(usernames)}}" }
+        .Unhide { room, kind } => Call { endpoint: "${family(kind)}.open", body: "{\"roomId\":${quoted(room)}}" }
         // [[files]] does these.
         .Picture { .. } | .Save { .. } | .Upload { .. } => Call { endpoint: "" }
     }
 }
 
 /// Whether a person waits to see this happen.
-pub fn is_deed(job: rocketchat.store.Job) -> bool { match job { .Send { .. } | .Edit { .. } | .Delete { .. } | .React { .. } => true, _ => false } }
+pub fn is_deed(job: rocketchat.store.Job) -> bool { match job { .Send { .. } | .Edit { .. } | .Delete { .. } | .React { .. } | .Pin { .. } | .Star { .. } | .Direct { .. } | .Join { .. } | .Create { .. } | .Unhide { .. } => true, _ => false } }
 
 /// What the server's yes to `job` means. `more` is the second answer that [[store.Job.Rooms]] needs.
 pub fn news(job: rocketchat.store.Job, v: std.json.Value, more: std.json.Value, me: str) -> Vec<rocketchat.store.News> {
@@ -75,8 +85,15 @@ pub fn news(job: rocketchat.store.Job, v: std.json.Value, more: std.json.Value, 
         }
         .Thread { thread, .. } => out.push(.Thread { thread: thread.clone(), messages: rocketchat.wire.messages(v, "messages", me) })
         .Send { .. } | .Edit { .. } => if v.get_view("message") is .Some(m) && rocketchat.wire.message(m, me) is .Some(message) { out.push(.Message { message }) }
+        .Search { room, text } => out.push(.Shelved { room: room.clone(), shelf: .Found, text: text.clone(), messages: rocketchat.wire.messages(v, "messages", me) })
+        .Pinned { room } => out.push(.Shelved { room: room.clone(), shelf: .Pinned, text: "", messages: rocketchat.wire.messages(v, "messages", me) })
+        .Starred { room } => out.push(.Shelved { room: room.clone(), shelf: .Starred, text: "", messages: rocketchat.wire.messages(v, "messages", me) })
+        .Anyone { text } => out.push(.Anyone { text: text.clone(), people: rocketchat.wire.people(v, "users"), rooms: rocketchat.wire.rooms(v, "rooms") })
+        .Direct { .. } | .Join { .. } | .Create { .. } => for name in ["room", "channel", "group"] {
+            if v.get_view(name) is .Some(r) { out.push(.Ready { room: rocketchat.wire.text(r, "_id") }) }
+        }
         // The server keeps a deleted message that has replies, and only its event tells which of the two it did.
-        .Read { .. } | .React { .. } | .Delete { .. } | .Picture { .. } | .Save { .. } | .Upload { .. } => {}
+        .Read { .. } | .React { .. } | .Delete { .. } | .Pin { .. } | .Star { .. } | .Unhide { .. } | .Picture { .. } | .Save { .. } | .Upload { .. } => {}
     }
     out
 }
@@ -167,8 +184,11 @@ pub fn run(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, desk: roc
     }
 }
 
-/// What only reads is asked once, however often it was wanted while its endpoint rested.
+/// What only reads is asked once, however often it was wanted while its endpoint rested. Of the searches only the last
+/// one counts.
 pub fn join(mut due: Vec<Task>, move t: Task) {
+    if t.job is .Anyone { .. } { due.retain { o => o.account.number != t.account.number || !(o.job is .Anyone { .. }) } }
+    if t.job is .Search { .. } { due.retain { o => o.account.number != t.account.number || !(o.job is .Search { .. }) } }
     if !is_deed(t.job) { due.retain { o => o.account.number != t.account.number || o.job != t.job } }
     due.push(t)
 }

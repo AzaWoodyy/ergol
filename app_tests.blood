@@ -484,3 +484,50 @@ test "the Dock counts what is not muted, and a dot tells of the rest" {
     tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta", unread: 120 } })
     assert s.badge() == "99+"
 }
+
+test "a found message further back loads its page and shows, picked" {
+    let s = ready()
+    let cmds = ui.Cmds.new<Msg>()
+    s.store.screen.timeline.more = true
+    update(mut s, .Shelve { shelf: .Found }, mut cmds)
+    update(mut s, .ShelfText { text: "old" }, mut cmds)
+    update(mut s, .ShelfGo, mut cmds)
+    tell(mut s, .Shelved { room: "a", shelf: .Found, text: "old", messages: [msg("m0", 500)] })
+    s.store.jobs = []
+    let b = show(s)
+    b.press(mut s, ui.key("root").child("shelf").child("list").child("m0").child("go").child("b"))
+    s.look_around()
+    assert s.store.jobs == [rocketchat.store.Job.Page { room: "a", kind: .Channel, before: 1_000 }]
+    tell(mut s, .Page { room: "a", messages: [msg("m0", 500)], more: false })
+    s.look_around()
+    assert s.picked == "m0" && !s.feed.follows
+}
+
+test "a search for people waits until the typing rests, and the room is made with those chosen" {
+    let s = ready()
+    let cmds = ui.Cmds.new<Msg>()
+    s.now = 10_000
+    update(mut s, .Edit { thread: false, step: .Type { text: "draft" }, top: 0 }, mut cmds)
+    s.store.jobs = []
+    update(mut s, .Begin, mut cmds)
+    update(mut s, .BeginEdit { step: .Text { text: "bo" } }, mut cmds)
+    update(mut s, .Tick, mut cmds)
+    assert s.store.jobs.is_empty() && s.hurries()
+    s.now = 10_500
+    update(mut s, .Tick, mut cmds)
+    assert s.store.jobs == [rocketchat.store.Job.Anyone { text: "bo" }] && !s.hurries()
+    let bob = rocketchat.model.Person { id: "bob", username: "bob", name: "Bob" }
+    tell(mut s, .Anyone { text: "bo", people: [bob], rooms: [] })
+    let b = show(s)
+    b.press(mut s, ui.key("root").child("begin").child("in").child("reach").child("r:bob").child("add"))
+    update(mut s, .BeginEdit { step: .Name { text: "plans" } }, mut cmds)
+    s.store.jobs = []
+    update(mut s, .BeginGo, mut cmds)
+    assert s.store.jobs == [rocketchat.store.Job.Create { name: "plans", private: false, usernames: ["bob"] }]
+    // The page closes when the room is there, and the draft of the other room waits for its return.
+    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "p", kind: .Channel, name: "plans" } })
+    tell(mut s, .Ready { room: "p" })
+    assert s.store.screen.room == "p" && s.begins is .None && s.draft.text == ""
+    update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
+    assert s.draft.text == "draft"
+}
