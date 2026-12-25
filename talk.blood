@@ -311,7 +311,7 @@ priv fn bubble(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: L
                 }
             }
         }
-        for i in 0..m.attachments.len() { attachment(mut v, s, l, t, m.attachments[i], i, most) }
+        for i in 0..m.attachments.len() { attachment(mut v, s, l, t, m.attachments[i], i, most, m.delivery == .Failed) }
         if !m.text.is_empty() { v.col("words", ui.Box { w: .Hug, pad: if picture { ui.Insets { left: 8.0, top: 5.0, right: 8.0, bottom: 3.0 } } else { ui.Insets.zero() } }) { mut v => draw_text(mut v, s, l, t, laid) } }
         let marks: Vec<str> = []
         if m.edited { marks.push("modifié") }
@@ -325,7 +325,7 @@ priv fn bubble(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: L
 priv fn within(w: u64, h: u64, most_w: f32, most_h: f32) -> ui.Size {
     let (wide, tall) = (std.num.max(w, 1).to_f32(), std.num.max(h, 1).to_f32())
     let scale = std.num.min(std.num.min(most_w / wide, most_h / tall), 1.0)
-    ui.Size { w: std.f32.floor(wide * scale), h: std.f32.floor(tall * scale) }
+    ui.Size { w: std.num.max(std.f32.floor(wide * scale), 1.0), h: std.num.max(std.f32.floor(tall * scale), 1.0) }
 }
 
 /// How large a picture shows in a bubble at most `most` wide. The place is kept before the picture comes, so nothing
@@ -342,17 +342,18 @@ priv fn picture(mut v: ui.View<rocketchat.app.Msg>, size: ui.Size, image: ui.Ima
     v.shared("picture:$url")
 }
 
-priv fn attachment(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, t: Tone, a: rocketchat.model.Attachment, i: u64, most: f32) {
+priv fn attachment(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, t: Tone, a: rocketchat.model.Attachment, i: u64, most: f32, failed: bool) {
     if has_picture(s, a) {
         let size = picture_size(s, a, most)
-        v.col_at("picture", i, ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, top: if i > 0 { 4.0 } else { 0.0 }, right: 0.0, bottom: 0.0 } }) { mut v =>
+        // A strip of a few pixels still has a place to press.
+        v.col_at("picture", i, ui.Box { w: .Hug, min_w: 28.0, min_h: 28.0, align: .Center, justify: .Center, pad: ui.Insets { left: 0.0, top: if i > 0 { 4.0 } else { 0.0 }, right: 0.0, bottom: 0.0 } }) { mut v =>
             if s.picture(a.thumb, rocketchat.app.SMALL) is .Some(.Shown { image, .. }) { picture(mut v, size, image, a.url) } else { v.rect("wait", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: fill(mut v, t.code, 13.0) }) }
         }
         v.on_click(.View { file: a.clone() })
         v.describe(0, "Image ${a.title}, agrandir")
         return
     }
-    let below = if a.url.is_empty() { "Envoi…" } else if s.store.screen.saving.contains(a.url) { "Enregistrement…" } else if a.size > 0 { rocketchat.files.size_of(a.size) } else { "" }
+    let below = if failed { "" } else if a.url.is_empty() { "Envoi…" } else if s.store.screen.saving.contains(a.url) { "Enregistrement…" } else if a.size > 0 { rocketchat.files.size_of(a.size) } else { "" }
     v.row_at("file", i, ui.Box { w: .Hug, h: .Fixed(44.0), gap: 10.0, align: .Center }) { mut v =>
         v.row("tile", ui.Box { w: .Fixed(36.0), h: .Fixed(36.0), align: .Center, justify: .Center, style: fill(mut v, t.code, 10.0) }) { mut v => v.system_symbol("s", if a.is_image { "photo" } else { "doc" }, 20.0, 15.0, 1, .Color { color: t.ink }) }
         v.col("t", ui.Box { w: .Hug, gap: 1.0 }) { mut v =>

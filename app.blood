@@ -570,6 +570,10 @@ priv fn go(mut s: State) {
     let parts = std.mem.replace(mut s.going, "").split(" ")
     if parts.len() != 5 || s.store.room(parts[0]) is .None { return }
     let (room, thread) = (parts[0].clone(), parts[1].clone())
+    // Nothing may cover what the person asked for.
+    s.viewing = .None
+    s.begins = .None
+    close_menus(mut s)
     intend(mut s, .OpenRoom { room: room.clone() })
     if !thread.is_empty() { intend(mut s, .OpenThread { room, message: thread }) }
 }
@@ -612,6 +616,9 @@ priv fn hear(mut s: State, told: rocketchat.desk.Told) {
         .Picture { url, side, w, h, rgba } => { let key = picture_key(url, side); if s.coming(key) { s.errands.push(.Load { key, w, h, rgba: rgba.clone() }) }; return }
         .Refused { job: .Picture { url, side }, .. } => { let key = picture_key(url, side); if s.coming(key) { s.pictures.insert(key, .Missing) }; return }
         .Alert { alert } => { notify(mut s, alert); return }
+        // It was read on another device.
+        .Seat { seat } if seat.unread == 0 && seat.mentions == 0 && !seat.alert => unnotify(mut s, seat.room)
+        .Rooms { seats, .. } => for seat in seats { if seat.unread == 0 && seat.mentions == 0 && !seat.alert { unnotify(mut s, seat.room) } }
         .Refused { job: .Rooms, .. } => s.ask_rooms_at = s.now + 10_000
         .Refused { job: .Create { .. }, .. } => if std.mem.take(mut s.begins) is .Some(b) { b.busy = false; s.begins = .Some(b) }
         .Saved { path, .. } => s.errands.push(.Reveal { path: path.clone() })

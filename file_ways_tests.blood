@@ -1,0 +1,84 @@
+/// Files, pictures and notifications, as a person meets them.
+namespace rocketchat.app
+
+priv fn d_photo(id: str, at: i64, w: u64, h: u64) -> rocketchat.model.Message {
+    let m = msg(id, at)
+    let url = "/file-upload/$id/$id.png"
+    m.attachments = [rocketchat.model.Attachment { title: "$id.png", url: url.clone(), is_image: true, thumb: url.clone(), width: w, height: h }]
+    m
+}
+
+priv fn d_picture(id: str) -> ui.Id { bubble(id).child("picture").index(0) }
+
+test "a very wide picture and a very tall one still show and can be pressed" {
+    let s = ready()
+    // What the server tells of a banner of 3000 by 8 and of a strip of 8 by 3000, once it made them small.
+    tell(mut s, .Message { message: d_photo("wide", 3_000, 480, 1) })
+    tell(mut s, .Message { message: d_photo("tall", 400_000, 1, 360) })
+    let b = show(s)
+    b.rest(mut s)
+    let wide = b.scene.rect_of(d_picture("wide")) ?? ui.Rect.zero()
+    let tall = b.scene.rect_of(d_picture("tall")) ?? ui.Rect.zero()
+    assert wide.w >= 1.0 && wide.h >= 1.0
+    assert tall.w >= 1.0 && tall.h >= 1.0
+}
+
+test "a notification goes when its room is read on another device" {
+    let s = ready()
+    s.active = false
+    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta", unread: 1 } })
+    tell(mut s, alert("b"))
+    assert noted(s) == 1
+    s.errands = []
+    // The phone read it: the server says that nothing waits in the room.
+    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta", unread: 0 } })
+    assert s.errands.any { e => e is .Unnotify { .. } }
+}
+
+test "a click on a notification of the open room puts the picture shown alone away" {
+    let s = ready()
+    tell(mut s, .Message { message: d_photo("p", 3_000, 400, 200) })
+    assert s.view_last_picture()
+    s.go_to("a m1 m9 http://localhost:3300 alice")
+    assert s.store.screen.thread == "m1"
+    assert s.viewing is .None
+}
+
+test "a second place for a file that is on its way to the disk is not dropped in silence" {
+    let s = ready()
+    s.save("/file-upload/1/big.zip", "/tmp/one.zip")
+    s.save("/file-upload/1/big.zip", "/tmp/two.zip")
+    let saves = s.store.jobs.count { j => j is .Save { .. } }
+    assert saves == 2 || !s.store.screen.notice.is_empty()
+}
+
+test "a file that did not leave no longer says that it is leaving" {
+    let s = ready()
+    let cmds = ui.Cmds.new<Msg>()
+    s.hold(false, "a.txt", .Disk { path: "/tmp/a.txt" })
+    update(mut s, .Submit { thread: false }, mut cmds)
+    let job = s.store.jobs[s.store.jobs.len() - 1].clone()
+    tell(mut s, .Refused { job, why: "le serveur ne répond pas" })
+    let m = s.store.screen.timeline.messages[s.store.screen.timeline.messages.len() - 1].clone()
+    assert m.delivery is .Failed
+    let b = show(s)
+    b.rest(mut s)
+    // The line under the name of the file: "Envoi…" while it leaves.
+    assert b.scene.rect_of(bubble(m.id).child("file").index(0).child("t").child("z")).is_none()
+}
+
+test "a photo of 48 million pixels is small enough to shrink once it is halved" {
+    let whole = image.Image { w: 8001, h: 6000, pixels: Vec.filled<u8>(8001 * 6000 * 4, 200) }
+    let half = rocketchat.files.halve(whole)
+    assert half.w == 4000 && half.h == 3000 && half.pixels.len() == 4000 * 3000 * 4
+    assert half.pixels[0] == 200 && half.pixels[half.pixels.len() - 1] == 200
+    let (w, h) = rocketchat.files.within(4000, 3000, LARGE)
+    let small = try image.resample(half, w.to_u32(), h.to_u32(), .Box)
+    assert small.is_ok()
+}
+
+test "a second try finds the file that the first one left in the room" {
+    let (one, two) = (d_photo("one", 1_000, 10, 10), d_photo("two", 2_000, 10, 10))
+    assert rocketchat.files.holder([one.clone(), two], "one") == .Some(one)
+    assert rocketchat.files.holder([msg("m", 3_000)], "one") is .None
+}

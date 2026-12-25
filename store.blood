@@ -363,7 +363,7 @@ pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: st
             s.parcels.push(Parcel { id: id.clone(), name: name.clone(), source: source.clone() })
             put_out(mut s, m)
         }
-        .SaveFile { url, path } => if rocketchat.files.is_file(url) && !s.screen.saving.contains(url) {
+        .SaveFile { url, path } => if s.screen.saving.contains(url) { s.screen.notice = "Ce fichier est déjà en cours d’enregistrement." } else if rocketchat.files.is_file(url) {
             s.screen.saving.push(url.clone())
             s.jobs.push(.Save { url: url.clone(), path: path.clone() })
         }
