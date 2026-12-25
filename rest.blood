@@ -125,9 +125,18 @@ priv fn request(a: rocketchat.desk.Account, c: Call) -> rocketchat.web.Request {
     r
 }
 
-/// `tasks` tells when to give up: it closes when the app quits.
+/// What the server sends back for one call. `tasks` tells when to give up: it closes when the app quits.
+priv fn get(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, a: rocketchat.desk.Account, c: Call) -> Result<rocketchat.web.Reply, rocketchat.web.Trouble> needs { rocketchat.web.Cocoa, objc.BlockSys } {
+    try rocketchat.web.fetch(session, request(a, c)) { !tasks.is_closed() }
+}
+
 priv fn ask(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, a: rocketchat.desk.Account, c: Call, mut limits: rocketchat.limits.Limits) -> Answer needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock } {
-    let r = rocketchat.web.fetch(session, request(a, c)) { !tasks.is_closed() } catch { e => return .No { status: 0, why: e.why() } }
+    weigh(get(session, tasks, a, c), a, c, mut limits)
+}
+
+/// What an answer means, and what it says about the next call.
+priv fn weigh(got: Result<rocketchat.web.Reply, rocketchat.web.Trouble>, a: rocketchat.desk.Account, c: Call, mut limits: rocketchat.limits.Limits) -> Answer needs { std.sys.Clock } {
+    let r = match got { .Ok(r) => r, .Err(e) => return .No { status: 0, why: e.why() } }
     limits.note(place(a, c.endpoint), r.status, r.left, r.reset, rocketchat.desk.now().to_u64())
     if r.status == 429 { return .Later }
     let body = std.text.from_utf8(r.body) catch { std.Malformed { .. } => return .No { status: 0, why: rocketchat.web.Trouble.Garbled.why() } }
@@ -136,17 +145,27 @@ priv fn ask(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, a: rocke
 }
 
 /// Does one task. False means that the server asked for a break and the task has to be done again.
-priv fn serve(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, t: Task, desk: rocketchat.desk.Desk, mut limits: rocketchat.limits.Limits) -> bool needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc } {
+priv fn serve(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, t: Task, desk: rocketchat.desk.Desk, mut limits: rocketchat.limits.Limits) -> bool needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc, std.tasks.Tasks } {
     let a = t.account
     let more = std.json.Value.Null
-    if t.job is .Rooms {
-        match ask(session, tasks, a, Call { endpoint: "rooms.get" }, mut limits) {
+    let answer = if t.job is .Rooms {
+        // The list needs two answers, and waits for both at the same time.
+        let rooms = Call { endpoint: "rooms.get" }
+        let (places, seats) = scope {
+            let other = fork { get(session, tasks, a, rooms) }
+            let own = get(session, tasks, a, call(t.job))
+            (other.join_ok(), own)
+        }
+        let first = weigh(places, a, rooms, mut limits)
+        let second = weigh(seats, a, call(t.job), mut limits)
+        match first {
             .Yes { value } => more = value
             .Later => return false
             .No { why, .. } => { desk.tell(a.number, .Refused { job: t.job.clone(), why }); return true }
         }
-    }
-    match ask(session, tasks, a, call(t.job), mut limits) {
+        second
+    } else { ask(session, tasks, a, call(t.job), mut limits) }
+    match answer {
         .Later => false
         .Yes { value } => { for n in move news(t.job, value, more, a.user) { desk.tell(a.number, n) }; true }
         .No { status: 401, .. } => { desk.tell(a.number, .SignedOut { why: "Le serveur n’accepte plus cette connexion." }); true }
@@ -175,7 +194,7 @@ priv fn wait(t: Task, limits: rocketchat.limits.Limits, now: u64) -> u64 {
 
 /// Does the tasks of one lane one at a time until the channel closes. Tasks of one endpoint keep their order. While
 /// an endpoint rests, the others go on.
-pub fn run(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, desk: rocketchat.desk.Desk) needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc } {
+pub fn run(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, desk: rocketchat.desk.Desk) needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc, std.tasks.Tasks } {
     let due: Vec<Task> = []
     let limits = rocketchat.limits.Limits.new()
     loop {
