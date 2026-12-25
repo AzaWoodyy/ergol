@@ -104,12 +104,13 @@ pub fn Hub.hear(mut h: Hub, move msg: rocketchat.app.Msg, mut cmds: ui.Cmds<rock
     if h.servers[h.at].closes(msg) { h.servers[h.at].parting = true; h.held = .Some(msg) } else { h.update(msg, mut cmds) }
 }
 
-/// Sends the message that waits, unless what it was to close has gone: Escape would end something else.
+/// Sends the message that waits, unless all it does is to close what has gone: Escape would end something else then.
 priv fn Hub.release(mut h: Hub, mut cmds: ui.Cmds<rocketchat.app.Msg>) {
     let held = std.mem.replace(mut h.held, .None)
     let .Some(m) = held else { return }
     h.servers[h.at].parting = false
-    if h.servers[h.at].closes(m) { h.update(m.clone(), mut cmds) }
+    let only_closes = m is .Escape | .Shelve { .. } | .Open { .. } | .Begin
+    if !only_closes || h.servers[h.at].closes(m) { h.update(m.clone(), mut cmds) }
 }
 
 /// A panel waits for a message to close.

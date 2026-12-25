@@ -211,3 +211,19 @@ test "Escape ends nothing else when its panel went meanwhile" {
     h.hear(.Drain, mut cmds)
     assert h.servers[h.at].filter == "typed" && !h.servers[h.at].parting
 }
+
+test "a change that waited for a thread to close starts, also when the thread went meanwhile" {
+    let h = two()
+    let cmds = ui.Cmds.new<rocketchat.app.Msg>()
+    let number = if h.servers[h.at].account is .Some(a) { a.number } else { 0 }
+    h.hear(.Do { intent: .OpenRoom { room: "r" } }, mut cmds)
+    let m = rocketchat.model.Message { id: "m1", room: "r", author: rocketchat.model.Person { id: "me", username: "me", name: "Me" }, text: "mine", at: 1_000 }
+    h.receive(rocketchat.desk.Told { number, news: .Page { room: "r", messages: [m], more: false } })
+    h.hear(.Do { intent: .OpenThread { room: "r", message: "m1" } }, mut cmds)
+    let _ = h.servers[h.at].settle_width(1000.0)
+    h.hear(.StartEdit { message: "m1" }, mut cmds)
+    assert h.holds()
+    rocketchat.app.update(mut h.servers[h.at], .Do { intent: .CloseThread }, mut cmds)
+    h.hear(.Drain, mut cmds)
+    assert h.servers[h.at].draft.text == "mine"
+}
