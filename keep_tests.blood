@@ -224,6 +224,29 @@ test "a message that did not leave last week shows below the page of today" {
     assert s.store.jobs.any { j => id_of(j) == "x1" }
 }
 
+test "messages that did not leave show last, in their order, also in a room that is all loaded" {
+    for more in [true, false] {
+        let old = ["x1", "x2"].to_vec().map { id => rocketchat.memory.Unsent { id: id.clone(), room: "a", thread: "", text: "words of $id", at: if id == "x1" { 1_500 } else { 1_600 }, quotes: [], name: "", file: "" } }
+        let s = started(rocketchat.memory.Memory { room: "a", unsent: old })
+        two_rooms(mut s)
+        for _ in 0..3 {
+            tell(mut s, .Page { room: "a", messages: [msg("p1", 1_000), msg("p2", 2_000), msg("p3", 3_000)], more })
+            assert s.store.screen.timeline.messages.map { m => m.id.clone() } == ["p1", "p2", "p3", "x1", "x2"]
+        }
+    }
+}
+
+test "a reply that did not leave shows below the others when its thread opens" {
+    let s = started(rocketchat.memory.Memory { room: "a", unsent: [rocketchat.memory.Unsent { id: "x1", room: "a", thread: "p1", text: "do not lose me", at: 1_500, quotes: [], name: "", file: "" }] })
+    two_rooms(mut s)
+    tell(mut s, .Page { room: "a", messages: [msg("p1", 1_000), msg("p2", 2_000)], more: false })
+    key(mut s, .Do { intent: .OpenThread { room: "a", message: "p1" } })
+    let r = msg("r1", 5_000)
+    r.thread = "p1"
+    tell(mut s, .Thread { thread: "p1", messages: [r] })
+    assert s.store.screen.replies.messages.map { m => m.id.clone() } == ["p1", "r1", "x1"]
+}
+
 test "a failed message is in its room again after many other rooms were read" {
     let s = ready()
     let (job, id) = send_now(mut s, "do not lose me")

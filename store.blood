@@ -237,17 +237,29 @@ priv fn catch_up(mut s: Store) {
     else if s.since > 0 { s.jobs.push(.Sync { room: s.screen.room.clone(), since: s.since }) }
 }
 
-/// Puts our unconfirmed messages of the open room and thread back in their place.
+/// Puts our unconfirmed messages of the open room and thread below all that the server has.
+/// At its own time, one of last week would be far above, or in a page that is not loaded.
 priv fn show_unsent(mut s: Store) {
+    let floor = newest(s.screen.timeline)
+    let under = newest(s.screen.replies)
     for m in mut s.unsent {
         if m.room == s.screen.room {
-            // One older than what is loaded would not show at all: it goes below the others.
-            let t = s.screen.timeline
-            if m.thread.is_empty() && t.more && !t.messages.is_empty() && m.at < t.messages[0].at { m.at = t.messages[t.messages.len() - 1].at.saturating_add(1) }
-            if m.thread.is_empty() { put(mut s.screen.timeline, m.clone()) }
-            else if m.thread == s.screen.thread { put(mut s.screen.replies, m.clone()) }
+            if m.thread.is_empty() {
+                if m.at <= floor { floor = floor.saturating_add(1); m.at = floor }
+                put(mut s.screen.timeline, m.clone())
+            } else if m.thread == s.screen.thread {
+                if m.at <= under { under = under.saturating_add(1); m.at = under }
+                put(mut s.screen.replies, m.clone())
+            }
         }
     }
+}
+
+/// The time of the last message that the server has.
+priv fn newest(t: rocketchat.model.Timeline) -> i64 {
+    let i = t.messages.len()
+    while i > 0 { i -= 1; if t.messages[i].delivery is .Sent { return t.messages[i].at } }
+    0
 }
 
 priv fn read(mut s: Store) {
@@ -698,7 +710,9 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             if thread != s.screen.thread { return }
             s.screen.replies.loading = false
             s.screen.replies.broken = false
+            for m in messages { s.unsent.retain { o => o.id != m.id } }
             for m in move messages { put(mut s.screen.replies, m) }
+            show_unsent(mut s)
         }
         .Message { message } => {
             s.signs.retain { t => t.room != message.room || t.username != message.author.username }
