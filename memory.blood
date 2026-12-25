@@ -1,0 +1,85 @@
+/// What the person wrote and the server does not have. A file for each account keeps it over a quit or a crash. It holds
+/// messages, and never a token.
+namespace rocketchat.memory
+
+/// What waits in a composer.
+@derive(Eq, std.Json)
+pub struct Draft {
+    pub text: str = ""
+    /// The message the next one quotes, or "".
+    pub quote: str = ""
+    /// The message the text changes, or "", and what the composer held before.
+    pub editing: str = ""
+    pub aside: str = ""
+    pub aside_quote: str = ""
+}
+
+pub fn Draft.is_empty(d: Draft) -> bool { d.text.is_empty() && d.quote.is_empty() && d.editing.is_empty() }
+
+/// Goes back to what the composer held before the edit.
+pub fn Draft.end_edit(mut d: Draft) { if !d.editing.is_empty() { d = Draft { text: d.aside.clone(), quote: d.aside_quote.clone() } } }
+
+/// Starts to change `message` into `text`.
+pub fn Draft.start_edit(mut d: Draft, message: str, text: str) {
+    d.end_edit()
+    d = Draft { text: text.clone(), editing: message.clone(), aside: d.text.clone(), aside_quote: d.quote.clone() }
+}
+
+/// Adds `text` to the next message, on a line of its own.
+pub fn Draft.add(mut d: Draft, text: str) {
+    let old = if d.editing.is_empty() { d.text.clone() } else { d.aside.clone() }
+    let all = if old.trim().is_empty() { text.clone() } else { "$old\n$text" }
+    if d.editing.is_empty() { d.text = all } else { d.aside = all }
+}
+
+/// A draft and its composer: the id of a room, or of a room and a thread with a space between.
+@derive(Eq, std.Json)
+pub struct Kept { pub place: str, pub draft: Draft }
+
+@derive(Eq, std.Json)
+pub struct Quoted { pub author: str, pub text: str, pub link: str }
+
+/// A message that did not leave. `file` is the path of the one it brings, or "".
+@derive(Eq, std.Json)
+pub struct Unsent { pub id: str, pub room: str, pub thread: str, pub text: str, pub at: i64, pub quotes: Vec<Quoted>, pub name: str, pub file: str }
+
+/// A file on this Mac that waits for the next message.
+@derive(Eq, std.Json)
+pub struct Held { pub room: str, pub thread: str, pub name: str, pub file: str }
+
+@derive(Eq, std.Json)
+pub struct Memory {
+    /// The room that was open.
+    pub room: str = ""
+    pub drafts: Vec<Kept> = []
+    pub unsent: Vec<Unsent> = []
+    pub held: Vec<Held> = []
+}
+
+/// The name of the file of an account.
+pub fn name(server: str, user: str) -> str { "${rocketchat.files.safe_name("$server $user")}.json" }
+
+/// Nothing when there is no such file, or none that this version can read.
+pub fn read(folder: str, name: str) -> Option<Memory> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("$folder/$name") catch { std.sys.IoError { .. } => return .None, std.Malformed { .. } => return .None }
+    .Some(std.json.decode<Memory>(text) catch { std.json.Bad { .. } => return .None })
+}
+
+/// The old file stays whole until the new one is.
+pub fn write(folder: str, name: str, m: Memory) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    std.sys.Fs.write_atomic("$folder/$name", std.bytes.of_str(std.json.encode(m)))?
+}
+
+/// A file that is not there is gone already.
+pub fn forget(folder: str, name: str) needs { std.sys.Fs } fails { std.sys.IoError } { if std.sys.Fs.exists("$folder/$name")? { std.sys.Fs.remove("$folder/$name")? } }
+
+/// The theme the person picked, or none when they left it to macOS.
+pub fn theme(folder: str) -> Option<bool> needs { std.sys.Fs } {
+    match std.sys.Fs.read_text("$folder/theme") catch { std.sys.IoError { .. } => return .None, std.Malformed { .. } => return .None } { "dark" => .Some(true), "light" => .Some(false), _ => .None }
+}
+
+pub fn write_theme(folder: str, dark: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    std.sys.Fs.write_atomic("$folder/theme", std.bytes.of_str(if dark { "dark" } else { "light" }))?
+}

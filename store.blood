@@ -75,6 +75,8 @@ pub enum News {
     Thread { thread: str, messages: Vec<rocketchat.model.Message> }
     Message { message: rocketchat.model.Message }
     Removed { room: str, message: str }
+    /// The server took our pin or took it away. It tells of a pin with a line in the room, not with the message.
+    Pinned { message: str, on: bool }
     Typing { room: str, username: str, on: bool }
     /// These two are for the window, not for the store.
     Alert { alert: rocketchat.wire.Alert }
@@ -151,7 +153,8 @@ pub fn put(mut t: rocketchat.model.Timeline, move m: rocketchat.model.Message) {
 /// A page, and what was here before it. What came live, or was sent, while the page was on its way is newer.
 priv fn join(known: rocketchat.model.Timeline, move page: Vec<rocketchat.model.Message>, more: bool) -> rocketchat.model.Timeline {
     let t = rocketchat.model.Timeline { messages: page, more }
-    for m in known.messages { put(mut t, m.clone()) }
+    // One of ours whose yes got lost is in the page, and that one is right.
+    for m in known.messages { if m.delivery is .Sent || index_of(t, m.id).is_none() { put(mut t, m.clone()) } }
     t
 }
 
@@ -361,6 +364,7 @@ pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: st
             s.jobs.push(.Save { url: url.clone(), path: path.clone() })
         }
         .Retry { message, .. } => if s.unsent.any({ m => m.id == message && m.delivery is .Failed }) && mark(mut s, message, .Sending) is .Some(m) {
+            s.screen.notice = ""
             let text = with_quotes(m.quotes, m.text)
             let job: Job = if s.parcels.find_index({ p => p.id == m.id }) is .Some(i) { .Upload { room: m.room.clone(), thread: m.thread.clone(), id: m.id.clone(), name: s.parcels[i].name.clone(), source: s.parcels[i].source.clone(), text } }
                 else { .Send { room: m.room.clone(), thread: m.thread.clone(), id: m.id.clone(), text } }
@@ -561,7 +565,7 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             catch_up(mut s)
             if !s.screen.thread.is_empty() { s.jobs.push(.Thread { room: s.screen.room.clone(), thread: s.screen.thread.clone() }) }
         }
-        .Me { person } => { s.screen.me = person; arrange(mut s) }
+        .Me { person } => { s.screen.me = person; let me = s.screen.me.clone(); for m in mut s.unsent { m.author = me.clone() }; arrange(mut s) }
         .Rooms { seats, places } => {
             s.seats = []
             s.places = []
@@ -623,7 +627,7 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             arrange(mut s)
         }
         .Page { room, messages, more } => {
-            for m in messages { if m.at > s.heard { s.heard = m.at } }
+            for m in messages { if m.at > s.heard { s.heard = m.at }; s.unsent.retain { o => o.id != m.id } }
             if room == s.screen.room {
                 let known = std.mem.replace(mut s.screen.timeline, rocketchat.model.Timeline {})
                 s.screen.timeline = join(known, messages, more)
@@ -661,6 +665,11 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             take(mut s, message)
         }
         .Removed { room, message } => forget(mut s, room, message)
+        .Pinned { message, on } => {
+            let found = find(s, message)
+            if found is .None { found = s.screen.shelved.messages.find { m => m.id == message } }
+            if found is .Some(m) { m.pinned = on; if index_of(s.screen.timeline, m.id).is_some() { put(mut s.screen.timeline, m.clone()) }; if index_of(s.screen.replies, m.id).is_some() { put(mut s.screen.replies, m.clone()) }; reshelve(mut s, m) }
+        }
         .Typing { room, username, on } => {
             if username == s.screen.me.username { return }
             s.signs.retain { t => t.room != room || t.username != username }
@@ -681,6 +690,35 @@ pub fn Store.tick(mut s: Store, now: i64) -> bool {
     if s.signs.len() == old { return false }
     show_typing(mut s)
     true
+}
+
+/// Our messages that the server does not have, but for the pasted files: they are on no disk.
+pub fn Store.waiting(s: Store) -> Vec<rocketchat.memory.Unsent> {
+    let out: Vec<rocketchat.memory.Unsent> = []
+    for m in s.unsent {
+        let u = rocketchat.memory.Unsent { id: m.id.clone(), room: m.room.clone(), thread: m.thread.clone(), text: m.text.clone(), at: m.at, quotes: m.quotes.map { q => rocketchat.memory.Quoted { author: q.author.clone(), text: q.text.clone(), link: q.link.clone() } }, name: "", file: "" }
+        if s.parcel(m.id) is .Some((name, source)) { if source is .Disk { path } { u.name = name; u.file = path } else { continue } }
+        out.push(u)
+    }
+    out
+}
+
+/// The file that the unsent message `id` brings.
+pub fn Store.parcel(s: Store, id: str) -> Option<(str, rocketchat.model.Source)> {
+    for p in s.parcels { if p.id == id { return .Some((p.name.clone(), p.source.clone())) } }
+    .None
+}
+
+/// Takes back what [[Store.waiting]] told in another run. Nobody knows whether it left, and another try sends none twice.
+pub fn Store.recall(mut s: Store, all: Vec<rocketchat.memory.Unsent>) {
+    for u in all {
+        let m = rocketchat.model.Message { id: u.id.clone(), room: u.room.clone(), author: s.screen.me.clone(), text: u.text.clone(), at: u.at, thread: u.thread.clone(), in_room: u.thread.is_empty(), delivery: .Failed, quotes: u.quotes.map { q => rocketchat.model.Quote { author: q.author.clone(), text: q.text.clone(), link: q.link.clone() } } }
+        if !u.file.is_empty() {
+            m.attachments = [rocketchat.model.Attachment { title: u.name.clone(), url: "" }]
+            s.parcels.push(Parcel { id: u.id.clone(), name: u.name.clone(), source: .Disk { path: u.file.clone() } })
+        }
+        s.unsent.push(m)
+    }
 }
 
 /// A message is on its way to the server.

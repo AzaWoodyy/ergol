@@ -268,7 +268,11 @@ test "an edit gives the half-typed message back" {
     assert s.draft.text == "half"
     update(mut s, .StartEdit { message: "m2" }, mut cmds)
     update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut cmds)
+    assert s.editing.is_empty() && s.draft.text.is_empty()
+    // The edit waits in its room too.
     update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
+    assert s.editing == "m2" && s.draft.text == "text of m2"
+    update(mut s, .StopEdit, mut cmds)
     assert s.draft.text == "half"
 }
 

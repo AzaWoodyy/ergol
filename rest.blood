@@ -100,7 +100,8 @@ pub fn news(job: rocketchat.store.Job, v: std.json.Value, more: std.json.Value, 
             if v.get_view(name) is .Some(r) { out.push(.Ready { room: rocketchat.wire.text(r, "_id") }) }
         }
         // The server keeps a deleted message that has replies, and only its event tells which of the two it did.
-        .Read { .. } | .React { .. } | .Delete { .. } | .Pin { .. } | .Star { .. } | .Unhide { .. } | .Picture { .. } | .Save { .. } | .Upload { .. } => {}
+        .Pin { message, on } => out.push(.Pinned { message: message.clone(), on })
+        .Read { .. } | .React { .. } | .Delete { .. } | .Star { .. } | .Unhide { .. } | .Picture { .. } | .Save { .. } | .Upload { .. } => {}
     }
     out
 }
@@ -173,7 +174,7 @@ pub fn run(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, desk: roc
     let due: Vec<Task> = []
     let limits = rocketchat.limits.Limits.new()
     loop {
-        while tasks.try_recv() is .Ok(t) { join(mut due, t) }
+        while tasks.try_recv() is .Ok(t) { take(mut due, t, desk, limits) }
         if tasks.is_closed() { return }
         let now = rocketchat.desk.now().to_u64()
         let least: u64 = 60_000
@@ -189,9 +190,16 @@ pub fn run(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, desk: roc
             else if is_deed(t.job) { desk.tell(t.account.number, .Paused { secs: limits.wait(place(t.account, call(t.job).endpoint), now) / 1000 + 1 }) }
             continue
         }
-        if due.is_empty() { join(mut due, tasks.recv() catch { std.sync.ChannelClosed { .. } => return }) }
-        else if tasks.recv_timeout(least * 1_000_000) is .Ok(t) { join(mut due, t) }
+        if due.is_empty() { take(mut due, tasks.recv() catch { std.sync.ChannelClosed { .. } => return }, desk, limits) }
+        else if tasks.recv_timeout(least * 1_000_000) is .Ok(t) { take(mut due, t, desk, limits) }
     }
+}
+
+/// Adds a task. What a person waits for says so at once when its endpoint rests already.
+priv fn take(mut due: Vec<Task>, move t: Task, desk: rocketchat.desk.Desk, limits: rocketchat.limits.Limits) needs { std.sys.Clock, std.os.Libc } {
+    let ms = if is_deed(t.job) { wait(t, limits, rocketchat.desk.now().to_u64()) } else { 0 }
+    if ms > 0 { desk.tell(t.account.number, .Paused { secs: ms / 1000 + 1 }) }
+    join(mut due, t)
 }
 
 /// What only reads is asked once, however often it was wanted while its endpoint rested. Of the searches only the last

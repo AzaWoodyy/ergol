@@ -1,0 +1,201 @@
+/// Nothing a person wrote may get lost.
+namespace rocketchat.app
+
+priv fn key(mut s: State, move m: Msg) {
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, m, mut cmds)
+}
+
+priv fn id_of(job: rocketchat.store.Job) -> str { if job is .Send { id, .. } { id.clone() } else { "" } }
+priv fn type_reply(mut s: State, text: str) { key(mut s, .Edit { thread: true, step: .Type { text: text.clone() }, top: 0 }) }
+priv fn type_draft(mut s: State, text: str) { key(mut s, .Edit { thread: false, step: .Type { text: text.clone() }, top: 0 }) }
+
+/// Types and sends in the room, and returns the call that left with its id.
+priv fn send_now(mut s: State, text: str) -> (rocketchat.store.Job, str) {
+    type_draft(mut s, text)
+    key(mut s, .Submit { thread: false })
+    let job = s.store.jobs[s.store.jobs.len() - 1].clone()
+    let id = id_of(job)
+    (job, id)
+}
+
+test "a reply half typed in a thread waits while another room is read" {
+    let s = ready()
+    key(mut s, .Do { intent: .OpenThread { room: "a", message: "m1" } })
+    type_reply(mut s, "a long answer, half typed")
+    key(mut s, .Do { intent: .OpenRoom { room: "b" } })
+    key(mut s, .Do { intent: .OpenRoom { room: "a" } })
+    key(mut s, .Do { intent: .OpenThread { room: "a", message: "m1" } })
+    assert s.reply.text == "a long answer, half typed"
+}
+
+test "a reply half typed in a thread waits while the pinned messages show" {
+    let s = ready()
+    key(mut s, .Do { intent: .OpenThread { room: "a", message: "m1" } })
+    type_reply(mut s, "a long answer, half typed")
+    key(mut s, .Shelve { shelf: .Pinned })
+    key(mut s, .Do { intent: .OpenThread { room: "a", message: "m1" } })
+    assert s.reply.text == "a long answer, half typed"
+}
+
+test "an edit the server refuses is still there to send again" {
+    let s = ready()
+    key(mut s, .StartEdit { message: "m2" })
+    key(mut s, .Edit { thread: false, step: .All, top: 0 })
+    type_draft(mut s, "a much better text, typed with care")
+    key(mut s, .Submit { thread: false })
+    let job = s.store.jobs[0].clone()
+    assert job is .Edit { .. }
+    tell(mut s, .Refused { job, why: "le serveur ne répond pas, ou il a coupé la connexion" })
+    assert s.store.screen.notice.starts_with("Le message n’a pas été modifié")
+    assert s.editing == "m2" && s.draft.text == "a much better text, typed with care"
+    // In another room it waits there, and what the composer held before comes back after it.
+    key(mut s, .StopEdit)
+    type_draft(mut s, "a thought")
+    key(mut s, .Do { intent: .OpenRoom { room: "b" } })
+    tell(mut s, .Refused { job: .Edit { room: "a", message: "m2", text: "[ ](http://x/channel/a?msg=m1) again" }, why: "no" })
+    key(mut s, .Do { intent: .OpenRoom { room: "a" } })
+    assert s.editing == "m2" && s.draft.text == "again"
+    key(mut s, .StopEdit)
+    assert s.draft.text == "a thought"
+}
+
+test "a message that did not leave goes back in the composer, below what is there" {
+    let s = ready()
+    let b = show(s)
+    let (job, id) = send_now(mut s, "five thousand letters, more than the server takes")
+    tell(mut s, .Refused { job, why: "Message size exceeds Message_MaxAllowedSize [error-message-size-exceeded]" })
+    type_draft(mut s, "next")
+    b.press(mut s, row(id).child("line").child("body").child("failed").child("back"))
+    assert s.draft.text == "next\nfive thousand letters, more than the server takes" && s.message(id).is_none()
+    // A file goes back beside it.
+    s.hold(false, "a.pdf", .Disk { path: "/tmp/a.pdf" })
+    key(mut s, .Submit { thread: false })
+    let sent = s.store.jobs[s.store.jobs.len() - 1].clone()
+    let .Upload { id: file, .. } = sent.clone() else { assert false; return }
+    tell(mut s, .Refused { job: sent.clone(), why: "no" })
+    key(mut s, .TakeBack { message: file.clone() })
+    assert s.holds(false).len() == 1 && s.draft.text.starts_with("next")
+}
+
+test "a quote waits with its draft while another room is read" {
+    let s = ready()
+    key(mut s, .StartQuote { message: "m1", thread: false })
+    type_draft(mut s, "about that")
+    key(mut s, .Do { intent: .OpenRoom { room: "b" } })
+    key(mut s, .Do { intent: .OpenRoom { room: "a" } })
+    assert s.draft.text == "about that"
+    assert s.quoting == "m1"
+}
+
+test "a quote waits with its draft while another message is edited" {
+    let s = ready()
+    key(mut s, .StartQuote { message: "m1", thread: false })
+    type_draft(mut s, "about that")
+    key(mut s, .StartEdit { message: "m2" })
+    key(mut s, .StopEdit)
+    assert s.draft.text == "about that"
+    assert s.quoting == "m1"
+}
+
+test "a server that ends the sign-in does not take the drafts along" {
+    let s = ready()
+    type_draft(mut s, "half a thought")
+    tell(mut s, .SignedOut { why: "Le serveur n’accepte plus cette connexion." })
+    assert s.account.is_none()
+    s.enter(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret2" }, false)
+    let number = if s.account is .Some(a) { a.number } else { 0 }
+    s.receive(rocketchat.desk.Told { number, news: .Live })
+    s.receive(rocketchat.desk.Told { number, news: .Me { person: rocketchat.model.Person { id: "alice", username: "alice", name: "Alice" } } })
+    s.receive(rocketchat.desk.Told { number, news: .Rooms { seats: [rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha" }], places: [] } })
+    key(mut s, .Do { intent: .OpenRoom { room: "a" } })
+    assert s.draft.text == "half a thought"
+}
+
+test "the notice of a failed send goes once the message is sent after all" {
+    let s = ready()
+    let (job, id) = send_now(mut s, "hello")
+    tell(mut s, .Refused { job, why: "le serveur ne répond pas" })
+    assert s.store.screen.notice.starts_with("Le message n’est pas parti")
+    key(mut s, .Do { intent: .Retry { room: "a", message: id.clone() } })
+    tell(mut s, .Message { message: msg(id, 3_000, "alice") })
+    assert s.message(id) is .Some(m) && m.delivery is .Sent
+    assert s.store.screen.notice == ""
+}
+
+test "the first page of a room does not mark as failed a message the server has" {
+    let s = ready()
+    key(mut s, .Do { intent: .OpenRoom { room: "b" } })
+    // Written before the page of the room is here. The yes got lost, and the link with it.
+    let (job, id) = send_now(mut s, "did it leave?")
+    tell(mut s, .Offline { why: "coupé" })
+    tell(mut s, .Refused { job, why: "le serveur met trop de temps à répondre" })
+    let theirs = msg(id, 3_000, "alice")
+    theirs.room = "b"
+    tell(mut s, .Page { room: "b", messages: [theirs], more: false })
+    assert s.message(id) is .Some(m) && m.delivery is .Sent
+}
+
+priv fn kept(s: State) -> Option<rocketchat.memory.Memory> {
+    let out: Option<rocketchat.memory.Memory> = .None
+    for e in s.errands { if e is .Remember { memory, .. } { out = .Some(memory.clone()) } }
+    out
+}
+
+test "what is written and not sent is there in the next run, through its file" {
+    let s = ready()
+    key(mut s, .StartQuote { message: "m1", thread: false })
+    type_draft(mut s, "half a thought")
+    key(mut s, .Do { intent: .OpenThread { room: "a", message: "m1" } })
+    type_reply(mut s, "half a reply")
+    s.hold(true, "a.pdf", .Disk { path: "/tmp/a.pdf" })
+    s.hold(true, "Image.png", .Memory { bytes: [1] })
+    key(mut s, .Do { intent: .OpenRoom { room: "b" } })
+    let (_, id) = send_now(mut s, "on its way")
+    key(mut s, .Tick)
+    let .Some(m) = kept(s) else { assert false; return }
+    let text = std.json.encode(m)
+    assert !text.contains("secret")
+    // Nothing new, so nothing to write.
+    s.errands = []
+    key(mut s, .Tick)
+    assert kept(s).is_none()
+
+    let next = State.new("u")
+    next.enter(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, false)
+    assert next.errands.any { e => e is .Recall { user: "alice", .. } }
+    next.remember(std.json.decode<rocketchat.memory.Memory>(text) catch { std.json.Bad { .. } => rocketchat.memory.Memory {} })
+    tell(mut next, .Live)
+    tell(mut next, .Me { person: rocketchat.model.Person { id: "alice", username: "alice", name: "Alice" } })
+    tell(mut next, .Rooms { seats: [rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha" }, rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta" }], places: [] })
+    // In the room of the last time, with the message that did not leave.
+    assert next.store.screen.room == "b" && next.store.screen.notice.contains("beta")
+    assert next.message(id) is .Some(late) && late.delivery is .Failed && late.author.name == "Alice"
+    key(mut next, .Do { intent: .Retry { room: "b", message: id.clone() } })
+    assert next.store.jobs.any { j => id_of(j) == id }
+    key(mut next, .Do { intent: .OpenRoom { room: "a" } })
+    assert next.draft.text == "half a thought" && next.quoting == "m1"
+    key(mut next, .Do { intent: .OpenThread { room: "a", message: "m1" } })
+    assert next.reply.text == "half a reply" && next.holds(true).len() == 1
+}
+
+test "who signs out leaves nothing on this Mac" {
+    let s = ready()
+    type_draft(mut s, "half a thought")
+    s.errands = []
+    key(mut s, .SignOut)
+    assert kept(s).is_none() && s.errands.any { e => e is .Erase { user: "alice", .. } }
+    s.enter(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, false)
+    assert s.errands.any { e => e is .Recall { .. } }
+}
+
+test "a pin that the server took shows on the message, and goes with it" {
+    let s = ready()
+    tell(mut s, .Pinned { message: "m1", on: true })
+    let .Some(m) = s.message("m1") else { assert false; return }
+    assert m.pinned
+    key(mut s, .Shelve { shelf: .Pinned })
+    tell(mut s, .Shelved { room: "a", shelf: .Pinned, text: "", messages: [m] })
+    tell(mut s, .Pinned { message: "m1", on: false })
+    assert s.message("m1") is .Some(now) && !now.pinned && s.store.screen.shelved.messages.is_empty()
+}

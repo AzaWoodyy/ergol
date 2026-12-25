@@ -271,6 +271,7 @@ priv fn said(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
                     v.text("t", "Pas envoyé", ink(mut v, 13.0, ui.FACE_SEMIBOLD, l.bad))
                     v.spacer("g", .Fixed(6.0), .Fixed(1.0))
                     words(mut v, l, "again", "Réessayer", l.accent_ink, .Do { intent: .Retry { room: m.room.clone(), message: m.id.clone() } })
+                    words(mut v, l, "back", "Modifier", l.accent_ink, .TakeBack { message: m.id.clone() })
                     words(mut v, l, "drop", "Retirer", l.soft, .Do { intent: .Discard { room: m.room.clone(), message: m.id.clone() } })
                 }
             }

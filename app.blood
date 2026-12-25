@@ -29,6 +29,8 @@ pub enum Msg {
     Pick { message: str }
     StartEdit { message: str }
     StopEdit
+    /// Puts a message that did not leave back in its composer.
+    TakeBack { message: str }
     AskDelete { message: str }
     Filter { text: str }
     /// Opens the first room the filter leaves.
@@ -129,6 +131,12 @@ pub enum Errand {
     /// Shows a notification of macOS. A click on it gives its `id` back, for [[State.go_to]].
     Notify { id: str, title: str, text: str }
     Unnotify { id: str }
+    /// Keeps what the person wrote, for [[State.remember]].
+    Remember { server: str, user: str, memory: rocketchat.memory.Memory }
+    /// Asks for it back.
+    Recall { server: str, user: str }
+    /// Forgets it, because the person signed out.
+    Erase { server: str, user: str }
 }
 
 /// A picture of the server, by its [[picture_key]].
@@ -247,10 +255,18 @@ pub struct State {
     priv seeks: u64 = 0
     /// The composer takes the focus at the next message.
     priv to_composer: bool = false
-    /// Drafts of the rooms and threads that are not open, by the id of the room, and of the thread after a space.
-    priv drafts: Map<str, str> = []
-    /// What was in the composer before an edit took its place.
+    /// Drafts of the rooms and threads that are not open, by [[rocketchat.memory.Kept.place]].
+    priv drafts: Map<str, rocketchat.memory.Draft> = []
+    /// What was in the composer before an edit took its place, and what it quoted.
     priv aside: str = ""
+    priv aside_quote: str = ""
+    /// What was kept last, and of which account.
+    priv kept: rocketchat.memory.Memory = rocketchat.memory.Memory {}
+    priv kept_of: str = ""
+    /// The room to open once the rooms are here, or "".
+    priv last_room: str = ""
+    /// Messages of the last run did not leave, and the person does not know yet.
+    priv late: bool = false
     /// When to ask again who is signed in, or 0.
     priv ask_me_at: i64 = 0
     priv typing_at: i64 = 0
@@ -302,6 +318,9 @@ pub fn State.enter(mut s: State, sign_in: rocketchat.keychain.SignIn, guest: boo
     let account = rocketchat.desk.Account { number: s.count * SLOTS + s.slot, server: sign_in.server.clone(), user: sign_in.user.clone(), token: sign_in.token.clone() }
     s.account = .Some(account.clone())
     s.errands.push(.Start { account })
+    // Another token for the same account finds all as it was.
+    if s.kept_of == "${sign_in.server} ${sign_in.user}" { let m = s.kept.clone(); s.remember(m) }
+    else { s.kept = rocketchat.memory.Memory {}; s.errands.push(.Recall { server: sign_in.server.clone(), user: sign_in.user.clone() }) }
 }
 
 /// Opens the link of a sign-in from outside the form. Its address passes the same check, because the token goes there.
@@ -319,7 +338,79 @@ priv fn forget_me(mut s: State) {
     if s.account is .Some(a) { s.errands.push(.Forget { server: a.server.clone(), user: a.user.clone() }) }
 }
 
+/// All the person wrote that the server does not have.
+priv fn written(s: State) -> rocketchat.memory.Memory {
+    let sc = s.store.screen
+    let m = rocketchat.memory.Memory { room: if sc.room.is_empty() { s.last_room.clone() } else { sc.room.clone() }, unsent: s.store.waiting() }
+    let all: Vec<rocketchat.memory.Kept> = []
+    for place in s.drafts.keys() { if place != sc.room && place != "${sc.room} ${sc.thread}" && s.drafts.lookup(place) is .Some(draft) { all.push(rocketchat.memory.Kept { place: place.clone(), draft }) } }
+    if !sc.room.is_empty() { all.push(rocketchat.memory.Kept { place: sc.room.clone(), draft: pack(s) }) }
+    if !sc.thread.is_empty() { all.push(rocketchat.memory.Kept { place: "${sc.room} ${sc.thread}", draft: pack_reply(s) }) }
+    all.retain { k => !k.draft.is_empty() }
+    all.sort_by { a, b => a.place.cmp(b.place) }
+    m.drafts = all
+    for h in s.held { if h.source is .Disk { path } { m.held.push(rocketchat.memory.Held { room: h.room.clone(), thread: h.thread.clone(), name: h.name.clone(), file: path.clone() }) } }
+    m
+}
+
+/// Has what the person wrote kept, when it changed.
+pub fn State.keep(mut s: State) {
+    let .Some(a) = s.account else { return }
+    // Nothing is known of an account before the server says yes.
+    if !s.signed_in { return }
+    let m = written(s)
+    if m == s.kept { return }
+    s.kept = m.clone()
+    s.kept_of = "${a.server} ${a.user}"
+    s.errands.push(.Remember { server: a.server.clone(), user: a.user.clone(), memory: m })
+}
+
+/// Takes back what [[State.keep]] kept, right after a sign-in.
+pub fn State.remember(mut s: State, m: rocketchat.memory.Memory) {
+    s.kept = m.clone()
+    s.last_room = m.room.clone()
+    for k in m.drafts { s.drafts.insert(k.place.clone(), k.draft.clone()) }
+    for h in m.held { s.held.push(Held { room: h.room.clone(), thread: h.thread.clone(), name: h.name.clone(), source: .Disk { path: h.file.clone() } }) }
+    s.store.recall(m.unsent)
+    s.late = !m.unsent.is_empty()
+}
+
+/// The composer of the room, and that of the thread, as they are kept.
+priv fn pack(s: State) -> rocketchat.memory.Draft { rocketchat.memory.Draft { text: s.draft.text.clone(), quote: s.quoting.clone(), editing: s.editing.clone(), aside: s.aside.clone(), aside_quote: s.aside_quote.clone() } }
+priv fn pack_reply(s: State) -> rocketchat.memory.Draft { rocketchat.memory.Draft { text: s.reply.text.clone(), quote: s.reply_quoting.clone() } }
+
+priv fn unpack(mut s: State, d: rocketchat.memory.Draft) {
+    s.draft.set(d.text)
+    s.quoting = d.quote.clone()
+    s.editing = d.editing.clone()
+    s.aside = d.aside.clone()
+    s.aside_quote = d.aside_quote.clone()
+}
+
+/// Gives an edit back that the server refused, in its room.
+priv fn reopen(mut s: State, room: str, message: str, text: str) {
+    let here = room == s.store.screen.room
+    let d = if here { pack(s) } else { s.drafts.lookup(room) ?? rocketchat.memory.Draft {} }
+    // Another edit goes on: this one waits with the next message.
+    if d.editing.is_empty() { d.start_edit(message, rocketchat.wire.without_quote_link(text)) } else { d.add(rocketchat.wire.without_quote_link(text)) }
+    if here { unpack(mut s, d) } else { s.drafts.insert(room.clone(), d) }
+}
+
+/// Puts a message that did not leave back in its composer, with its file.
+priv fn take_back(mut s: State, id: str) {
+    let .Some(m) = s.message(id) else { return }
+    if m.delivery != .Failed { return }
+    let in_thread = !m.thread.is_empty()
+    if in_thread && m.thread != s.store.screen.thread { return }
+    let d = if in_thread { pack_reply(s) } else { pack(s) }
+    if !m.text.is_empty() { d.add(m.text) }
+    if in_thread { s.reply.set(d.text) } else { unpack(mut s, d) }
+    if s.store.parcel(id) is .Some((name, source)) { s.hold(in_thread, name, source) }
+    intend(mut s, .Discard { room: m.room.clone(), message: id.clone() })
+}
+
 priv fn leave(mut s: State, why: str) {
+    s.keep()
     s.errands.push(.Stop)
     if s.account is .Some(a) { s.form = Form { server: a.server.clone(), user: a.user.clone(), trouble: why.clone() } }
     s.account = .None
@@ -327,6 +418,8 @@ priv fn leave(mut s: State, why: str) {
     s.store = rocketchat.store.Store.new("")
     s.draft = rocketchat.editor.Editor.new()
     s.aside = ""
+    s.aside_quote = ""
+    s.last_room = ""
     s.reply = rocketchat.editor.Editor.new()
     s.quoting = ""
     s.reply_quoting = ""
@@ -526,9 +619,21 @@ priv fn hear(mut s: State, told: rocketchat.desk.Told) {
     // The room can be gone, or a new one ready.
     moved(mut s, room, thread, look)
     refresh(mut s)
+    if told.news is .Refused { job: .Edit { room, message, text }, .. } { reopen(mut s, room, message, text) }
+    if told.news is .Rooms { .. } { come_back(mut s) }
     // The room the switcher was on can be gone.
     if s.menu is .Jump { text, room } { let text = text.clone(); if !s.found(text).any({ r => r.id == room }) { s.menu = jump_to(s, text) } }
     go(mut s)
+}
+
+/// Opens the room of the last run, and tells of what did not leave then.
+priv fn come_back(mut s: State) {
+    let room = std.mem.replace(mut s.last_room, "")
+    if s.store.screen.room.is_empty() && s.going.is_empty() && s.store.room(room).is_some() { intend(mut s, .OpenRoom { room }) }
+    let late = s.late
+    s.late = false
+    if !late { return }
+    for u in s.store.waiting() { if s.store.room(u.room) is .Some(r) { s.store.screen.notice = "Un message n’est pas parti la dernière fois. Il t’attend dans « ${r.name} »."; return } }
 }
 
 priv fn keys(t: rocketchat.model.Timeline) -> Vec<str> { t.messages.map { m => m.id.clone() } }
@@ -540,10 +645,9 @@ priv fn refresh(mut s: State) {
 
 /// Gives the composer back what it held before the edit.
 priv fn end_edit(mut s: State) {
-    if s.editing.is_empty() { return }
-    s.editing = ""
-    let was = std.mem.replace(mut s.aside, "")
-    s.draft.set(was)
+    let d = pack(s)
+    d.end_edit()
+    unpack(mut s, d)
 }
 
 /// The list of a room that was left, and the messages it had then.
@@ -581,11 +685,9 @@ priv fn turn_to(mut s: State, room: str, was: Bare) {
 /// look of that room.
 priv fn moved(mut s: State, room: str, thread: str, was: Bare) {
     if s.store.screen.room != room {
-        end_edit(mut s)
-        s.drafts.insert(room.clone(), s.draft.text.clone())
-        let kept = s.drafts.lookup(s.store.screen.room) ?? ""
-        s.draft.set(kept)
-        s.quoting = ""
+        if !room.is_empty() { s.drafts.insert(room.clone(), pack(s)) }
+        let kept = s.drafts.lookup(s.store.screen.room) ?? rocketchat.memory.Draft {}
+        unpack(mut s, kept)
         s.picked = ""
         s.doomed = ""
         s.filter = ""
@@ -599,10 +701,13 @@ priv fn moved(mut s: State, room: str, thread: str, was: Bare) {
     }
     if s.store.screen.thread != thread {
         // Half a reply waits for its thread like half a message for its room.
-        if !thread.is_empty() { s.drafts.insert("$room $thread", s.reply.text.clone()) }
+        if !thread.is_empty() { s.drafts.insert("$room $thread", pack_reply(s)) }
+        let kept = if s.store.screen.thread.is_empty() { rocketchat.memory.Draft {} } else { s.drafts.lookup("${s.store.screen.room} ${s.store.screen.thread}") ?? rocketchat.memory.Draft {} }
         s.reply = rocketchat.editor.Editor.new()
-        if !s.store.screen.thread.is_empty() { s.reply.set(s.drafts.lookup("${s.store.screen.room} ${s.store.screen.thread}") ?? "") }
-        s.reply_quoting = ""; s.thread_feed = rocketchat.feed.Feed.new() }
+        s.reply.set(kept.text)
+        s.reply_quoting = kept.quote
+        s.thread_feed = rocketchat.feed.Feed.new()
+    }
 }
 
 priv fn intend(mut s: State, intent: rocketchat.model.Intent) {
@@ -861,6 +966,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Drain => {}
         .Tick => {
             let _ = s.store.tick(s.now)
+            s.keep()
             begin_ask(mut s)
             if s.ask_me_at > 0 && s.now >= s.ask_me_at { s.ask_me_at = 0; s.store.jobs.push(.Me) }
         }
@@ -890,7 +996,15 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 }
             }
         }
-        .SignOut => { forget_me(mut s); leave(mut s, "") }
+        .SignOut => {
+            if s.account is .Some(a) { s.errands.push(.Erase { server: a.server.clone(), user: a.user.clone() }) }
+            forget_me(mut s)
+            // Before it leaves, so that nothing is kept again.
+            s.signed_in = false
+            leave(mut s, "")
+            s.kept = rocketchat.memory.Memory {}
+            s.kept_of = ""
+        }
         .Server { .. } | .AddServer | .DropServer => {}
         .Edit { thread, step, top } => { if thread { s.reply.top = top } else { s.draft.top = top }; edit(mut s, thread, step) }
         .Copy { thread, cut } => {
@@ -938,15 +1052,15 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.doomed = ""
         }
         .StartEdit { message } => if s.message(message) is .Some(m) {
-            if s.editing.is_empty() { s.aside = s.draft.text.clone() }
-            s.draft.set(m.text)
-            s.editing = message
-            s.quoting = ""
+            let d = pack(s)
+            d.start_edit(message, m.text)
+            unpack(mut s, d)
             s.picked = ""
             no_more(mut s)
             cmds.focus(rocketchat.view.composer_id())
         }
         .StopEdit => end_edit(mut s)
+        .TakeBack { message } => { take_back(mut s, message); s.write(mut cmds) }
         .AskDelete { message } => s.doomed = message
         // The first match stays in sight, for Enter opens it. The open room comes back with the whole list.
         .Filter { text } => { s.filter = text; s.side_glides = false; s.side_at = 0.0; if s.filter.is_empty() { s.side_room = "" } }

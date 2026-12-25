@@ -155,6 +155,14 @@ pub fn Hub.go_to(mut h: Hub, id: str) {
     h.servers[i].go_to(id)
 }
 
+/// Has every server keep what the person wrote.
+pub fn Hub.keep_all(mut h: Hub) { for s in mut h.servers { s.keep() } }
+
+/// Gives the account what was kept for it.
+pub fn Hub.remember(mut h: Hub, server: str, user: str, m: rocketchat.memory.Memory) {
+    if h.servers.find_index({ s => if s.account is .Some(a) { a.server == server && a.user == user } else { false } }) is .Some(i) { h.servers[i].remember(m) }
+}
+
 /// Everything the servers ask of the main thread, each with its slot.
 pub fn Hub.errands(mut h: Hub) -> Vec<(u64, rocketchat.app.Errand)> {
     let out = std.mem.take(mut h.left)

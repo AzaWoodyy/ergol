@@ -12,6 +12,7 @@ Read `.claude/skills/blood/SKILL.md` before you write Blood. `package.blood` pin
 
 - `store.blood` is the state, `rest.blood` and `link.blood` the network threads, `wire.blood` and `ddp.blood` read the server's JSON. The pure parts have tests beside them.
 - `view.blood` draws the window: the conversation fills it and the rest floats above. `side.blood` is the list of rooms, `talk.blood` the bubbles with their pictures and files, `pen.blood` the composer, `menus.blood` what opens over the window, `shelf.blood` the lists beside the room (search, pinned, starred), `begin.blood` the page where a talk or a room starts. `parts.blood` holds what they share, `look.blood` the colours, and a test there holds every text at a contrast of 4.5. They read `model.Screen` and send `model.Intent`.
+- `memory.blood` keeps what is written and not sent, one file for each account in `~/Library/Application Support/Rocketchat Client`: drafts, quotes, messages that failed, the open room. The app writes it when it changes, at most once a second. A run on the lab keeps nothing without `--keep DIR`.
 - `menu.blood` is the state of what opens over the window: the jump (Cmd+K), people, emoji, the account.
 - The window speaks French, with « tu ». Commands and stderr stay English.
 - `editor.blood` is the text and caret of a composer, `markup.blood` reads Rocket.Chat's markdown (one star is bold), `wrap.blood` breaks lines. All three are pure.
@@ -26,7 +27,7 @@ Read `.claude/skills/blood/SKILL.md` before you write Blood. `package.blood` pin
 
 - Test only against the lab. Never contact a real Rocket.Chat server.
 - The network goes through macOS (`web.blood`), which encrypts and checks certificates. Never use `pkg/http` or `pkg/tls`: Blood's TLS is unaudited. Never follow a redirect or accept a certificate macOS refuses. In clear, only a server on this Mac.
-- A token lives in the macOS keychain. It never reaches a log, a file, a screenshot or a commit.
+- A token lives in the macOS keychain, never in `memory.blood`'s files. It never reaches a log, a file, a screenshot or a commit.
 - REST allows 10 calls a minute for each endpoint and IP by default. Load once, cache, then follow the WebSocket. On HTTP 429, wait for `x-ratelimit-reset`.
 - Send, edit and delete through REST: the WebSocket methods for these are gone in Rocket.Chat 9.
 - Server text is untrusted: never let it open a file, run a command or load a page without a click.

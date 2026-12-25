@@ -10,8 +10,9 @@ priv const LEAVE_MS: i64 = 3_000
 /// `--size WxH` the size of the window. `--film DIR` goes to the room `--then NAME` instead, or to
 /// several, `NAME,NAME`, half a second apart, and saves each frame meanwhile as DIR/MILLISECONDS.png.
 /// `--race SECS` scrolls the room up and down that long, and prints the time from one frame to the next: the pace of
-/// the screen, and the frames that came late.
-priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", text: str = "", attach: str = "", panel: str = "", thread: bool = false, view: bool = false, dark: Option<bool> = .None, w: f32 = 1280.0, h: f32 = 800.0, film: str = "", then: Vec<str> = [], race: i64 = 0 }
+/// the screen, and the frames that came late. `--keep DIR` keeps what is written but not sent in DIR, which a run with a
+/// sign-in from the environment does nowhere else.
+priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", text: str = "", attach: str = "", panel: str = "", thread: bool = false, view: bool = false, dark: Option<bool> = .None, w: f32 = 1280.0, h: f32 = 800.0, film: str = "", then: Vec<str> = [], race: i64 = 0, keep: str = "" }
 
 priv fn options(args: Vec<str>) -> Options {
     let o = Options {}
@@ -27,6 +28,7 @@ priv fn options(args: Vec<str>) -> Options {
             "--view" => o.view = true
             "--thread" => o.thread = true
             "--size" => { let p = (next ?? "").split("x"); if p.len() == 2 { o.w = number(p[0], o.w); o.h = number(p[1], o.h) } }
+            "--keep" => o.keep = next ?? ""
             "--film" => o.film = next ?? ""
             "--then" => o.then = (next ?? "").split(",")
             "--race" => o.race = (std.num.parse_u64(next ?? "") catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }).to_i64()
@@ -59,6 +61,13 @@ priv fn guests() -> Vec<keychain.SignIn> needs { std.sys.Env } {
     out
 }
 
+/// Where the messages that did not leave are kept, or "" for a run that leaves no trace.
+priv fn folder(o: Options) -> str needs { std.sys.Env } {
+    if !o.keep.is_empty() { return o.keep.clone() }
+    let home = std.os.env("HOME") ?? ""
+    if home.is_empty() || !guests().is_empty() { "" } else { "$home/Library/Application Support/Rocketchat Client" }
+}
+
 priv fn begin(mut h: hub.Hub) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
     let all = guests()
     if !all.is_empty() { h.resume(all, true); return }
@@ -81,8 +90,11 @@ priv fn save(h: hub.Hub) needs { std.sys.Process, std.sys.Stdio } {
     else if (try keychain.write(keychain.SERVICE, h.saved)).is_err() { std.sys.Stdio.eprintln("rocketchat: the keychain did not save the sign-ins, so the next start may ask again") }
 }
 
-priv fn run_errand(e: app.Errand, mut h: hub.Hub, orders: std.sync.Channel<link.Order>) needs { std.sys.Process, std.sys.Stdio, ui.desktop.Host } {
+priv fn run_errand(e: app.Errand, mut h: hub.Hub, orders: std.sync.Channel<link.Order>, folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, ui.desktop.Host } {
     match e {
+        .Remember { server, user, memory } => if !folder.is_empty() && (try rocketchat.memory.write(folder, rocketchat.memory.name(server, user), memory)).is_err() { std.sys.Stdio.eprintln("rocketchat: the disk did not take what is not sent yet") }
+        .Recall { server, user } => if !folder.is_empty() && rocketchat.memory.read(folder, rocketchat.memory.name(server, user)) is .Some(m) { h.remember(server, user, m) }
+        .Erase { server, user } => if !folder.is_empty() && (try rocketchat.memory.forget(folder, rocketchat.memory.name(server, user))).is_err() { std.sys.Stdio.eprintln("rocketchat: the disk still holds what was not sent") }
         .Start { account } => { let _ = orders.send(.Start { account: account.clone() }) }
         .Stop => { let _ = orders.send(.Stop) }
         .Keep { sign_in } => { let late = recall(mut h); if h.keep(sign_in) || late { save(h) } }
@@ -215,7 +227,10 @@ pub fn main() -> u8 {
             let h = hub.Hub.new("${rocketchat.desk.now()}x${std.sys.Clock.now() % 1_000_000_007}x")
             let opened = rocketchat.desk.now()
             h.servers[0].zone_ms = (std.sys.Clock.zone_offset(std.sys.Clock.wall()) catch { std.sys.IoError { .. } => 0 }) * 1000
-            h.servers[0].dark = o.dark ?? (setting("-g", "AppleInterfaceStyle") == "Dark")
+            let place = folder(o)
+            let kept_theme: Option<bool> = if place.is_empty() { .None } else { rocketchat.memory.theme(place) }
+            let dark = o.dark ?? (kept_theme ?? (setting("-g", "AppleInterfaceStyle") == "Dark"))
+            h.servers[0].dark = dark
             r.font(rocketchat.view.FACE_ITALIC, "HelveticaNeue-Italic")
             let calm = setting("com.apple.universalaccess", "reduceMotion") == "1"
             let fresh = true
@@ -235,7 +250,11 @@ pub fn main() -> u8 {
                 }
                 for (slot, e) in h.errands() {
                     if h.servers.find_index({ s => s.slot == slot }) is .Some(i) { use_window(e, mut r, mut h.servers[i]) } else { let_go(e, mut r) }
-                    run_errand(e, mut h, orders[slot])
+                    run_errand(e, mut h, orders[slot], place)
+                }
+                if h.servers[h.at].dark != dark {
+                    dark = h.servers[h.at].dark
+                    if !place.is_empty() && (try rocketchat.memory.write_theme(place, dark)).is_err() { std.sys.Stdio.eprintln("rocketchat: the disk did not take the theme") }
                 }
                 for s in mut h.servers { send_out(mut s, lanes, orders) }
                 if h.servers[h.at].feed.due || h.servers[h.at].thread_feed.due { r.wake_now() }
@@ -292,13 +311,17 @@ pub fn main() -> u8 {
                 laps.sort()
                 std.sys.Stdio.eprintln("${laps.len()} frames, from one to the next: median ${laps[laps.len() / 2]} us, 95% within ${laps[laps.len() * 95 / 100]} us, 99% within ${laps[laps.len() * 99 / 100]} us, worst ${laps[laps.len() - 1]} us")
             }
-            for (slot, e) in h.errands() { run_errand(e, mut h, orders[slot]) }
+            h.keep_all()
+            for (slot, e) in h.errands() { run_errand(e, mut h, orders[slot], place) }
             for s in mut h.servers { send_out(mut s, lanes, orders) }
             // A message sent just before quitting still leaves.
             let until = rocketchat.desk.now() + LEAVE_MS
             while h.servers.any({ s => s.store.is_sending() }) && rocketchat.desk.now() < until {
                 if news.recv_timeout(200_000_000) is .Ok(told) { h.receive(told) }
             }
+            // What did not is kept for the next start.
+            h.keep_all()
+            for (slot, e) in h.errands() { run_errand(e, mut h, orders[slot], place) }
             for i in 0..lanes.len() { std.sync.Channel.close(lanes[i]) }
             for i in 0..orders.len() { std.sync.Channel.close(orders[i]) }
             std.tasks.scope_token().cancel()
