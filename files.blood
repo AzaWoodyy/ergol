@@ -18,7 +18,7 @@ pub fn safe_name(name: str) -> str {
     }
     let clean = out.trim()
     while clean.starts_with(".") { clean = clean[1..clean.len()].clone() }
-    if clean.is_empty() { "file" } else { clean }
+    if clean.is_empty() { "fichier" } else { clean }
 }
 
 /// The last part of a path.
@@ -58,10 +58,10 @@ pub fn kind_of(name: str) -> str {
 
 /// How many bytes, for a person.
 pub fn size_of(bytes: u64) -> str {
-    if bytes < 1000 { return "$bytes B" }
-    if bytes < 1_000_000 { return "${(bytes + 500) / 1000} KB" }
+    if bytes < 1000 { return "$bytes o" }
+    if bytes < 1_000_000 { return "${(bytes + 500) / 1000} Ko" }
     let tenths = (bytes + 50_000) / 100_000
-    "${tenths / 10}.${tenths % 10} MB"
+    "${tenths / 10},${tenths % 10} Mo"
 }
 
 /// The body of a form with one file, whose parts `edge` separates.
@@ -107,7 +107,7 @@ priv fn call(session: rocketchat.web.Obj, tasks: std.sync.Channel<rocketchat.res
         if answer.status == 429 { desk.tell(a.number, .Paused { secs: limits.wait(place, now) / 1000 + 1 }); continue }
         if answer.status == 401 { fail .SignedOut }
         if answer.status >= 200 && answer.status <= 299 { return answer.body }
-        if answer.status == 413 { fail .No { why: "the file is too large for the server" } }
+        if answer.status == 413 { fail .No { why: "le fichier est trop lourd pour le serveur" } }
         fail .No { why: rocketchat.wire.refusal(std.text.from_utf8_lossy(answer.body), answer.status) }
     }
 }
@@ -127,9 +127,9 @@ priv fn json(bytes: Vec<u8>) -> std.json.Value fails { Trouble } {
 
 priv fn bytes_of(source: rocketchat.model.Source) -> Vec<u8> needs { std.sys.Fs } fails { Trouble } {
     let path = match source { .Memory { bytes } => return bytes.clone(), .Disk { path } => path }
-    let about = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => fail .No { why: "this Mac cannot read the file" } }
-    if about.len > rocketchat.web.LARGEST { fail .No { why: "the file is larger than ${size_of(rocketchat.web.LARGEST)}" } }
-    std.sys.Fs.read(path) catch { std.sys.IoError { .. } => fail .No { why: "this Mac cannot read the file" } }
+    let about = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => fail .No { why: "ce Mac n’arrive pas à lire le fichier" } }
+    if about.len > rocketchat.web.LARGEST { fail .No { why: "le fichier dépasse ${size_of(rocketchat.web.LARGEST)}" } }
+    std.sys.Fs.read(path) catch { std.sys.IoError { .. } => fail .No { why: "ce Mac n’arrive pas à lire le fichier" } }
 }
 
 priv fn serve(session: rocketchat.web.Obj, tasks: std.sync.Channel<rocketchat.rest.Task>, desk: rocketchat.desk.Desk, t: rocketchat.rest.Task, mut limits: rocketchat.limits.Limits)
@@ -138,17 +138,17 @@ priv fn serve(session: rocketchat.web.Obj, tasks: std.sync.Channel<rocketchat.re
     let a = t.account
     match t.job {
         .Picture { url, side } => {
-            if !is_file(url) { fail .No { why: "this is not a file of the server" } }
+            if !is_file(url) { fail .No { why: "ce n’est pas un fichier du serveur" } }
             let bytes = call(session, tasks, desk, a, url, "file", [], "", HEAVIEST, mut limits)?
-            let whole = image.decode(bytes, image.Caps { max_pixels: PIXELS }) catch { _ => fail .No { why: "this client cannot read the picture" } }
+            let whole = image.decode(bytes, image.Caps { max_pixels: PIXELS }) catch { _ => fail .No { why: "cette application ne sait pas lire l’image" } }
             let (w, h) = within(whole.w.to_u64(), whole.h.to_u64(), side)
-            let small = if w == whole.w.to_u64() && h == whole.h.to_u64() { whole } else { image.resample(whole, w.to_u32(), h.to_u32(), .Box) catch { _ => fail .No { why: "this client cannot read the picture" } } }
+            let small = if w == whole.w.to_u64() && h == whole.h.to_u64() { whole } else { image.resample(whole, w.to_u32(), h.to_u32(), .Box) catch { _ => fail .No { why: "cette application ne sait pas lire l’image" } } }
             desk.tell(a.number, .Picture { url: url.clone(), side, w, h, rgba: small.pixels })
         }
         .Save { url, path } => {
-            if !is_file(url) { fail .No { why: "this is not a file of the server" } }
+            if !is_file(url) { fail .No { why: "ce n’est pas un fichier du serveur" } }
             let bytes = call(session, tasks, desk, a, url, "file", [], "", rocketchat.web.LARGEST, mut limits)?
-            std.sys.Fs.write(path, bytes) catch { std.sys.IoError { .. } => fail .No { why: "this Mac cannot write there" } }
+            std.sys.Fs.write(path, bytes) catch { std.sys.IoError { .. } => fail .No { why: "ce Mac ne peut pas écrire à cet endroit" } }
             desk.tell(a.number, .Saved { url: url.clone(), path: path.clone() })
         }
         .Upload { room, thread, id, name, source, text } => {
@@ -177,7 +177,7 @@ pub fn run(session: rocketchat.web.Obj, tasks: std.sync.Channel<rocketchat.rest.
         let t = tasks.recv() catch { std.sync.ChannelClosed { .. } => return }
         serve(session, tasks, desk, t, mut limits) catch {
             Trouble.Stopped => return
-            Trouble.SignedOut => desk.tell(t.account.number, .SignedOut { why: "The server no longer accepts this sign-in." })
+            Trouble.SignedOut => desk.tell(t.account.number, .SignedOut { why: "Le serveur n’accepte plus cette connexion." })
             Trouble.No { why } => desk.tell(t.account.number, .Refused { job: t.job.clone(), why })
         }
     }

@@ -1,0 +1,139 @@
+/// What is open above the conversation, and what glides in it.
+namespace rocketchat.app
+
+/// What is open above the window, one at a time.
+@derive(Eq)
+pub enum Menu {
+    None
+    /// Goes to a room by its name. `at` is the one Return opens.
+    Jump { text: str, at: u64 }
+    /// Who is in the room, for the names that hold `text`.
+    People { text: str }
+    /// Emoji for the composer of the room or of the thread.
+    Faces { thread: bool }
+    /// The person's own menu, with the servers.
+    Account
+}
+
+/// What a message offers besides its first row of buttons.
+@derive(Copy, Eq)
+pub enum More { None, Faces, Deeds }
+
+/// Says what the end of a list looks like: another message or someone who writes changes it.
+priv fn end_of(room: str, t: rocketchat.model.Timeline, typing: u64) -> str {
+    let last = if t.messages.is_empty() { "" } else { t.messages[t.messages.len() - 1].id.clone() }
+    "$room $last $typing"
+}
+
+/// Notices what changed at the end of the lists, after anything that changes the state. Rows glide to their new place
+/// then, and never after a scroll by hand.
+priv fn watch(mut s: State) {
+    let sc = s.store.screen
+    let typing: u64 = 0
+    for t in sc.typing { if t.room == sc.room { typing += 1 } }
+    let end = end_of(sc.room, sc.timeline, typing)
+    let thread_end = end_of(sc.thread, sc.replies, 0)
+    // A room that opens, or the first page of one, stands where it is at once.
+    if end != s.end { s.glides = s.feed.follows && s.end.starts_with("${sc.room} ") && !s.end.starts_with("${sc.room}  ") }
+    if thread_end != s.thread_end { s.thread_glides = s.thread_feed.follows && s.thread_end.starts_with("${sc.thread} ") && !sc.replies.loading }
+    s.end = end
+    s.thread_end = thread_end
+}
+
+priv fn close_menus(mut s: State) { s.menu = .None; no_more(mut s) }
+priv fn no_more(mut s: State) { s.more = .None; s.more_of = "" }
+
+/// Without case or the accents of French, so that "general" finds "général".
+pub fn plain(text: str) -> str {
+    let out = text.lower()
+    for (from, to) in [("é", "e"), ("è", "e"), ("ê", "e"), ("ë", "e"), ("à", "a"), ("â", "a"), ("ç", "c"), ("î", "i"), ("ï", "i"), ("ô", "o"), ("û", "u"), ("ù", "u")] { if out.contains(from) { out = out.replace(from, to) } }
+    out
+}
+
+/// How many rooms the switcher shows.
+priv const FOUND: u64 = 7
+
+/// The rooms the switcher offers: names that start with the text first, or what waits for the person when there is none.
+pub fn State.found(s: State, text: str) -> Vec<rocketchat.model.Room> {
+    let wanted = plain(text.trim())
+    let (first, rest): (Vec<rocketchat.model.Room>, Vec<rocketchat.model.Room>) = ([], [])
+    for r in s.store.screen.rooms {
+        let name = plain(r.name)
+        if !name.contains(wanted) { continue }
+        if if wanted.is_empty() { r.mentions > 0 } else { name.starts_with(wanted) } { first.push(r.clone()) } else { rest.push(r.clone()) }
+    }
+    for r in rest { first.push(r.clone()) }
+    first[0..std.num.min(first.len(), FOUND)].to_vec()
+}
+
+/// The people of the open room whose name holds `text`, by name.
+pub fn State.people(s: State, text: str) -> Vec<rocketchat.model.Person> {
+    let wanted = plain(text.trim())
+    let out: Vec<rocketchat.model.Person> = []
+    for p in s.store.screen.people { if plain(p.username).contains(wanted) || plain(p.name).contains(wanted) { out.push(p.clone()) } }
+    out.sort_by { a, b => plain(a.name).cmp(plain(b.name)) }
+    out
+}
+
+/// Puts the keyboard where the person writes.
+priv fn write(s: State, mut cmds: ui.Cmds<Msg>) { cmds.focus(if s.store.screen.thread.is_empty() { rocketchat.view.composer_id() } else { rocketchat.view.reply_id() }) }
+
+/// Opens a menu, or closes it when it is open.
+priv fn open_menu(mut s: State, menu: Menu, mut cmds: ui.Cmds<Msg>) {
+    if menu == s.menu { s.menu = .None; write(s, mut cmds); return }
+    s.begins = .None
+    s.menu = menu.clone()
+    if menu is .Jump { .. } { cmds.focus(rocketchat.view.jump_id()) }
+    if menu is .People { text } {
+        cmds.focus(rocketchat.view.people_id())
+        find_people(mut s, text)
+    }
+}
+
+priv fn find_people(mut s: State, text: str) { let room = s.store.screen.room.clone(); intend(mut s, .FindPeople { room, text: text.trim() }) }
+
+priv fn open_room(mut s: State, room: str, mut cmds: ui.Cmds<Msg>) {
+    close_menus(mut s)
+    s.begins = .None
+    intend(mut s, .OpenRoom { room: room.clone() })
+    cmds.focus(rocketchat.view.composer_id())
+}
+
+priv fn jump_move(mut s: State, down: bool) {
+    if s.menu is .Jump { text, at } {
+        let n = s.found(text).len()
+        if n > 0 { s.menu = .Jump { text: text.clone(), at: (at + (if down { 1 } else { n - 1 })) % n } }
+    }
+}
+
+priv fn jump_go(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.menu is .Jump { text, at } {
+        let found = s.found(text)
+        if at < found.len() { open_room(mut s, found[at].id, mut cmds) }
+    }
+}
+
+/// Opens the next or the previous room of the list.
+priv fn turn(mut s: State, down: bool, mut cmds: ui.Cmds<Msg>) {
+    let rooms = s.rooms()
+    let at = rooms.find_index({ r => r.id == s.store.screen.room }) ?? 0
+    if down && at + 1 < rooms.len() { open_room(mut s, rooms[at + 1].id, mut cmds) }
+    if !down && at > 0 { open_room(mut s, rooms[at - 1].id, mut cmds) }
+}
+
+/// Closes what is open, the innermost first.
+priv fn escape(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.viewing.is_some() { s.viewing = .None }
+    else if s.menu != .None { s.menu = .None }
+    else if s.begins.is_some() { s.begins = .None }
+    else if !s.doomed.is_empty() { s.doomed = "" }
+    else if s.more != .None { no_more(mut s) }
+    else if !s.picked.is_empty() { s.picked = "" }
+    else if !s.editing.is_empty() { end_edit(mut s) }
+    else if !s.quoting.is_empty() { s.quoting = "" }
+    else if !s.reply_quoting.is_empty() { s.reply_quoting = "" }
+    else if !s.filter.is_empty() { s.filter = "" }
+    else if !s.store.screen.thread.is_empty() { intend(mut s, .CloseThread) }
+    else if !(s.store.screen.shelf is .Closed) { intend(mut s, .OpenShelf { shelf: .Closed }) }
+    write(s, mut cmds)
+}

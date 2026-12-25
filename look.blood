@@ -1,12 +1,116 @@
-/// The few colors and sizes of the window. Plain on purpose: the design has a thread of its own.
-namespace rocketchat.look
+/// The colours of the window: a calm coloured wall, white bubbles, and controls of frosted glass that float above.
+namespace rocketchat.view
 
-pub struct Look { pub ground: ui.Color, pub raised: ui.Color, pub line: ui.Color, pub ink: ui.Color, pub muted: ui.Color, pub accent: ui.Color, pub bad: ui.Color, pub good: ui.Color }
+/// What a bubble is painted with.
+pub struct Tone { pub ground: ui.Color, pub ink: ui.Color, pub soft: ui.Color, pub link: ui.Color, pub code: ui.Color }
 
-priv fn c(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+pub struct Look {
+    pub dark: bool
+    pub ink: ui.Color
+    pub soft: ui.Color
+    pub line: ui.Color
+    pub glass: ui.Color
+    /// What floats above text. Solid: light mixes in the window, so even a thin glass lets words of the night show through.
+    pub menu: ui.Color
+    pub edge: ui.Color
+    pub accent: ui.Color
+    /// The accent as text.
+    pub accent_ink: ui.Color
+    pub hover: ui.Color
+    pub press: ui.Color
+    pub sel: ui.Color
+    pub well: ui.Color
+    pub tile: ui.Color
+    /// Around a presence dot, the colour of what is behind it.
+    pub ring: ui.Color
+    pub count: ui.Color
+    pub hot: ui.Color
+    pub hot_ink: ui.Color
+    pub chip: ui.Color
+    pub chip_on: ui.Color
+    pub bad: ui.Color
+    pub theirs: Tone
+    /// The same on the glass of a thread, which is close to the bubbles of the room when it is dark.
+    pub theirs_near: Tone
+    pub mine: Tone
+}
+
+pub const WHITE: u32 = 0xffffff
+pub fn c(rgb: u32, a: f32 = 1.0) -> ui.Color { ui.Color.from_rgb(rgb, a) }
+
+/// White or dark ink laid thinly over a surface. The window mixes light, not screen values, so a thin white shows much more
+/// than its share and a thin dark much less. These take the share the eye should see.
+priv fn veil(a: f32) -> ui.Color { c(WHITE, a * 0.24) }
+priv fn shade(rgb: u32, a: f32) -> ui.Color { c(rgb, a * 1.8) }
 
 pub fn look(dark: bool) -> Look {
-    let t = if dark { ui.Theme.dark() } else { ui.Theme.light() }
-    if dark { Look { ground: t.bg, raised: t.surface, line: t.border, ink: t.text, muted: t.muted, accent: c(0x4c9dff), bad: c(0xff6b60), good: c(0x3ecf6a) } }
-    else { Look { ground: t.bg, raised: t.surface, line: t.border, ink: t.text, muted: t.muted, accent: c(0x0a5fd1), bad: c(0xc0271c), good: c(0x1c8a3c) } }
+    let mine = Tone { ground: c(if dark { 0x1b66d0 } else { 0x0b66dc }), ink: c(WHITE), soft: c(0xe6effc), link: c(WHITE), code: c(0x001a40, 0.24) }
+    if dark {
+        let theirs = Tone { ground: c(0x252d38), ink: c(0xedf1f6), soft: c(0xb8c2ce), link: c(0x8dbdff), code: veil(0.09) }
+        return Look {
+            dark, ink: c(0xedf1f6), soft: c(0xb8c2ce), line: veil(0.12), glass: c(0x262e3a, 0.62), menu: c(0x28303c), edge: veil(0.1)
+            accent: c(0x1b66d0), accent_ink: c(0xa0c8ff), hover: veil(0.08), press: veil(0.14), sel: veil(0.13), well: veil(0.08), tile: veil(0.1), ring: c(0x28303b)
+            count: c(0x5f6d80), hot: c(0x6b5100), hot_ink: c(0xffe9ad), chip: c(0x29313d), chip_on: c(0x1c3b66), bad: c(0xff9a90)
+            theirs_near: Tone { ground: c(0x353f4d), ..theirs.clone() }, theirs, mine
+        }
+    }
+    let theirs = Tone { ground: c(WHITE), ink: c(0x17202b), soft: c(0x505c6b), link: c(0x0a56b8), code: shade(0x142d50, 0.07) }
+    Look {
+        dark, ink: c(0x17202b), soft: c(0x505c6b), line: shade(0x142846, 0.12), glass: c(WHITE, 0.62), menu: c(0xfbfcfe), edge: c(WHITE, 0.7)
+        accent: c(0x0b66dc), accent_ink: c(0x0a56b8), hover: shade(0x142d50, 0.07), press: shade(0x142d50, 0.13), sel: shade(0x143c6e, 0.11), well: shade(0x142d50, 0.07), tile: shade(0x143c6e, 0.1), ring: c(0xf0f4f8)
+        count: c(0x56657a), hot: c(0xffe08a), hot_ink: c(0x3f2c00), chip: c(0xfbfcfe), chip_on: c(0xd5e6fd), bad: c(0xa82219)
+        theirs_near: theirs.clone(), theirs, mine
+    }
+}
+
+/// The colour of someone's portrait. White is readable on each.
+priv const FACES: [u32; 9] = [0xb4326b, 0x1f6fb5, 0x8a5a00, 0xa8452a, 0x2c7a4b, 0x5b6472, 0x4a5fb0, 0x0d7a80, 0x7b4aa8]
+pub fn face_of(id: str) -> ui.Color {
+    let n: u64 = 7
+    for b in std.bytes.of_str(id) { n = (n * 31 + b.to_u64()) % 1_000_003 }
+    c(FACES[n % FACES.len])
+}
+
+/// A soft spot of colour on the wall: its centre and reach as parts of the window.
+@derive(Copy)
+priv struct Spot { x: f32, y: f32, rx: f32, ry: f32, rgb: u32 }
+priv const DAY_WALL: [Spot; 3] = [Spot { x: 0.12, y: 0.12, rx: 0.6, ry: 0.55, rgb: 0xbfd9f2 }, Spot { x: 0.92, y: 0.88, rx: 0.55, ry: 0.6, rgb: 0xcfe6dc }, Spot { x: 0.75, y: 0.05, rx: 0.45, ry: 0.45, rgb: 0xf6e3cf }]
+priv const NIGHT_WALL: [Spot; 3] = [Spot { x: 0.1, y: 0.1, rx: 0.6, ry: 0.55, rgb: 0x1d3a58 }, Spot { x: 0.92, y: 0.9, rx: 0.55, ry: 0.6, rgb: 0x17382f }, Spot { x: 0.5, y: 0.5, rx: 0.01, ry: 0.01, rgb: 0x11161d }]
+
+/// The colour of the wall at a place given as parts of the window.
+pub fn wall_at(dark: bool, x: f32, y: f32) -> ui.Color {
+    let out = c(if dark { 0x11161d } else { 0xe8edf3 })
+    for s in if dark { NIGHT_WALL } else { DAY_WALL } {
+        let (dx, dy) = ((x - s.x) / s.rx, (y - s.y) / s.ry)
+        let far = std.f32.sqrt(dx * dx + dy * dy) / 0.7
+        if far < 1.0 { out = ui.Color.mix_srgb(out, c(s.rgb), 1.0 - far) }
+    }
+    out
+}
+
+priv const WALL_COLS: u64 = 16
+
+/// Paints the wall between two heights of the open box, from one strength to another. The box is as large as the window.
+/// Drawn once whole, and once more over the text that has to fade out before an edge.
+pub fn paint_wall(mut v: ui.View<rocketchat.app.Msg>, dark: bool, size: ui.Size, from: f32, to: f32, a: f32, b: f32, rows: u64) {
+    let out: Vec<ui.engine.TriInst> = []
+    let points: Vec<(f32, f32, ui.Color)> = []
+    for j in 0..rows + 1 {
+        for i in 0..WALL_COLS + 1 {
+            let (x, t) = (i.to_f32() / WALL_COLS.to_f32(), j.to_f32() / rows.to_f32())
+            let y = from + (to - from) * t
+            points.push((x * size.w, y, wall_at(dark, x, y / size.h).with_alpha(a + (b - a) * t)))
+        }
+    }
+    let wide = WALL_COLS + 1
+    // Soft edges would let what is below shine through along every triangle.
+    let sharp = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA
+    for j in 0..rows {
+        for i in 0..WALL_COLS {
+            let (p, q, r, s) = (points[j * wide + i], points[j * wide + i + 1], points[(j + 1) * wide + i], points[(j + 1) * wide + i + 1])
+            out.push(ui.engine.tri_inst(p.0, p.1, q.0, q.1, r.0, r.1, p.2, q.2, r.2, 1.0, ui.engine.NO_CLIP, sharp))
+            out.push(ui.engine.tri_inst(q.0, q.1, s.0, s.1, r.0, r.1, q.2, s.2, r.2, 1.0, ui.engine.NO_CLIP, sharp))
+        }
+    }
+    v.tris(out)
 }

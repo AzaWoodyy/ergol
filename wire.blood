@@ -27,6 +27,7 @@ pub struct Place {
     pub members: Vec<str> = []
     pub last_at: i64 = 0
     pub last_text: str = ""
+    pub last_by: rocketchat.model.Person = rocketchat.model.Person { id: "", username: "", name: "" }
 }
 
 pub fn text(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(f) { f.as_str() ?? "" } else { "" } }
@@ -85,6 +86,7 @@ pub fn place(v: std.json.Value) -> Option<Place> {
     .Some(Place {
         room, topic: text(v, "topic"), read_only: flag(v, "ro"), members: each(v, "uids") { id => id.as_str() }, last_at: time(v, "lm")
         last_text: if last is .Some(m) { summary(m) } else { "" }
+        last_by: if last is .Some(m) && !m.system { m.author.clone() } else { rocketchat.model.Person { id: "", username: "", name: "" } }
     })
 }
 
@@ -99,29 +101,29 @@ pub fn summary(m: rocketchat.model.Message) -> str {
 /// What a message of the server's own says. `subject` is the text it carries: a name, a topic.
 priv fn told(kind: str, who: str, subject: str) -> str {
     match kind {
-        "uj" | "ut" => "$who joined"
-        "ul" => "$who left"
-        "ult" => "$who left the team"
-        "au" | "added-user-to-team" => "$who added $subject"
-        "ru" | "removed-user-from-team" => "$who removed $subject"
-        "r" => "$who renamed the room to $subject"
-        "room_changed_topic" => if subject.is_empty() { "$who cleared the topic" } else { "$who changed the topic to: $subject" }
-        "room_changed_description" => "$who changed the description"
-        "room_changed_announcement" => "$who changed the announcement"
-        "room_changed_privacy" => "$who made the room $subject"
-        "message_pinned" | "message_pinned_e2e" => "$who pinned a message"
-        "rm" => "Message removed"
-        "discussion-created" => "$who started a discussion: $subject"
-        "subscription-role-added" => "$who gave $subject a role"
-        "subscription-role-removed" => "$who took a role from $subject"
-        "user-muted" => "$who muted $subject"
-        "user-unmuted" => "$who unmuted $subject"
-        "room-set-read-only" => "$who made the room read-only"
-        "room-removed-read-only" => "$who let everyone write here"
-        "room-archived" => "$who archived the room"
-        "room-unarchived" => "$who reopened the room"
-        "e2e" => "Encrypted message. This client cannot read it."
-        "videoconf" => "$who started a call. This client has no calls."
+        "uj" | "ut" => "$who a rejoint la conversation"
+        "ul" => "$who a quitté la conversation"
+        "ult" => "$who a quitté l’équipe"
+        "au" | "added-user-to-team" => "$who a ajouté $subject"
+        "ru" | "removed-user-from-team" => "$who a retiré $subject"
+        "r" => "$who a renommé la conversation en $subject"
+        "room_changed_topic" => if subject.is_empty() { "$who a effacé le sujet" } else { "$who a changé le sujet : $subject" }
+        "room_changed_description" => "$who a changé la description"
+        "room_changed_announcement" => "$who a changé l’annonce"
+        "room_changed_privacy" => if subject == "private" { "$who a rendu la conversation privée" } else { "$who a rendu la conversation publique" }
+        "message_pinned" | "message_pinned_e2e" => "$who a épinglé un message"
+        "rm" => "Message supprimé"
+        "discussion-created" => "$who a ouvert une discussion : $subject"
+        "subscription-role-added" => "$who a donné un rôle à $subject"
+        "subscription-role-removed" => "$who a retiré un rôle à $subject"
+        "user-muted" => "$who a coupé la parole à $subject"
+        "user-unmuted" => "$who a rendu la parole à $subject"
+        "room-set-read-only" => "$who a mis la conversation en lecture seule"
+        "room-removed-read-only" => "$who laisse tout le monde écrire ici"
+        "room-archived" => "$who a archivé la conversation"
+        "room-unarchived" => "$who a rouvert la conversation"
+        "e2e" => "Message chiffré : cette application ne sait pas le lire."
+        "videoconf" => "$who a lancé un appel. Cette application n’en fait pas."
         _ => if subject.is_empty() { "$who: $kind" } else { "$who: $subject" }
     }
 }
@@ -134,7 +136,7 @@ priv fn attachment(v: std.json.Value) -> Option<rocketchat.model.Attachment> {
     if url.is_empty() || has(v, "message_link") { return .None }
     let title = text(v, "title")
     let (width, height): (u64, u64) = if v.get_view("image_dimensions") is .Some(d) { (count(d, "width"), count(d, "height")) } else { (0, 0) }
-    .Some(rocketchat.model.Attachment { title: if title.is_empty() { "file" } else { title }, url, is_image: !image.is_empty(), thumb: image, width, height, size: std.num.max(count(v, "image_size"), count(v, "size")) })
+    .Some(rocketchat.model.Attachment { title: if title.is_empty() { "fichier" } else { title }, url, is_image: !image.is_empty(), thumb: image, width, height, size: std.num.max(count(v, "image_size"), count(v, "size")) })
 }
 
 priv fn quote(v: std.json.Value) -> Option<rocketchat.model.Quote> {
@@ -224,10 +226,10 @@ pub fn status_change(v: std.json.Value) -> Option<rocketchat.model.Person> {
 
 /// Why the server refused, in its own words when it gives some.
 pub fn refusal(body: str, status: u16) -> str {
-    let v = std.json.Value.parse(body) catch { std.json.Bad { .. } => return "the server answered $status" }
+    let v = std.json.Value.parse(body) catch { std.json.Bad { .. } => return "le serveur a répondu $status" }
     let error = text(v, "error")
     let message = text(v, "message")
-    if !error.is_empty() { error } else if !message.is_empty() { message } else { "the server answered $status" }
+    if !error.is_empty() { error } else if !message.is_empty() { message } else { "le serveur a répondu $status" }
 }
 
 /// Something the server wants the person to know. It has looked at what they want to be told of.

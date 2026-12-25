@@ -5,8 +5,18 @@ test "a day begins at local midnight" {
     let at: i64 = 1_798_241_400_000
     assert hour(at, 0) == "23:30"
     assert hour(at, 3_600_000) == "00:30"
-    assert date(at, at, 3_600_000) == "Today"
-    assert date(at, at + 86_400_000, 0) == "Yesterday"
-    assert date(at, at + 5 * 86_400_000, 0) == "25 December 2026"
-    assert date(at, at + 5 * 86_400_000, 3_600_000) == "26 December 2026"
+    assert date(at, at, 3_600_000) == "Aujourd’hui"
+    assert date(at, at + 86_400_000, 0) == "Hier"
+    assert date(at, at + 5 * 86_400_000, 0) == "Vendredi"
+    assert date(at, at + 7 * 86_400_000, 0) == "25 décembre 2026"
+    assert date(at, at + 6 * 86_400_000, 3_600_000) == "Samedi"
+    assert date(at, at + 9 * 86_400_000, 3_600_000) == "26 décembre 2026"
+}
+
+test "a list tells the hour today and the day before that" {
+    let at: i64 = 1_798_241_400_000
+    assert short(0, at, 0) == ""
+    assert short(at, at, 0) == "23:30"
+    assert short(at, at + 3 * 86_400_000, 0) == "Vendredi"
+    assert short(at, at + 30 * 86_400_000, 0) == "25 décembre"
 }

@@ -93,7 +93,7 @@ pub fn news(job: rocketchat.store.Job, v: std.json.Value, more: std.json.Value, 
             // For a name it does not know the server makes a talk of the person with nobody.
             let there = rocketchat.wire.strings(r, "usernames")
             if there.is_empty() || there.contains(username) { out.push(.Ready { room: rocketchat.wire.text(r, "_id") }) }
-            else { out.push(.Refused { job: job.clone(), why: "the server knows nobody called $username" }) }
+            else { out.push(.Refused { job: job.clone(), why: "le serveur ne connaît personne du nom de $username" }) }
         }
         .Join { .. } | .Create { .. } => for name in ["room", "channel", "group"] {
             if v.get_view(name) is .Some(r) { out.push(.Ready { room: rocketchat.wire.text(r, "_id") }) }
@@ -142,7 +142,7 @@ priv fn serve(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, t: Tas
     match ask(session, tasks, a, call(t.job), mut limits) {
         .Later => false
         .Yes { value } => { for n in move news(t.job, value, more, a.user) { desk.tell(a.number, n) }; true }
-        .No { status: 401, .. } => { desk.tell(a.number, .SignedOut { why: "The server no longer accepts this sign-in." }); true }
+        .No { status: 401, .. } => { desk.tell(a.number, .SignedOut { why: "Le serveur n’accepte plus cette connexion." }); true }
         .No { status, why } => {
             // A second try of a message whose first yes got lost: the server refuses its id, because it has it.
             if status == 400 && t.job is .Send { id, .. } {

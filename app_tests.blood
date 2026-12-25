@@ -25,44 +25,62 @@ priv fn ready() -> State {
     s
 }
 
-priv struct Bench { scene: ui.Scene<Msg>, shell: ui.FakeShell }
+pub struct Bench { scene: ui.Scene<Msg>, shell: ui.FakeShell, now: u64 }
 
-priv fn show(s: State) -> Bench {
-    let b = Bench { scene: ui.Scene.open<Msg>(1024, 1120.0, 740.0), shell: ui.FakeShell {} }
+priv fn show(s: State, w: f32 = 1280.0, h: f32 = 800.0) -> Bench {
+    let b = Bench { scene: ui.Scene.open<Msg>(4096, w, h), shell: ui.FakeShell {}, now: 0 }
     b.frame(s)
     b
 }
 
-priv fn Bench.frame(mut b: Bench, s: State) { b.scene.invalidate(); let _ = b.scene.step_with(s, mut b.shell, ui.OutlineText {}, rocketchat.view.draw) }
+pub fn Bench.frame(mut b: Bench, s: State) { b.scene.invalidate(); let _ = b.scene.step_with(s, mut b.shell, ui.OutlineText {}, rocketchat.view.draw) }
 
-/// Frames until every row has its height, as the main loop does.
-priv fn Bench.rest(mut b: Bench, mut s: State) {
+/// Frames until every row has its height, as the main loop does, and what fades or grows is done.
+pub fn Bench.rest(mut b: Bench, mut s: State) {
     for _ in 0..8 {
         b.frame(s)
+        b.now += 500_000_000
+        b.scene.input_with(mut s, .Tick { now_ns: b.now }, rocketchat.view.draw, on)
         let slab = b.scene.slab
-        let .Some(node) = slab.v.decl.find(rocketchat.view.feed_id(false)) else { return }
-        if !s.feed.settle(slab.v.decl, slab.laid, node) { return }
+        if slab.v.decl.find(rocketchat.view.feed_id(false)) is .Some(node) { let _ = s.feed.settle(slab.v.decl, slab.laid, node) }
+        if slab.v.decl.find(rocketchat.view.feed_id(true)) is .Some(node) { let _ = s.thread_feed.settle(slab.v.decl, slab.laid, node) }
     }
-}
-
-priv fn Bench.press(mut b: Bench, mut s: State, id: ui.Id) {
-    b.rest(mut s)
-    let r = b.scene.rect_of(id) ?? ui.Rect.zero()
-    assert r.w > 0.0
-    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
-    b.scene.input_with(mut s, .Down { x, y }, rocketchat.view.draw, on)
-    b.scene.input_with(mut s, .Up { x, y }, rocketchat.view.draw, on)
     b.frame(s)
 }
 
+pub fn Bench.at(b: Bench, id: ui.Id) -> ui.Rect {
+    let r = b.scene.rect_of(id) ?? ui.Rect.zero()
+    assert r.w > 0.0
+    r
+}
+
+pub fn Bench.press_at(mut b: Bench, mut s: State, x: f32, y: f32) {
+    b.scene.input_with(mut s, .Move { x, y }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Down { x, y }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Up { x, y }, rocketchat.view.draw, on)
+    b.rest(mut s)
+}
+
+pub fn Bench.press(mut b: Bench, mut s: State, id: ui.Id) {
+    b.rest(mut s)
+    let r = b.at(id)
+    b.press_at(mut s, r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
 priv fn row(id: str) -> ui.Id { rocketchat.view.feed_id(false).child(id) }
+priv fn bubble(id: str) -> ui.Id { row(id).child("line").child("body").child("hold").child("stage").child("bubble") }
+priv fn panel(id: str) -> ui.Id { row(id).child("line").child("body").child("hold").child("tools").child("plate").child("in") }
+priv fn tool(id: str, key: str) -> ui.Id { panel(id).child("bar").child(key).child("hit") }
+/// One line of the panel that [[tool]] "deeds" opens.
+priv fn deed(id: str, key: str) -> ui.Id { panel(id).child("list").child(key).child("hit") }
+priv fn plate() -> ui.Id { ui.key("root").child("room").child("acts").child("plate") }
 
 test "a click on a room opens it, and its draft waits for the way back" {
     let s = ready()
     let b = show(s)
     let cmds = ui.Cmds.new<Msg>()
     update(mut s, .Edit { thread: false, step: .Type { text: "half a thought" }, top: 0 }, mut cmds)
-    let rooms = ui.key("root").child("side").child("rooms")
+    let rooms = ui.key("root").child("side").child("rooms").child("all").child("rows")
     b.press(mut s, rooms.child("b").child("hit"))
     assert s.store.screen.room == "b"
     assert s.draft.text == ""
@@ -73,14 +91,21 @@ test "a click on a room opens it, and its draft waits for the way back" {
 test "a click on a message offers what can be done with it, and deleting asks twice" {
     let s = ready()
     let b = show(s)
-    b.press(mut s, row("m2").child("body"))
+    b.press(mut s, bubble("m2"))
     assert s.picked == "m2"
-    b.press(mut s, row("m2").child("actions").child("delete"))
+    b.press(mut s, tool("m2", "deeds"))
+    b.press(mut s, deed("m2", "delete"))
     assert s.store.jobs.is_empty()
-    b.press(mut s, row("m2").child("actions").child("sure"))
+    b.press(mut s, deed("m2", "sure"))
     assert s.store.jobs == [rocketchat.store.Job.Delete { room: "a", message: "m2" }]
-    b.press(mut s, row("m1").child("body"))
-    assert b.scene.rect_of(row("m1").child("actions").child("edit")).is_none()
+    b.press(mut s, bubble("m1"))
+    b.press(mut s, tool("m1", "deeds"))
+    assert b.scene.rect_of(deed("m1", "edit")).is_none()
+    b.press(mut s, deed("m1", "pin"))
+    b.press(mut s, tool("m1", "deeds"))
+    b.press(mut s, deed("m1", "star"))
+    b.press(mut s, tool("m1", ":tada:"))
+    assert s.store.jobs[1..4].to_vec() == [rocketchat.store.Job.Pin { message: "m1", on: true }, rocketchat.store.Job.Star { message: "m1", on: true }, rocketchat.store.Job.React { message: "m1", emoji: ":tada:", on: true }]
 }
 
 test "an edit fills the composer and goes out as an edit" {
@@ -177,7 +202,7 @@ test "older messages above do not move the one on screen" {
     assert (b.scene.rect_of(row("n50")) ?? ui.Rect.zero()).y == before
 }
 
-priv fn Bench.type_in(mut b: Bench, mut s: State, id: ui.Id, text: str) {
+pub fn Bench.type_in(mut b: Bench, mut s: State, id: ui.Id, text: str) {
     b.press(mut s, id)
     b.scene.input_with(mut s, .Commit { text: text.clone() }, rocketchat.view.draw, on)
     b.frame(s)
@@ -191,8 +216,8 @@ test "what is typed leaves with Enter, in the room and in the thread" {
     b.scene.input_with(mut s, .Key { key: .Enter }, rocketchat.view.draw, on)
     assert s.draft.text == ""
     assert s.store.jobs.any({ j => j is .Send { thread: "", text: "hello all", .. } })
-    b.press(mut s, row("m1").child("body"))
-    b.press(mut s, row("m1").child("actions").child("reply"))
+    b.press(mut s, bubble("m1"))
+    b.press(mut s, tool("m1", "thread"))
     assert s.store.screen.thread == "m1"
     b.type_in(mut s, rocketchat.view.reply_id(), "hello you")
     b.scene.input_with(mut s, .Key { key: .Enter }, rocketchat.view.draw, on)
@@ -213,21 +238,21 @@ test "the wheel over the messages scrolls them" {
 test "the form signs in with what was typed, and never in clear outside this Mac" {
     let s = State.new("t")
     let b = show(s)
-    let form = ui.key("sign-in").child("form")
+    let form = ui.key("root").child("sign-in").child("form")
     b.type_in(mut s, form.child("server"), "http://chat.example.com")
     b.type_in(mut s, form.child("user"), "u1")
     b.type_in(mut s, form.child("token"), "tok-1")
     b.scene.input_with(mut s, .Key { key: .Enter }, rocketchat.view.draw, on)
     assert s.account.is_none()
-    assert s.form.trouble.starts_with("Without https")
+    assert s.form.trouble.starts_with("Sans https")
     s.form.server = "localhost:3300"
     b.press(mut s, form.child("go"))
     let .Some(a) = s.account else { assert false; return }
     assert a.server == "http://localhost:3300"
     assert a.token == "tok-1"
-    tell(mut s, .Offline { why: "The server does not answer." })
+    tell(mut s, .Offline { why: "Le serveur ne répond pas." })
     assert s.account.is_none()
-    assert s.form.trouble == "The server does not answer."
+    assert s.form.trouble == "Le serveur ne répond pas."
 }
 
 test "an edit gives the half-typed message back" {
@@ -249,7 +274,7 @@ test "an edit gives the half-typed message back" {
 test "a saved sign-in survives a server that stumbles, and asks again" {
     let s = State.new("t")
     assert s.resume(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, false)
-    tell(mut s, .Refused { job: .Me, why: "the server took too long to answer" })
+    tell(mut s, .Refused { job: .Me, why: "le serveur met trop de temps à répondre" })
     assert s.account.is_some()
     s.now = 10_000
     let cmds = ui.Cmds.new<Msg>()
@@ -264,7 +289,7 @@ test "a saved address that would show the token to others gets nothing" {
     assert s.errands.is_empty()
 }
 
-priv fn Bench.tap(mut b: Bench, mut s: State, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+pub fn Bench.tap(mut b: Bench, mut s: State, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
     b.scene.input_with(mut s, .Key { key, mods }, rocketchat.view.draw, on)
     b.frame(s)
 }
@@ -298,7 +323,7 @@ test "the mouse puts the caret and selects" {
     b.type_in(mut s, id, "hello all")
     let r = b.scene.rect_of(id) ?? ui.Rect.zero()
     let y = r.y + r.h / 2.0
-    b.scene.input_with(mut s, .Down { x: r.x + 10.0, y }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Down { x: r.x + 13.0, y }, rocketchat.view.draw, on)
     b.frame(s)
     assert s.draft.caret == 0
     b.scene.input_with(mut s, .Move { x: r.x + r.w - 5.0, y }, rocketchat.view.draw, on)
@@ -334,12 +359,12 @@ test "a click on an offered name takes it, and typing goes on" {
     let b = show(s)
     b.type_in(mut s, rocketchat.view.composer_id(), "hi @bo")
     assert s.offers(false).map({ o => o.username.clone() }) == ["bob"]
-    b.press(mut s, ui.key("root").child("room").child("foot").child("offers").index(0).child("hit"))
+    b.press(mut s, ui.key("root").child("room").child("offers").child("box").child("bob").child("hit"))
     assert s.draft.text == "hi @bob "
     b.scene.input_with(mut s, .Commit { text: "you" }, rocketchat.view.draw, on)
     assert s.draft.text == "hi @bob you"
     b.scene.input_with(mut s, .Commit { text: " @bo" }, rocketchat.view.draw, on)
-    b.press(mut s, row("m1").child("body"))
+    b.press(mut s, bubble("m1"))
     assert s.offers(false).is_empty()
 }
 
@@ -360,8 +385,9 @@ test "a room that goes away takes the reply in its thread along" {
 test "a quote goes out with the next message only" {
     let s = ready()
     let b = show(s)
-    b.press(mut s, row("m1").child("body"))
-    b.press(mut s, row("m1").child("actions").child("quote"))
+    b.press(mut s, bubble("m1"))
+    b.press(mut s, tool("m1", "deeds"))
+    b.press(mut s, deed("m1", "quote"))
     assert s.quoting == "m1"
     b.type_in(mut s, rocketchat.view.composer_id(), "yes")
     b.tap(mut s, .Enter)
@@ -376,7 +402,7 @@ test "a link in a message opens on a click, and only a page" {
     tell(mut s, .Message { message: m })
     let b = show(s)
     s.errands = []
-    b.press(mut s, row("m3").child("body").child("text").index(0).child("p").index(0).index(0))
+    b.press(mut s, bubble("m3").child("words").child("text").index(0).child("lines").index(0).index(0))
     assert s.errands.any({ e => e is .Browse { url: "https://a.example/x" } })
     assert s.errands.len() == 1
 }
@@ -406,7 +432,7 @@ test "a picture is asked for once when it is in sight, and a click shows it alon
     let loads = s.errands.any { e => e is .Load { key: "960 /file-upload/1/p.png", .. } }
     assert loads
     s.shown("960 /file-upload/1/p.png", ui.ImageId { raw: 7 }, 1, 1)
-    let place = row("p").child("body").child("file").index(0).child("picture")
+    let place = bubble("p").child("picture").index(0)
     b.press(mut s, place)
     assert s.viewing is .Some(_)
     s.look_around()
@@ -495,7 +521,7 @@ test "a found message further back loads its page and shows, picked" {
     tell(mut s, .Shelved { room: "a", shelf: .Found, text: "old", messages: [msg("m0", 500)] })
     s.store.jobs = []
     let b = show(s)
-    b.press(mut s, ui.key("root").child("shelf").child("list").child("m0").child("go").child("b"))
+    b.press(mut s, ui.key("root").child("shelf").child("list").child("m0"))
     s.look_around()
     assert s.store.jobs == [rocketchat.store.Job.Page { room: "a", kind: .Channel, before: 1_000 }]
     tell(mut s, .Page { room: "a", messages: [msg("m0", 500)], more: false })
@@ -527,7 +553,7 @@ test "a search for people waits until the typing rests, and the room is made wit
     let bob = rocketchat.model.Person { id: "bob", username: "bob", name: "Bob" }
     tell(mut s, .Anyone { text: "bo", people: [bob], rooms: [] })
     let b = show(s)
-    b.press(mut s, ui.key("root").child("begin").child("in").child("reach").child("r:bob").child("add"))
+    b.press(mut s, ui.key("root").child("begin").child("panel").child("box").child("reach").child("r:bob").child("add").child("hit"))
     update(mut s, .BeginEdit { step: .Name { text: "plans" } }, mut cmds)
     s.store.jobs = []
     update(mut s, .BeginGo, mut cmds)

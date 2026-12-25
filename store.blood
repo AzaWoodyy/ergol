@@ -148,14 +148,7 @@ priv fn index_of(t: rocketchat.model.Timeline, id: str) -> Option<u64> { t.messa
 
 priv fn drop(mut t: rocketchat.model.Timeline, id: str) { t.messages.retain { m => m.id != id } }
 
-priv fn rank(kind: rocketchat.model.RoomKind) -> u64 { match kind { .Channel => 0, .Private => 1, .Direct => 2 } }
-
-priv fn order(a: rocketchat.model.Room, b: rocketchat.model.Room) -> Ordering {
-    if a.favorite != b.favorite { return if a.favorite { .Less } else { .Greater } }
-    if !a.favorite && rank(a.kind) != rank(b.kind) { return rank(a.kind).cmp(rank(b.kind)) }
-    if a.last_at != b.last_at { return b.last_at.cmp(a.last_at) }
-    a.name.cmp(b.name)
-}
+priv fn order(a: rocketchat.model.Room, b: rocketchat.model.Room) -> Ordering { if a.last_at != b.last_at { b.last_at.cmp(a.last_at) } else { a.name.cmp(b.name) } }
 
 priv fn arrange(mut s: Store) {
     let rooms: Vec<rocketchat.model.Room> = []
@@ -170,6 +163,7 @@ priv fn arrange(mut s: Store) {
                 r.read_only = p.read_only
                 r.last_at = p.last_at
                 r.last_text = p.last_text.clone()
+                r.last_by = p.last_by.clone()
                 if seat.kind is .Direct {
                     for who in p.members { if who != s.screen.me.id { r.partner = who.clone() } }
                     r.presence = s.presences.lookup(r.partner) ?? .Offline
@@ -385,7 +379,6 @@ pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: st
             match shelf {
                 .Pinned => { s.screen.shelved.loading = true; s.jobs.push(.Pinned { room }) }
                 .Starred => { s.screen.shelved.loading = true; s.jobs.push(.Starred { room }) }
-                .People => find_people(mut s, "")
                 .Closed | .Found => {}
             }
         }
@@ -428,7 +421,7 @@ priv fn reshelve(mut s: Store, m: rocketchat.model.Message) {
         .Pinned => m.pinned
         .Starred => m.starred
         .Found => index_of(s.screen.shelved, m.id).is_some()
-        .Closed | .People => false
+        .Closed => false
     }
     if belongs { put(mut s.screen.shelved, m.clone()) } else { drop(mut s.screen.shelved, m.id) }
 }
@@ -469,30 +462,30 @@ priv fn from_now(s: Store, since: i64) -> i64 {
 priv fn no_list(mut s: Store, why: str) {
     s.screen.shelved.loading = false
     s.screen.shelved.broken = true
-    s.screen.notice = "The list did not load: $why"
+    s.screen.notice = "La liste n’a pas pu être chargée : $why"
 }
 
 priv fn refused(mut s: Store, job: Job, why: str) {
     match job {
-        .Send { id, .. } => if mark(mut s, id, .Failed).is_some() { s.screen.notice = "The message was not sent: $why" }
-        .Upload { id, name, .. } => if mark(mut s, id, .Failed).is_some() { s.screen.notice = "$name was not sent: $why" }
-        .Save { url, .. } => { s.screen.saving.retain { u => u != url }; s.screen.notice = "The file was not saved: $why" }
+        .Send { id, .. } => if mark(mut s, id, .Failed).is_some() { s.screen.notice = "Le message n’est pas parti : $why" }
+        .Upload { id, name, .. } => if mark(mut s, id, .Failed).is_some() { s.screen.notice = "$name n’est pas parti : $why" }
+        .Save { url, .. } => { s.screen.saving.retain { u => u != url }; s.screen.notice = "Le fichier n’a pas été enregistré : $why" }
         .Page { room, .. } | .Sync { room, .. } => if room == s.screen.room { s.screen.timeline.loading = false; s.screen.timeline.broken = true }
         .Thread { thread, .. } => if thread == s.screen.thread { s.screen.replies.loading = false; s.screen.replies.broken = true }
-        .Rooms => s.screen.notice = "The rooms did not load: $why"
-        .Edit { .. } => s.screen.notice = "The message was not changed: $why"
-        .React { .. } => s.screen.notice = "The reaction was refused: $why"
-        .Delete { .. } => s.screen.notice = "The message was not deleted: $why"
+        .Rooms => s.screen.notice = "Les conversations n’ont pas pu être chargées : $why"
+        .Edit { .. } => s.screen.notice = "Le message n’a pas été modifié : $why"
+        .React { .. } => s.screen.notice = "La réaction a été refusée : $why"
+        .Delete { .. } => s.screen.notice = "Le message n’a pas été supprimé : $why"
         .Search { room, text } => if room == s.screen.room && s.screen.shelf is .Found && text == s.screen.sought { no_list(mut s, why) }
         .Pinned { room } => if room == s.screen.room && s.screen.shelf is .Pinned { no_list(mut s, why) }
         .Starred { room } => if room == s.screen.room && s.screen.shelf is .Starred { no_list(mut s, why) }
-        .Pin { on, .. } => s.screen.notice = "The message was not ${if on { "pinned" } else { "unpinned" }}: $why"
-        .Star { .. } => s.screen.notice = "The star was refused: $why"
-        .Anyone { text } => if text == s.screen.reach.text { s.screen.reach.loading = false; s.screen.notice = "The search did not work: $why" }
-        .Direct { .. } => s.screen.notice = "The talk did not start: $why"
-        .Join { .. } => s.screen.notice = "The channel did not let you in: $why"
-        .Create { name, .. } => s.screen.notice = "$name was not created: $why"
-        .Unhide { .. } => s.screen.notice = "The room did not come back: $why"
+        .Pin { on, .. } => s.screen.notice = "Le message n’a pas été ${if on { "épinglé" } else { "désépinglé" }} : $why"
+        .Star { .. } => s.screen.notice = "Le favori a été refusé : $why"
+        .Anyone { text } => if text == s.screen.reach.text { s.screen.reach.loading = false; s.screen.notice = "La recherche n’a pas marché : $why" }
+        .Direct { .. } => s.screen.notice = "La discussion n’a pas pu commencer : $why"
+        .Join { .. } => s.screen.notice = "Le salon ne t’a pas laissé entrer : $why"
+        .Create { name, .. } => s.screen.notice = "$name n’a pas été créé : $why"
+        .Unhide { .. } => s.screen.notice = "La conversation n’est pas revenue : $why"
         .Me | .Read { .. } | .Presences | .People { .. } | .Picture { .. } => {}
     }
 }
@@ -631,7 +624,7 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             show_typing(mut s)
         }
         .Refused { job, why } => refused(mut s, job, why)
-        .Paused { secs } => s.screen.notice = "The server asks for a break of $secs s. What you did goes out after it."
+        .Paused { secs } => s.screen.notice = "Le serveur demande une pause de $secs s. Ce que tu as fait partira ensuite."
     }
 }
 

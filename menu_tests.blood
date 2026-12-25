@@ -1,0 +1,165 @@
+namespace rocketchat.app
+
+priv fn person(name: str, presence: rocketchat.model.Presence = .Offline) -> rocketchat.model.Person { rocketchat.model.Person { id: "u-$name", username: name.lower(), name: name.clone(), presence } }
+
+/// Room a is open among five, and the composer has the keyboard.
+priv fn busy() -> (State, Bench) {
+    let s = ready()
+    for name in ["Général", "Atelier", "Gestion"] { tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: name.lower(), kind: .Channel, name: name.clone() } }) }
+    let b = show(s)
+    b.press(mut s, rocketchat.view.composer_id())
+    (s, b)
+}
+
+test "Cmd+K finds a room without its accents, and Escape gives the keyboard back" {
+    let (s, b) = busy()
+    b.tap(mut s, .Char { ch: 'k' }, ui.Mods { cmd: true })
+    assert b.scene.focused() == rocketchat.view.jump_id()
+    b.tap(mut s, .Escape)
+    assert s.menu == .None && b.scene.focused() == rocketchat.view.composer_id()
+    b.tap(mut s, .Char { ch: 'k' }, ui.Mods { cmd: true })
+    b.scene.input_with(mut s, .Commit { text: "gene" }, rocketchat.view.draw, on)
+    b.frame(s)
+    b.tap(mut s, .Enter)
+    assert s.store.screen.room == "général" && s.menu == .None
+    assert b.scene.focused() == rocketchat.view.composer_id()
+}
+
+test "the arrows choose in the switcher, and with Option they walk the list" {
+    let (s, b) = busy()
+    b.tap(mut s, .Char { ch: 'k' }, ui.Mods { cmd: true })
+    b.tap(mut s, .Down)
+    b.tap(mut s, .Down)
+    b.tap(mut s, .Up)
+    let wanted = s.found("")[1].id.clone()
+    b.tap(mut s, .Enter)
+    assert s.store.screen.room == wanted
+    b.tap(mut s, .Down, ui.Mods { opt: true })
+    let rooms = s.rooms()
+    let at = rooms.find_index({ r => r.id == wanted }) ?? 99
+    assert s.store.screen.room == rooms[at + 1].id
+    b.tap(mut s, .Up, ui.Mods { opt: true })
+    assert s.store.screen.room == wanted
+}
+
+test "the people of a room are found by name, and a press on one starts to write to them" {
+    let (s, b) = busy()
+    b.press(mut s, plate().child("people").child("hit"))
+    assert b.scene.focused() == rocketchat.view.people_id()
+    tell(mut s, .People { room: "a", people: [person("Chloé"), person("Dan"), person("Zoé", .Online)], all: true })
+    b.scene.input_with(mut s, .Commit { text: "chloe" }, rocketchat.view.draw, on)
+    assert s.people("chloe").map({ p => p.name.clone() }) == ["Chloé"]
+    s.store.jobs = []
+    b.press(mut s, ui.key("root").child("people").child("panel").child("box").child("in").child("p:chloé").child("hit"))
+    assert s.store.jobs == [rocketchat.store.Job.Direct { username: "chloé" }] && s.menu == .None
+}
+
+test "a press beside a menu closes it and reaches nothing below" {
+    let (s, b) = busy()
+    update(mut s, .Open { menu: .Account }, mut ui.Cmds.new<Msg>())
+    b.rest(mut s)
+    let r = b.at(ui.key("root").child("side").child("rooms").child("all").child("rows").child("b").child("hit"))
+    b.press_at(mut s, r.x + 20.0, r.y + 20.0)
+    assert s.menu == .None && s.store.screen.room == "a"
+}
+
+test "the plus adds files, each can be put away, and they can leave without a word" {
+    let (s, b) = busy()
+    let foot = ui.key("root").child("room").child("foot")
+    s.errands = []
+    b.press(mut s, foot.child("plus").child("add").child("hit"))
+    assert s.errands.any { e => e is .Choose { thread: false } }
+    s.hold(false, "a.txt", .Disk { path: "/tmp/a.txt" })
+    s.hold(false, "b.txt", .Disk { path: "/tmp/b.txt" })
+    b.press(mut s, ui.key("root").child("room").child("foot-aside").child("aside").child("held").index(0).child("drop").child("hit"))
+    assert s.holds(false).map({ h => h.1.clone() }) == ["b.txt"]
+    b.press(mut s, foot.child("tools").child("send").child("go").child("hit"))
+    assert s.store.jobs.any { j => j is .Upload { name: "b.txt", .. } }
+    // The button leaves the keyboard in the composer.
+    b.scene.input_with(mut s, .Commit { text: "next" }, rocketchat.view.draw, on)
+    assert s.draft.text == "next"
+}
+
+test "an emoji goes where the caret was" {
+    let (s, b) = busy()
+    b.scene.input_with(mut s, .Commit { text: "Bravo " }, rocketchat.view.draw, on)
+    update(mut s, .Open { menu: .Faces { thread: false } }, mut ui.Cmds.new<Msg>())
+    b.press(mut s, ui.key("root").child("faces").child("panel").child("box").child("in").index(0).child(":tada:").child("hit"))
+    assert s.draft.text == "Bravo 🎉" && s.menu == .None
+}
+
+test "the lists open at the right one at a time, and Escape closes them" {
+    let (s, b) = busy()
+    b.press(mut s, plate().child("find").child("hit"))
+    assert s.store.screen.shelf == .Found && b.scene.focused() == rocketchat.view.shelf_id()
+    b.press(mut s, plate().child("pinned").child("hit"))
+    assert s.store.screen.shelf == .Pinned
+    update(mut s, .Do { intent: .OpenThread { room: "a", message: "m1" } }, mut ui.Cmds.new<Msg>())
+    b.rest(mut s)
+    assert s.store.screen.shelf == .Closed
+    b.tap(mut s, .Escape)
+    b.press(mut s, bubble("m1"))
+    b.press(mut s, tool("m1", "thread"))
+    assert b.scene.focused() == rocketchat.view.reply_id()
+    b.tap(mut s, .Escape)
+    assert s.store.screen.thread == ""
+    b.press(mut s, plate().child("pinned").child("hit"))
+    b.tap(mut s, .Escape)
+    assert s.store.screen.shelf == .Closed
+}
+
+test "the panel of a message near the bottom opens upward, in the smallest window too" {
+    let s = ready()
+    for i in 0..20 { tell(mut s, .Message { message: msg("n$i", 3_000 + i.to_i64(), "alice") }) }
+    let b = show(s, 860.0, 520.0)
+    b.rest(mut s)
+    update(mut s, .More { message: "n19", more: .Deeds }, mut ui.Cmds.new<Msg>())
+    b.rest(mut s)
+    let hold = row("n19").child("line").child("body").child("hold")
+    let r = b.scene.rect_of(hold.child("tools").child("plate")) ?? b.at(hold.child("stage").child("above").child("tools").child("plate"))
+    assert r.h > 200.0 && r.y > 0.0 && r.y + r.h < 520.0
+}
+
+test "in a small window, a press on an empty part of the thread does not reach the conversation it covers" {
+    let s = ready()
+    let b = show(s, 1000.0, 700.0)
+    update(mut s, .Do { intent: .OpenThread { room: "a", message: "m1" } }, mut ui.Cmds.new<Msg>())
+    b.rest(mut s)
+    let r = b.at(plate().child("starred"))
+    b.press_at(mut s, r.x + r.w / 2.0, r.y + r.h / 2.0)
+    assert s.store.screen.shelf == .Closed && s.store.screen.thread == "m1"
+}
+
+test "the wheel leads away from the end of a thread, and the arrow back to it" {
+    let s = ready()
+    update(mut s, .Do { intent: .OpenThread { room: "a", message: "m1" } }, mut ui.Cmds.new<Msg>())
+    let replies: Vec<rocketchat.model.Message> = [msg("m1", 1_000)]
+    for i in 0..60 { let m = msg("r$i", 3_000 + i.to_i64()); m.thread = "m1"; m.in_room = false; replies.push(m) }
+    tell(mut s, .Thread { thread: "m1", messages: replies })
+    let b = show(s)
+    b.rest(mut s)
+    let r = b.at(rocketchat.view.feed_id(true))
+    b.scene.input_with(mut s, .Wheel { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0, dy: -400.0 }, rocketchat.view.draw, on)
+    assert !s.thread_feed.follows && s.feed.follows
+    b.press(mut s, ui.key("root").child("thread-latest").child("b").child("go").child("hit"))
+    assert s.thread_feed.follows
+}
+
+test "only the end of a list that grew glides, never a room that opens nor a scroll by hand" {
+    let s = ready()
+    assert !s.glides
+    tell(mut s, .Message { message: msg("m3", 3_000) })
+    assert s.glides
+    update(mut s, .Wheel { thread: false, dy: -1.0 }, mut ui.Cmds.new<Msg>())
+    assert !s.glides
+    tell(mut s, .Message { message: msg("m4", 4_000) })
+    update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut ui.Cmds.new<Msg>())
+    assert !s.glides
+}
+
+test "signing out closes what was open" {
+    let s = ready()
+    update(mut s, .Open { menu: .Account }, mut ui.Cmds.new<Msg>())
+    update(mut s, .SignOut, mut ui.Cmds.new<Msg>())
+    assert s.menu == .None && s.more == .None
+}

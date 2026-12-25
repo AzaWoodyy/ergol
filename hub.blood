@@ -50,7 +50,6 @@ pub fn Hub.add(mut h: Hub) -> bool {
     let s = rocketchat.app.State.new(h.salt, slot, h.made)
     h.made += 1
     let old = h.servers[h.at]
-    s.dark = old.dark
     s.now = old.now
     s.zone_ms = old.zone_ms
     s.active = old.active
@@ -62,7 +61,7 @@ pub fn Hub.add(mut h: Hub) -> bool {
 priv fn Hub.go(mut h: Hub, index: u64) {
     if index >= h.servers.len() { return }
     h.at = index
-    for i in 0..h.servers.len() { h.servers[i].shown = i == index }
+    for i in 0..h.servers.len() { h.servers[i].shown = i == index; h.servers[i].menu = .None }
 }
 
 /// Takes the server that shows out of the window, unless it is the only one.
@@ -102,7 +101,7 @@ priv fn Hub.act(mut h: Hub, move msg: rocketchat.app.Msg, mut cmds: ui.Cmds<rock
         .Server { index } => { h.go(index); return }
         .AddServer => { let _ = h.add(); return }
         .DropServer => { if h.servers[h.at].account.is_none() { h.drop() }; return }
-        .SignIn if h.has() => { h.servers[h.at].form.trouble = "You are signed in there already."; return }
+        .SignIn if h.has() => { h.servers[h.at].form.trouble = "Ce compte est déjà connecté à ce serveur."; return }
         // Those that do not show have clocks too.
         .Tick => { for i in 0..h.servers.len() { if i != h.at { rocketchat.app.update(mut h.servers[i], .Tick, mut cmds) } } }
         _ => {}
@@ -121,7 +120,7 @@ pub fn Hub.receive(mut h: Hub, told: rocketchat.desk.Told) {
     }
 }
 
-/// Tells every server the time, whether the app is in front, and who the others are.
+/// Tells every server the time, whether the app is in front, who the others are and which theme the person picked.
 pub fn Hub.look(mut h: Hub, now: i64, active: bool) {
     for s in mut h.servers { s.now = now; s.active = active }
     h.list()
@@ -132,7 +131,9 @@ priv fn Hub.list(mut h: Hub) {
         let (n, some) = s.waiting()
         rocketchat.app.Tab { server: if s.account is .Some(a) { a.server.clone() } else { "" }, link: s.store.screen.link, badge: rocketchat.app.badge(n, some) }
     }
+    let dark = h.servers[h.at].dark
     for i in 0..h.servers.len() {
+        h.servers[i].dark = dark
         h.servers[i].tab = i
         h.servers[i].tabs = tabs.clone()
     }

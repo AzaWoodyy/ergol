@@ -1,0 +1,36 @@
+namespace rocketchat.view
+
+/// The light of a colour, its thin parts laid over `under`. The window mixes light too.
+priv fn over_light(top: ui.Color, under: (f32, f32, f32)) -> (f32, f32, f32) {
+    let a = top.a
+    (top.r * a + under.0 * (1.0 - a), top.g * a + under.1 * (1.0 - a), top.b * a + under.2 * (1.0 - a))
+}
+priv fn lum(p: (f32, f32, f32)) -> f32 { 0.2126 * p.0 + 0.7152 * p.1 + 0.0722 * p.2 }
+priv fn contrast(ink: ui.Color, ground: (f32, f32, f32)) -> f32 {
+    let (x, y) = (lum(over_light(ink, ground)), lum(ground))
+    (std.num.max(x, y) + 0.05) / (std.num.min(x, y) + 0.05)
+}
+
+test "every pair of text and ground reaches 4.5 to 1, through the glass too" {
+    for dark in [false, true] {
+        let l = look(dark)
+        let none = (0.0f32, 0.0f32, 0.0f32)
+        for t in [l.theirs, l.theirs_near, l.mine] {
+            let g = over_light(t.ground, none)
+            for i in [t.ink, t.soft, t.link] { assert contrast(i, g) >= 4.5 }
+            assert contrast(t.ink, over_light(t.code, g)) >= 4.5
+        }
+        for x in 0..11u64 { for y in 0..11u64 {
+            let wall = over_light(wall_at(dark, x.to_f32() / 10.0, y.to_f32() / 10.0), none)
+            for i in [l.ink, l.soft, l.accent_ink, l.bad] { assert contrast(i, wall) >= 4.5 }
+            for ground in [over_light(l.glass, wall), over_light(l.menu, wall)] {
+                for i in [l.ink, l.soft, l.accent_ink, l.bad] { assert contrast(i, ground) >= 4.5 }
+                for tint in [l.sel, l.well, l.hover] { for i in [l.ink, l.soft] { assert contrast(i, over_light(tint, ground)) >= 4.5 } }
+            }
+        } }
+        for g in [l.accent, l.count] { assert contrast(c(WHITE), over_light(g, none)) >= 4.5 }
+        for g in [l.chip, l.chip_on] { assert contrast(l.ink, over_light(g, none)) >= 4.5 }
+        assert contrast(l.hot_ink, over_light(l.hot, none)) >= 4.5
+    }
+    for i in 0..FACES.len { assert contrast(c(WHITE), over_light(c(FACES[i]), (0.0, 0.0, 0.0))) >= 4.5 }
+}

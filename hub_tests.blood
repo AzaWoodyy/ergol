@@ -82,7 +82,7 @@ test "a second form is not opened, the same account not twice, and a form can be
     press(mut h, .UserText { text: " me " })
     press(mut h, .TokenText { shown: "token" })
     press(mut h, .SignIn)
-    assert h.servers[2].form.trouble.contains("already") && h.servers[2].account.is_none()
+    assert h.servers[2].form.trouble.contains("déjà") && h.servers[2].account.is_none()
     press(mut h, .DropServer)
     assert h.servers.len() == 2
     h.keep(sign_in(A))

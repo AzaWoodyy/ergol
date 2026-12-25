@@ -7,17 +7,17 @@ pub enum Checked { Good { server: str }, Bad { why: str } }
 pub fn check(typed: str) -> Checked {
     let s: str = typed.trim()
     while s.ends_with("/") { s = s.strip_suffix("/") ?? "" }
-    if s.is_empty() { return .Bad { why: "Type the address of your server." } }
+    if s.is_empty() { return .Bad { why: "Il manque l’adresse de ton serveur." } }
     let host = s.strip_prefix("https://") ?? s.strip_prefix("http://") ?? s.clone()
     for i in 0..host.len() {
         let b = host.byte(i)
-        if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '.' || b == '-' || b == ':') { return .Bad { why: "This is not the address of a server." } }
+        if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '.' || b == '-' || b == ':') { return .Bad { why: "Ce n’est pas l’adresse d’un serveur." } }
     }
     let parts = host.split(":")
     let port = if parts.len() == 1 { 80 } else if parts.len() == 2 { std.num.parse_u64(parts[1]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } } else { 0 }
     let is_here = parts[0] == "localhost" || parts[0] == "127.0.0.1"
-    if parts[0].is_empty() || port == 0 || port > 65_535 { return .Bad { why: "This is not the address of a server." } }
+    if parts[0].is_empty() || port == 0 || port > 65_535 { return .Bad { why: "Ce n’est pas l’adresse d’un serveur." } }
     if s.starts_with("https://") || (host == s && !is_here) { return .Good { server: "https://$host" } }
-    if !is_here { return .Bad { why: "Without https, only a server on this Mac is allowed: your token would travel in clear." } }
+    if !is_here { return .Bad { why: "Sans https, seul un serveur sur ce Mac est accepté : ton jeton voyagerait en clair." } }
     .Good { server: "http://$host" }
 }

@@ -48,11 +48,12 @@ pub fn Feed.to_end(mut f: Feed) {
     let _ = f.list.scroll_to(f.list.rows.total())
 }
 
-/// Puts the row `key` at the top.
-pub fn Feed.go_to(mut f: Feed, key: str) {
+/// Puts the row `key` `above` points below the top.
+pub fn Feed.go_to(mut f: Feed, key: str, above: f32) {
     let .Some(row) = f.keys.find_index({ k => k == key }) else { return }
     f.follows = false
     f.list.anchor = ui.Anchor { row, within: 0 }
+    let _ = f.list.scroll_by(-above)
 }
 
 /// `dy` points down. Returns whether the list moved.

@@ -40,11 +40,11 @@ test "opening an unread room loads it, follows it and marks it read" {
     assert s.screen.timeline.loading
 }
 
-test "favourites come first, then channels, groups and direct messages, the latest on top" {
+test "the room spoken in last comes first, whatever its kind" {
     let s = Store.new("")
-    let places: Vec<rocketchat.wire.Place> = [rocketchat.wire.Place { room: "old", last_at: 1 }, rocketchat.wire.Place { room: "new", last_at: 2 }]
-    s.hear(.Rooms { seats: [seat("dm", 0, .Direct), seat("group", 0, .Private), seat("old"), seat("new"), seat("star", 0, .Direct, true)], places }, 0)
-    assert s.screen.rooms.map({ r => r.id.clone() }) == ["star", "new", "old", "group", "dm"]
+    let places: Vec<rocketchat.wire.Place> = [rocketchat.wire.Place { room: "old", last_at: 1 }, rocketchat.wire.Place { room: "new", last_at: 2 }, rocketchat.wire.Place { room: "dm", last_at: 3 }]
+    s.hear(.Rooms { seats: [seat("silent", 0, .Private, true), seat("old"), seat("dm", 0, .Direct), seat("new")], places }, 0)
+    assert s.screen.rooms.map({ r => r.id.clone() }) == ["dm", "new", "old", "silent"]
 }
 
 test "a sent message shows at once and the server's copy replaces it" {

@@ -113,8 +113,8 @@ priv fn talk(session: rocketchat.web.Obj, a: rocketchat.desk.Account, orders: st
         }
         if orders.is_closed() { return .Closed }
         let now = std.sys.Clock.now()
-        if missing > 0 && now - begun > HANDSHAKE_MS * 1_000_000 { return .Cut { why: "The server does not finish the connection." } }
-        if now - last > DEAD_MS * 1_000_000 { return .Cut { why: "The server went silent." } }
+        if missing > 0 && now - begun > HANDSHAKE_MS * 1_000_000 { return .Cut { why: "Le serveur ne termine pas la connexion." } }
+        if now - last > DEAD_MS * 1_000_000 { return .Cut { why: "Le serveur ne dit plus rien." } }
         if now - last > QUIET_MS * 1_000_000 && !asked { say(line, rocketchat.ddp.PING, orders)?; asked = true }
         let frame = match line.hear(LOOK_MS) {
             .Text { text } => text
@@ -126,10 +126,10 @@ priv fn talk(session: rocketchat.web.Obj, a: rocketchat.desk.Account, orders: st
         match rocketchat.ddp.parse(frame) {
             .Ping => say(line, rocketchat.ddp.PONG, orders)?
             .Connected => say(line, rocketchat.ddp.login("login", a.token), orders)?
-            .Refused => return .Cut { why: "The server speaks another version of the protocol." }
+            .Refused => return .Cut { why: "Le serveur parle une autre version du protocole." }
             .Result { id, error, .. } => if id == "login" {
                 if error == "403" { return .SignedOut }
-                if !error.is_empty() { return .Cut { why: "The server refused the sign-in for now." } }
+                if !error.is_empty() { return .Cut { why: "Le serveur refuse la connexion pour l’instant." } }
                 for (id, stream, key) in streams { say(line, rocketchat.ddp.subscribe(id, stream, key), orders)? }
             }
             .Ready { ids } => {
@@ -140,7 +140,7 @@ priv fn talk(session: rocketchat.web.Obj, a: rocketchat.desk.Account, orders: st
                     desk.tell(a.number, .Live)
                 } } }
             }
-            .Gone { id, .. } => for (own, _, _) in streams { if own == id { return .Cut { why: "The server refused a subscription." } } }
+            .Gone { id, .. } => for (own, _, _) in streams { if own == id { return .Cut { why: "Le serveur a refusé un abonnement." } } }
             .Event { stream, key, args } => for n in move news(stream, key, args, a.user) { desk.tell(a.number, n) }
             .Pong | .Other => {}
         }
@@ -169,7 +169,7 @@ pub fn run(session: rocketchat.web.Obj, orders: std.sync.Channel<Order>, desk: r
             .Closed => return
             .Stopped => { account = .None; continue }
             .Next { account: next } => { account = .Some(next); rooms = []; tries = 0; continue }
-            .SignedOut => { desk.tell(a.number, .SignedOut { why: "The server no longer accepts this sign-in." }); account = .None; continue }
+            .SignedOut => { desk.tell(a.number, .SignedOut { why: "Le serveur n’accepte plus cette connexion." }); account = .None; continue }
             .Cut { why } => {
                 desk.tell(a.number, .Offline { why })
                 wait = backoff(tries, std.sys.Clock.now() / 1000)

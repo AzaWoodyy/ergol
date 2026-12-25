@@ -31,8 +31,24 @@ pub enum Msg {
     Filter { text: str }
     /// Opens the first room the filter leaves.
     FilterGo
-    FocusFilter
+    /// Closes what is open, the innermost first.
     Escape
+    Dark
+    /// Opens something above the window, or closes it.
+    Open { menu: Menu }
+    /// These four are for [[Menu.Jump]] and [[Menu.People]].
+    JumpText { text: str }
+    JumpMove { down: bool }
+    JumpGo
+    PeopleText { text: str }
+    /// Opens the next or the previous room of the list.
+    Turn { down: bool }
+    /// Opens or closes more of what `message` offers.
+    More { message: str, more: More }
+    /// Puts the text of a message on the clipboard.
+    CopyText { message: str }
+    /// Adds an emoji to a composer.
+    Face { thread: bool, sign: str }
     /// These four are for [[hub]]: show another server, sign in to one more, give that up, and sign out.
     Server { index: u64 }
     AddServer
@@ -175,6 +191,16 @@ pub struct State {
     pub editing: str = ""
     /// The message about to be deleted, or "".
     pub doomed: str = ""
+    pub menu: Menu = .None
+    /// The message that offers more, or "", and what.
+    pub more_of: str = ""
+    pub more: More = .None
+    /// The list just changed at its end, so its rows glide to their new place, in the room and in the thread.
+    pub glides: bool = false
+    pub thread_glides: bool = false
+    /// What the ends of the lists were, for [[watch]].
+    priv end: str = ""
+    priv thread_end: str = ""
     pub feed: rocketchat.feed.Feed = rocketchat.feed.Feed.new()
     pub thread_feed: rocketchat.feed.Feed = rocketchat.feed.Feed.new()
     pub dark: bool = true
@@ -243,7 +269,7 @@ pub fn Form.type_token(mut f: Form, shown: str) {
     }
     let fresh = shown.replace("•", "").trim()
     let after = parts.len() - 1 - before
-    for c in std.bytes.of_str(fresh) { if c <= 32 || c >= 127 { f.trouble = "A token holds only letters, digits, - and _."; return } }
+    for c in std.bytes.of_str(fresh) { if c <= 32 || c >= 127 { f.trouble = "Un jeton ne contient que des lettres, des chiffres, - et _."; return } }
     let n = f.token.len()
     let head: str = f.token[0..std.num.min(before, n)]
     let tail: str = f.token[std.num.max(n.saturating_sub(after), head.len())..n]
@@ -301,6 +327,7 @@ priv fn leave(mut s: State, why: str) {
     s.shelf_text = ""
     s.seeking = ""
     s.viewing = .None
+    close_menus(mut s)
     forget_pictures(mut s, []) { _ => true }
 }
 
@@ -431,7 +458,9 @@ priv fn go(mut s: State) {
 pub fn State.save(mut s: State, url: str, path: str) { intend(mut s, .SaveFile { url: url.clone(), path: path.clone() }) }
 
 /// News from the network, for the account `number`.
-pub fn State.receive(mut s: State, told: rocketchat.desk.Told) {
+pub fn State.receive(mut s: State, told: rocketchat.desk.Told) { hear(mut s, told); watch(mut s) }
+
+priv fn hear(mut s: State, told: rocketchat.desk.Told) {
     let .Some(a) = s.account else { return }
     // A late answer to a sign-in that is over.
     if a.number != told.number { return }
@@ -445,7 +474,7 @@ pub fn State.receive(mut s: State, told: rocketchat.desk.Told) {
             }
             // A saved sign-in has worked before, so only a clear no of the server ends it.
             .Refused { job: .Me, why } => {
-                if s.form.busy { leave(mut s, "The sign-in failed: $why."); return }
+                if s.form.busy { leave(mut s, "La connexion a échoué : $why."); return }
                 s.ask_me_at = s.now + 10_000
             }
             .Offline { why } if s.form.busy => { leave(mut s, why); return }
@@ -510,6 +539,7 @@ priv fn moved(mut s: State, room: str, thread: str) {
         s.viewing = .None
         s.shelf_text = ""
         s.begins = .None
+        close_menus(mut s)
         s.seeking = ""
     }
     if s.store.screen.thread != thread { s.reply = rocketchat.editor.Editor.new(); s.reply_quoting = ""; s.thread_feed = rocketchat.feed.Feed.new() }
@@ -562,7 +592,7 @@ pub fn State.offers(s: State, thread: bool) -> Vec<Offer> {
         if p.username.is_empty() || p.username == s.store.screen.me.username || out.any({ o => o.username == p.username }) { continue }
         if p.username.lower().starts_with(wanted) || starts(p.name, wanted) { out.push(Offer { username: p.username.clone(), name: p.name.clone() }) }
     }
-    for (word, name) in [("all", "Everyone in the room"), ("here", "Everyone who is online")] {
+    for (word, name) in [("all", "Tout le salon"), ("here", "Les personnes en ligne")] {
         if out.len() < OFFERS && word.starts_with(wanted) { out.push(Offer { username: word.clone(), name: name.clone() }) }
     }
     out
@@ -647,9 +677,9 @@ priv fn take_offer(mut s: State, thread: bool, index: u64) {
 
 /// The rooms the filter leaves, in their order.
 pub fn State.rooms(s: State) -> Vec<rocketchat.model.Room> {
-    let wanted = s.filter.trim().lower()
+    let wanted = plain(s.filter.trim())
     let out: Vec<rocketchat.model.Room> = []
-    for r in s.store.screen.rooms { if wanted.is_empty() || r.name.lower().contains(wanted) { out.push(r.clone()) } }
+    for r in s.store.screen.rooms { if wanted.is_empty() || plain(r.name).contains(wanted) { out.push(r.clone()) } }
     out
 }
 
@@ -703,14 +733,14 @@ priv fn seek(mut s: State) {
     if s.seeking.is_empty() { return }
     let t = s.store.screen.timeline
     if t.messages.any({ m => m.id == s.seeking }) {
-        s.feed.go_to(s.seeking)
+        s.feed.go_to(s.seeking, rocketchat.view.ABOVE)
         s.picked = std.mem.replace(mut s.seeking, "")
         return
     }
     if t.loading { return }
     if !t.more || t.broken || s.seeks == 0 {
         s.seeking = ""
-        s.store.screen.notice = "This message is further back than what is loaded here."
+        s.store.screen.notice = "Ce message est plus ancien que ce qui est chargé ici."
         return
     }
     s.seeks -= 1
@@ -718,7 +748,9 @@ priv fn seek(mut s: State) {
     intend(mut s, .LoadOlder { room })
 }
 
-pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) { act(mut s, msg, mut cmds); watch(mut s) }
+
+priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if s.to_composer { s.to_composer = false; cmds.focus(rocketchat.view.composer_id()) }
     match move msg {
         .Drain => {}
@@ -728,11 +760,13 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if s.ask_me_at > 0 && s.now >= s.ask_me_at { s.ask_me_at = 0; s.store.jobs.push(.Me) }
         }
         .Do { intent } => {
-            let opens = intent is .OpenRoom { .. }
-            let threads = intent is .OpenThread { .. }
+            no_more(mut s)
+            if intent is .OpenRoom { room } { open_room(mut s, room, mut cmds); return }
+            if intent is .StartDirect { .. } | .Join { .. } { s.menu = .None; s.begins = .None }
+            if intent is .OpenThread { .. } { s.picked = "" }
+            let turns = intent is .OpenThread { .. } | .CloseThread
             intend(mut s, intent)
-            if opens { cmds.focus(rocketchat.view.composer_id()) }
-            if threads { s.picked = ""; cmds.focus(rocketchat.view.reply_id()) }
+            if turns { write(s, mut cmds) }
         }
         .ServerText { text } => s.form.server = text
         .UserText { text } => s.form.user = text
@@ -743,7 +777,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 .Bad { why } => s.form.trouble = why
                 .Good { server } => {
                     let user = s.form.user.trim()
-                    if user.is_empty() || s.form.token.is_empty() { s.form.trouble = "Type your user id and your token."; return }
+                    if user.is_empty() || s.form.token.is_empty() { s.form.trouble = "Il manque ton identifiant ou ton jeton."; return }
                     let sign_in = rocketchat.keychain.SignIn { server, user, token: s.form.token.clone() }
                     s.form.trouble = ""
                     s.form.busy = true
@@ -761,7 +795,11 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if cut { edit(mut s, thread, .Cut) }
         }
         .Paste { thread } => s.errands.push(.Paste { thread })
-        .Submit { thread } => submit(mut s, thread)
+        .Submit { thread } => {
+            submit(mut s, thread)
+            // The button that sends took the keyboard.
+            cmds.focus(if thread { rocketchat.view.reply_id() } else { rocketchat.view.composer_id() })
+        }
         .OfferNext { thread, down } => {
             let n = s.offers(thread).len()
             if n > 0 { s.choice = (s.choice + (if down { 1 } else { n - 1 })) % n }
@@ -774,11 +812,12 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .StartQuote { message, thread } => {
             if thread { s.reply_quoting = message } else { end_edit(mut s); s.quoting = message }
             s.picked = ""
+            no_more(mut s)
             cmds.focus(if thread { rocketchat.view.reply_id() } else { rocketchat.view.composer_id() })
         }
         .StopQuote { thread } => if thread { s.reply_quoting = "" } else { s.quoting = "" }
         // Who scrolls no longer waits for the message that was on its way.
-        .Wheel { thread, dy } => if thread { let _ = s.thread_feed.wheel(dy) } else { s.seeking = ""; let _ = s.feed.wheel(dy) }
+        .Wheel { thread, dy } => if thread { s.thread_glides = false; let _ = s.thread_feed.wheel(dy) } else { s.glides = false; s.seeking = ""; let _ = s.feed.wheel(dy) }
         .ToEnd { thread } => if thread { s.thread_feed.to_end() } else { s.seeking = ""; s.feed.to_end() }
         .Pick { message } => { s.no_offers = true; s.picked = if s.picked == message { "" } else { message }; s.doomed = "" }
         .StartEdit { message } => if s.message(message) is .Some(m) {
@@ -787,6 +826,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.editing = message
             s.quoting = ""
             s.picked = ""
+            no_more(mut s)
             cmds.focus(rocketchat.view.composer_id())
         }
         .StopEdit => end_edit(mut s)
@@ -795,38 +835,42 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .FilterGo => {
             let rooms = s.rooms()
             if rooms.is_empty() { return }
-            intend(mut s, .OpenRoom { room: rooms[0].id.clone() })
+            open_room(mut s, rooms[0].id, mut cmds)
             s.filter = ""
-            cmds.focus(rocketchat.view.composer_id())
         }
-        .FocusFilter => cmds.focus(rocketchat.view.filter_id())
-        .Escape => {
-            if s.viewing.is_some() { s.viewing = .None }
-            else if s.begins.is_some() { s.begins = .None }
-            else if !s.doomed.is_empty() { s.doomed = "" }
-            else if !s.picked.is_empty() { s.picked = "" }
-            else if !s.editing.is_empty() { end_edit(mut s) }
-            else if !s.quoting.is_empty() { s.quoting = "" }
-            else if !s.reply_quoting.is_empty() { s.reply_quoting = "" }
-            else if !s.filter.is_empty() { s.filter = "" }
-            else if !s.store.screen.thread.is_empty() { intend(mut s, .CloseThread) }
-            else if !(s.store.screen.shelf is .Closed) { intend(mut s, .OpenShelf { shelf: .Closed }) }
+        .Escape => escape(mut s, mut cmds)
+        .Dark => s.dark = !s.dark
+        .Open { menu } => open_menu(mut s, menu, mut cmds)
+        .JumpText { text } => s.menu = .Jump { text, at: 0 }
+        .JumpMove { down } => jump_move(mut s, down)
+        .JumpGo => jump_go(mut s, mut cmds)
+        .PeopleText { text } => { s.menu = .People { text: text.clone() }; find_people(mut s, text) }
+        .Turn { down } => turn(mut s, down, mut cmds)
+        .More { message, more } => {
+            let same = s.more_of == message && s.more == more
+            s.more_of = if same { "" } else { message }
+            s.more = if same { .None } else { more }
+            s.doomed = ""
+        }
+        .CopyText { message } => { if s.message(message) is .Some(m) { s.errands.push(.Clip { text: m.text.clone() }) }; no_more(mut s) }
+        .Face { thread, sign } => {
+            s.menu = .None
+            edit(mut s, thread, .Type { text: sign })
+            cmds.focus(if thread { rocketchat.view.reply_id() } else { rocketchat.view.composer_id() })
         }
         .Link { url } => if is_web(url) { s.errands.push(.Browse { url }) }
         .Shelve { shelf } => {
             s.shelf_text = ""
             let shows = if s.store.screen.shelf == shelf { rocketchat.model.Shelf.Closed } else { shelf }
             intend(mut s, .OpenShelf { shelf: shows })
-            if shows is .Found | .People { cmds.focus(rocketchat.view.shelf_id()) }
+            if shows is .Found { cmds.focus(rocketchat.view.shelf_id()) } else { cmds.focus(rocketchat.view.composer_id()) }
         }
-        .ShelfText { text } => {
-            s.shelf_text = text.clone()
-            if s.store.screen.shelf is .People { let room = s.store.screen.room.clone(); intend(mut s, .FindPeople { room, text }) }
-        }
+        .ShelfText { text } => s.shelf_text = text
         .ShelfGo => if s.store.screen.shelf is .Found { let room = s.store.screen.room.clone(); let text = s.shelf_text.clone(); intend(mut s, .Search { room, text }) }
         .GoTo { message } => go_to_message(mut s, message)
         .Begin => {
-            if s.begins.is_some() { s.begins = .None; return }
+            if s.begins.is_some() { s.begins = .None; write(s, mut cmds); return }
+            close_menus(mut s)
             s.begins = .Some(Beginning {})
             intend(mut s, .FindAnyone { text: "" })
             cmds.focus(rocketchat.view.begin_id())
@@ -868,15 +912,6 @@ pub fn State.look_around(mut s: State) {
     }
 }
 
-/// The people of the open room that the field of the shelf leaves, those who are here first.
-pub fn State.people(s: State) -> Vec<rocketchat.model.Person> {
-    let wanted = s.shelf_text.trim().lower()
-    let out: Vec<rocketchat.model.Person> = []
-    for p in s.store.screen.people { if wanted.is_empty() || p.username.lower().starts_with(wanted) || starts(p.name, wanted) { out.push(p.clone()) } }
-    out.sort_by { a, b => if (a.presence is .Offline) != (b.presence is .Offline) { if b.presence is .Offline { .Less } else { .Greater } } else { a.name.lower().cmp(b.name.lower()) } }
-    out
-}
-
 /// Opens the room called `name` once it is known.
 pub fn State.open_named(mut s: State, name: str) {
     for r in s.store.screen.rooms.clone() { if r.name == name { intend(mut s, .OpenRoom { room: r.id.clone() }); return } }
@@ -898,12 +933,16 @@ pub fn State.view_last_picture(mut s: State) -> bool {
     true
 }
 
-/// Opens a panel by its name, and fills its field with what follows a colon, for a picture.
+/// Opens a panel by its name, and fills its field with what follows a colon, for a picture. "deeds" is the panel of the
+/// last message.
 pub fn State.open_panel(mut s: State, panel: str) {
     let parts = panel.split(":")
     let text = if parts.len() > 1 { parts[1].clone() } else { "" }
+    if parts[0] == "deeds" { let all = s.store.screen.timeline.messages; if !all.is_empty() { s.more_of = all[all.len() - 1].id.clone(); s.more = .Deeds }; return }
     if parts[0] == "new" { s.begins = .Some(Beginning { text, ask_at: 1 }); return }
-    let shelf: rocketchat.model.Shelf = match parts[0] { "search" => .Found, "pinned" => .Pinned, "starred" => .Starred, _ => .People }
+    let menu: Menu = match parts[0] { "jump" => .Jump { text: text.clone(), at: 0 }, "members" => .People { text: text.clone() }, "faces" => .Faces { thread: false }, "account" => .Account, _ => .None }
+    if menu != .None { if menu is .People { .. } { find_people(mut s, text) }; s.menu = menu; return }
+    let shelf: rocketchat.model.Shelf = match parts[0] { "pinned" => .Pinned, "starred" => .Starred, _ => .Found }
     intend(mut s, .OpenShelf { shelf })
     s.shelf_text = text.clone()
     if shelf is .Found { let room = s.store.screen.room.clone(); intend(mut s, .Search { room, text }) }

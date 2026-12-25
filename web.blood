@@ -118,12 +118,12 @@ pub enum Trouble {
 
 pub fn Trouble.why(t: Trouble) -> str {
     match t {
-        .BadRequest => "the address, the user id or the token holds a letter it cannot have"
-        .Untrusted => "this Mac does not trust the certificate of the server"
-        .Slow => "the server took too long to answer"
-        .Silent => "the server does not answer, or it closed the connection"
-        .Garbled => "the server's answer makes no sense"
-        .Stopped => "it was stopped"
+        .BadRequest => "l’adresse, l’identifiant ou le jeton contient un caractère interdit"
+        .Untrusted => "ce Mac ne fait pas confiance au certificat du serveur"
+        .Slow => "le serveur met trop de temps à répondre"
+        .Silent => "le serveur ne répond pas, ou il a coupé la connexion"
+        .Garbled => "la réponse du serveur est illisible"
+        .Stopped => "la demande a été arrêtée"
     }
 }
 

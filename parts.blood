@@ -1,69 +1,182 @@
-/// The small parts every pane is made of.
+/// The small parts the window is made of, and where things stand in it.
 namespace rocketchat.view
 
-priv fn style(mut v: ui.View<rocketchat.app.Msg>, size: f32, face: u8, ink: ui.Color) -> ui.StyleId {
-    v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(ink) })
+pub const GAP: f32 = 12.0
+/// How much of the top of the conversation the controls cover.
+pub const ABOVE: f32 = 84.0
+/// The number of the italic face, which `main` loads.
+pub const FACE_ITALIC: u8 = 16
+/// A round button, and the height of a one-line composer.
+pub const BUTTON: f32 = 32.0
+pub const PEN: f32 = 46.0
+
+/// On this macOS the plain name is the filled drawing.
+pub const SMILE: str = "face.smiling.inverse"
+
+/// Where the panels stand at this window size.
+@derive(Copy)
+pub struct Plan {
+    pub size: ui.Size
+    pub side: f32
+    pub thread: f32
+    /// How far the thread is open, from 0 to 1, while it moves.
+    pub open: f32
+    /// The column of messages: where it begins and how wide it is.
+    pub left: f32
+    pub col: f32
+    /// The controls above the conversation reach this far.
+    pub right: f32
 }
 
-/// Text on as many lines as it needs.
-priv fn words(mut v: ui.View<rocketchat.app.Msg>, key: str, text: str, size: f32, face: u8, ink: ui.Color) {
-    let st = style(mut v, size, face, ink)
-    v.text_box(key, text, .Fill, .Hug, st)
+pub fn plan(size: ui.Size, open: f32) -> Plan {
+    let small = size.w <= 1100.0
+    let (side, thread): (f32, f32) = if small { (264.0, 340.0) } else { (304.0, 368.0) }
+    // In a small window the thread covers the end of the conversation instead of squeezing it.
+    let pushed = if size.w >= 1180.0 { open * (thread + GAP) } else { 0.0 }
+    let from = side + 40.0
+    let room = size.w - from - 28.0 - pushed
+    let col = std.num.min(room, 780.0)
+    Plan { size, side, thread, open, left: from + (room - col) / 2.0, col, right: size.w - pushed }
 }
 
-/// `text` cut to `width` points, with an ellipsis when it had to be cut.
-priv fn fit(mut v: ui.View<rocketchat.app.Msg>, text: str, width: f32, font: ui.Font) -> str {
+pub fn font(size: f32, face: u8 = ui.FACE_REGULAR) -> ui.Font { ui.Font.sized(size, face) }
+pub fn ink(mut v: ui.View<rocketchat.app.Msg>, size: f32, face: u8, color: ui.Color) -> ui.StyleId { v.style(ui.Style { font: font(size, face), color: .Some(color) }) }
+pub fn fill(mut v: ui.View<rocketchat.app.Msg>, color: ui.Color, radius: f32 = 0.0) -> ui.StyleId { v.style(ui.Style { bg: .Some(color), radius }) }
+
+/// `text` on one line, cut to `width` with an ellipsis.
+pub fn fit(mut v: ui.View<rocketchat.app.Msg>, text: str, width: f32, f: ui.Font) -> str {
     let flat = text.replace("\n", " ")
-    if v.measure_text(flat, font) <= width { return flat }
-    let lo: u64 = 0
-    let hi = flat.len()
+    if v.measure_text(flat, f) <= width { return flat }
+    let (lo, hi): (u64, u64) = (0, flat.len())
     while lo < hi {
         let mid = flat.floor_char_boundary((lo + hi + 1) / 2)
         if mid <= lo { break }
-        if v.measure_text("${flat[0..mid]}…", font) <= width { lo = mid } else { hi = mid - 1 }
+        if v.measure_text("${flat[0..mid]}…", f) <= width { lo = mid } else { hi = mid - 1 }
     }
     "${flat[0..flat.floor_char_boundary(lo)].trim()}…"
 }
 
-/// One line of `width` points.
-priv fn line(mut v: ui.View<rocketchat.app.Msg>, key: str, text: str, width: f32, size: f32, face: u8, ink: ui.Color) {
-    let shown = fit(mut v, text, width, ui.Font.sized(size, face))
-    let st = style(mut v, size, face, ink)
-    v.text(key, shown, st)
+pub fn line(mut v: ui.View<rocketchat.app.Msg>, key: str, text: str, width: f32, size: f32, face: u8, color: ui.Color) {
+    let shown = fit(mut v, text, width, font(size, face))
+    v.text(key, shown, ink(mut v, size, face, color))
 }
 
-/// A small button among text.
-priv fn small(mut v: ui.View<rocketchat.app.Msg>, l: rocketchat.look.Look, key: str, label: str, ink: ui.Color, move msg: rocketchat.app.Msg) {
-    let st = v.style(ui.Style {
-        font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(ink), pad: ui.Insets.xy(8.0, 4.0), radius: 6.0, focus_for: v.scope_id().child(key)
-        bg: .Some(l.raised), hover_bg: .Some(l.line), border_w: 1.0, border: .Some(l.line)
-    })
-    v.button_styled(key, label, st, move msg)
-}
+pub fn wide(mut v: ui.View<rocketchat.app.Msg>, text: str, size: f32, face: u8) -> f32 { std.f32.ceil(v.measure_text(text, font(size, face))) }
 
-priv fn strong(mut v: ui.View<rocketchat.app.Msg>, l: rocketchat.look.Look, key: str, label: str, move msg: rocketchat.app.Msg) {
-    let st = v.style(ui.Style {
-        font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center), color: .Some(l.ground), pad: ui.Insets.xy(14.0, 8.0), radius: 7.0, focus_for: v.scope_id().child(key)
-        bg: .Some(l.accent), hover_bg: .Some(ui.Color.mix_srgb(l.accent, l.ink, 0.15))
-    })
-    v.button_styled(key, label, st, move msg)
-}
-
-/// An empty field shows its label, which must not look like something typed.
-priv fn field_style(mut v: ui.View<rocketchat.app.Msg>, l: rocketchat.look.Look, key: str, value: str) -> ui.StyleId {
+/// Frosted glass. It lies above the conversation, which shows through, and lets the pointer pass where nothing answers.
+pub fn glass(mut v: ui.View<rocketchat.app.Msg>, l: Look, radius: f32, solid: bool = false) -> ui.StyleId {
     v.style(ui.Style {
-        font: ui.Font.sized(14.0, ui.FACE_REGULAR), color: .Some(if value.is_empty() { l.muted } else { l.ink }), caret_ink: .Some(l.ink), pad: ui.Insets.xy(10.0, 8.0), radius: 7.0, focus_for: v.scope_id().child(key)
-        bg: .Some(l.raised), border_w: 1.0, border: .Some(l.line)
+        overlay: true, blocks_input: false, frost: 1.0, radius, bg: .Some(if solid { l.menu } else { l.glass }), border_w: 1.0, border: .Some(if solid { l.line } else { l.edge })
+        shadow_blur: if solid { 34.0 } else { 22.0 }, shadow_dy: if solid { 12.0 } else { 6.0 }, shadow_alpha: if l.dark { 0.4 } else { 0.14 }
     })
 }
+pub fn over(mut v: ui.View<rocketchat.app.Msg>) -> ui.StyleId { v.style(ui.Style { overlay: true, blocks_input: false }) }
 
-/// A line across the pane.
-priv fn rule(mut v: ui.View<rocketchat.app.Msg>, key: str, ink: ui.Color) {
-    let st = v.style(ui.Style { bg: .Some(ink) })
-    v.rect(key, ui.Box { style: st, h: .Fixed(1.0) })
+/// A symbol that answers a press. `label` is what a screen reader says.
+pub fn symbol(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, name: str, label: str, box: f32, pt: f32, color: ui.Color, move msg: rocketchat.app.Msg) {
+    let hit = v.style(ui.Style { font: font(0.0), radius: box / 2.0, focus_for: v.scope_id().child(key).child("hit"), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
+    v.stack(key, ui.Box { w: .Fixed(box), h: .Fixed(box) }) { mut v =>
+        v.button_box("hit", label, .Fill, .Fill, hit, move msg)
+        v.row("mark", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.decorative()
+            v.system_symbol("s", name, std.f32.round(pt * 1.4), pt, 2, .Color { color })
+        }
+    }
 }
 
-priv fn dot(mut v: ui.View<rocketchat.app.Msg>, key: str, side: f32, ink: ui.Color) {
-    let st = v.style(ui.Style { bg: .Some(ink), radius: side / 2.0 })
-    v.rect(key, ui.Box { style: st, w: .Fixed(side), h: .Fixed(side) })
+/// Words that answer a press.
+pub fn words(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, label: str, color: ui.Color, move msg: rocketchat.app.Msg) {
+    let st = v.style(ui.Style { font: font(13.0, ui.FACE_SEMIBOLD), color: .Some(color), pad: ui.Insets.xy(6.0, 3.0), radius: 8.0, focus_for: v.scope_id().child(key), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
+    v.button_styled(key, label, st, move msg)
 }
+
+/// A button that stands out.
+pub fn strong(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, label: str, move msg: rocketchat.app.Msg) {
+    let hit = v.style(ui.Style { font: font(0.0), radius: 12.0, focus_for: v.scope_id().child(key).child("hit"), bg: .Some(l.accent), hover_bg: .Some(ui.Color.mix_srgb(l.accent, c(0x000000), 0.1)), pressed_bg: .Some(ui.Color.mix_srgb(l.accent, c(0x000000), 0.18)) })
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed(42.0) }) { mut v =>
+        v.button_box("hit", label, .Fill, .Fill, hit, move msg)
+        v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); v.text("t", label, ink(mut v, 15.0, ui.FACE_SEMIBOLD, c(WHITE))) }
+    }
+}
+
+/// How the field `key` of a panel looks.
+pub fn entry(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, value: str) -> ui.FieldSpec {
+    let st = v.style(ui.Style { font: font(15.0), color: .Some(if value.is_empty() { l.soft } else { l.ink }), caret_ink: .Some(l.accent_ink), bg: .Some(l.well), radius: 11.0, pad: ui.Insets.xy(13.0, 9.0), focus_for: v.scope_id().child(key) })
+    ui.FieldSpec { h: .Fixed(40.0), style: st, font: .Some(font(15.0)) }
+}
+
+/// A sentence in place of a list.
+pub fn quiet(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, text: str) {
+    v.row(key, ui.Box { w: .Fill, pad: ui.Insets.xy(10.0, 12.0) }) { mut v => v.text_box("t", text, .Fill, .Hug, ink(mut v, 14.0, ui.FACE_REGULAR, l.soft)) }
+}
+
+/// One line of a menu.
+pub fn choice(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, symbol_name: str, label: str, color: ui.Color, move msg: rocketchat.app.Msg) {
+    let hit = v.style(ui.Style { font: font(0.0), radius: 9.0, focus_for: v.scope_id().child(key).child("hit"), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed(32.0) }) { mut v =>
+        v.button_box("hit", label, .Fill, .Fill, hit, move msg)
+        v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 9.0, pad: ui.Insets.xy(9.0, 0.0) }) { mut v =>
+            v.decorative()
+            v.system_symbol("s", symbol_name, 18.0, 13.0, 1, .Color { color })
+            v.text("t", label, ink(mut v, 14.0, ui.FACE_REGULAR, color))
+        }
+    }
+}
+
+priv fn initials(name: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for word in name.replace("-", " ").replace("_", " ").replace(".", " ").split(" ") {
+        if word.is_empty() || n == 2 { continue }
+        for ch in word.chars() { out.push_char(ch); break }
+        n += 1
+    }
+    out.upper()
+}
+
+pub fn presence_ink(p: rocketchat.model.Presence) -> ui.Color { match p { .Online => c(0x28a745), .Away => c(0xe8a317), .Busy => c(0xe0393e), .Offline => c(0x98a1ad) } }
+pub fn presence_name(p: rocketchat.model.Presence) -> str { match p { .Online => "En ligne", .Away => "Absent", .Busy => "Occupé", .Offline => "Hors ligne" } }
+
+/// A person's initials on their colour, with a dot for their presence.
+pub fn face(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, id: str, name: str, side: f32, presence: Option<rocketchat.model.Presence>) {
+    v.stack(key, ui.Box { w: .Fixed(side), h: .Fixed(side) }) { mut v =>
+        v.decorative()
+        v.row("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: fill(mut v, face_of(id), side / 2.0) }) { mut v =>
+            v.text("t", initials(name), ink(mut v, side * 0.36, ui.FACE_SEMIBOLD, c(WHITE)))
+        }
+        if presence is .Some(p) {
+            v.col("dot", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End }) { mut v =>
+                v.row("ring", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center, style: fill(mut v, l.ring.with_alpha(1.0), 7.0) }) { mut v => v.rect("d", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: fill(mut v, presence_ink(p), 5.0) }) }
+            }
+        }
+    }
+}
+
+/// Someone in a list: their portrait, their name and `below`. `width` is that of the words.
+pub fn who(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: rocketchat.model.Person, below: str, width: f32) {
+    face(mut v, l, "f", p.id, p.name, 34.0, .Some(p.presence))
+    v.col("t", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+        line(mut v, "n", p.name, width, 14.0, ui.FACE_SEMIBOLD, l.ink)
+        line(mut v, "s", below, width, 12.5, ui.FACE_REGULAR, l.soft)
+    }
+}
+
+/// What stands for a room: its person, or a sign on a tile.
+pub fn badge(mut v: ui.View<rocketchat.app.Msg>, l: Look, r: rocketchat.model.Room, side: f32, round: bool = false) {
+    if r.kind == .Direct { face(mut v, l, "badge", if r.partner.is_empty() { r.name } else { r.partner }, r.name, side, .Some(r.presence)); return }
+    v.row("badge", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: fill(mut v, l.tile, if round { side / 2.0 } else { side * 0.32 }) }) { mut v =>
+        v.decorative()
+        v.system_symbol("s", if r.kind == .Private { "lock" } else { "number" }, side * 0.5, side * 0.38, 2, .Color { color: l.soft })
+    }
+}
+
+pub fn count(mut v: ui.View<rocketchat.app.Msg>, l: Look, r: rocketchat.model.Room) {
+    if r.unread == 0 && r.mentions == 0 { return }
+    let text = if r.unread > 99 { "99+" } else { "${std.num.max(r.unread, r.mentions)}" }
+    let loud = r.mentions > 0 || r.kind == .Direct
+    let ground = if r.muted { ui.Color.clear() } else if loud { l.accent } else { l.count }
+    v.row("count", ui.Box { w: .Fixed(std.num.max(20.0, wide(mut v, text, 12.0, ui.FACE_SEMIBOLD) + 12.0)), h: .Fixed(20.0), align: .Center, justify: .Center, style: fill(mut v, ground, 10.0) }) { mut v =>
+        v.text("t", text, ink(mut v, 12.0, ui.FACE_SEMIBOLD, if r.muted { l.soft } else { c(WHITE) }))
+    }
+}
+

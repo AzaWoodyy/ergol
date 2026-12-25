@@ -34,7 +34,7 @@ test "a reply shows in the room only when its author chose both" {
 
 test "the server's own messages read as sentences" {
     let .Some(m) = message(json(r#"{"_id":"m","t":"au","msg":"chloe","u":{"username":"bob"}}"#)?) else { fail NotFound {} }
-    assert m.system && m.text == "bob added chloe"
+    assert m.system && m.text == "bob a ajouté chloe"
 }
 
 test "a quote is not a file, and its link leaves the text" {
@@ -56,13 +56,13 @@ test "a seat takes its label, its counters and its read mark" {
 }
 
 test "a place carries its last message" {
-    let .Some(p) = place(json(r#"{"_id":"r1","topic":"T","ro":true,"uids":["a","b"],"lm":{"$date":9},"lastMessage":{"_id":"m","msg":"hey"}}"#)?) else { fail NotFound {} }
-    assert p == Place { room: "r1", topic: "T", read_only: true, members: ["a", "b"], last_at: 9, last_text: "hey" }
+    let .Some(p) = place(json(r#"{"_id":"r1","topic":"T","ro":true,"uids":["a","b"],"lm":{"$date":9},"lastMessage":{"_id":"m","msg":"hey","u":{"_id":"b","username":"bob"}}}"#)?) else { fail NotFound {} }
+    assert p == Place { room: "r1", topic: "T", read_only: true, members: ["a", "b"], last_at: 9, last_text: "hey", last_by: rocketchat.model.Person { id: "b", username: "bob", name: "bob" } }
 }
 
 test "a refusal is told in the server's words" {
     assert refusal(r#"{"success":false,"error":"[not-allowed]"}"#, 400) == "[not-allowed]"
-    assert refusal("<html>", 502) == "the server answered 502"
+    assert refusal("<html>", 502) == "le serveur a répondu 502"
 }
 
 test "an alert says where it comes from" {

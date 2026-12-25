@@ -6,8 +6,9 @@ priv const LEAVE_MS: i64 = 3_000
 
 /// `--shot FILE` saves the window as a PNG after some seconds and quits. `--after SECS` says how many, `--room NAME`
 /// opens a room first and `--thread` its last thread, `--type TEXT` fills the composer, `--attach FILE` adds a file to it,
-/// `--panel NAME` or `NAME:TEXT` opens search, pinned, starred, members or new, `--view` shows the last picture of the room alone, `--light` and `--dark` pick the theme.
-priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", text: str = "", attach: str = "", panel: str = "", thread: bool = false, view: bool = false, dark: Option<bool> = .None }
+/// `--panel NAME` or `NAME:TEXT` opens search, pinned, starred, members, new, jump, faces, account or deeds, `--view` shows the last picture of the room alone, `--light` and `--dark` pick the theme,
+/// `--size WxH` the size of the window.
+priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", text: str = "", attach: str = "", panel: str = "", thread: bool = false, view: bool = false, dark: Option<bool> = .None, w: f32 = 1280.0, h: f32 = 800.0 }
 
 priv fn options(args: Vec<str>) -> Options {
     let o = Options {}
@@ -22,6 +23,7 @@ priv fn options(args: Vec<str>) -> Options {
             "--panel" => o.panel = next ?? ""
             "--view" => o.view = true
             "--thread" => o.thread = true
+            "--size" => { let p = (next ?? "").split("x"); if p.len() == 2 { o.w = number(p[0], o.w); o.h = number(p[1], o.h) } }
             "--light" => o.dark = .Some(false)
             "--dark" => o.dark = .Some(true)
             _ => {}
@@ -30,12 +32,14 @@ priv fn options(args: Vec<str>) -> Options {
     o
 }
 
-/// macOS keeps this word only while it is in dark mode.
-priv fn is_dark() -> bool needs { std.sys.Process } {
+priv fn number(text: str, other: f32) -> f32 { std.num.parse_f32(text) catch { std.Malformed { .. } => other } }
+
+/// A setting of macOS, or "" when it was never set.
+priv fn setting(domain: str, name: str) -> str needs { std.sys.Process } {
     let cmd = std.sys.command("/usr/bin/defaults")
-    for a in ["read", "-g", "AppleInterfaceStyle"] { std.sys.arg(mut cmd, a) }
-    let out = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return false }
-    out.stdout.trim() == "Dark"
+    for a in ["read", domain.clone(), name.clone()] { std.sys.arg(mut cmd, a) }
+    let out = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return "" }
+    out.stdout.trim()
 }
 
 /// Sign-ins for tests, from the environment: ROCKETCHAT_SERVER, _USER and _TOKEN, and a second one with _2 behind each.
@@ -91,7 +95,7 @@ priv fn use_window(e: app.Errand, mut r: ui.app.Runner<ui.app.Main, app.Msg>, mu
     match e {
         .Clip { text } => { let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.clipboard_write(text) } }
         .Paste { thread } => paste(thread, mut r, mut s)
-        .Choose { thread } => if (try ui.desktop.Host.open_files(ui.desktop.OpenFileOptions { prompt: .Some("Attach"), allows_multiple: true })) is .Ok(.Some(paths)) { hold(thread, paths, mut s) }
+        .Choose { thread } => if (try ui.desktop.Host.open_files(ui.desktop.OpenFileOptions { prompt: .Some("Joindre"), allows_multiple: true })) is .Ok(.Some(paths)) { hold(thread, paths, mut s) }
         .SaveAs { url, name } => if (try ui.desktop.Host.save_file(ui.desktop.SaveFileOptions { default_name: .Some(name.clone()) })) is .Ok(.Some(path)) { s.save(url, path) }
         .Load { key, w, h, rgba } => {
             let image = ui.ImageId.none()
@@ -118,14 +122,15 @@ priv fn paste(thread: bool, mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut s: a
     let text = ""
     let _ = r.with_window(ui.app.MAIN) { mut w => text = w.clipboard_read() ?? "" }
     if !text.is_empty() { s.paste(thread, text); return }
-    if (try ui.desktop.Host.clipboard_read_png()) is .Ok(.Some(bytes)) { s.hold(thread, "Pasted picture.png", .Memory { bytes }) }
+    if (try ui.desktop.Host.clipboard_read_png()) is .Ok(.Some(bytes)) { s.hold(thread, "Image collée.png", .Memory { bytes }) }
 }
 
-priv fn shell(s: app.State, bell: i32, mut sh: ui.app.Shell<ui.app.Main, app.Msg>) {
+priv fn shell(s: app.State, o: Options, calm: bool, bell: i32, mut sh: ui.app.Shell<ui.app.Main, app.Msg>) {
     sh.window_with(ui.app.MAIN, "Rocket.Chat", ui.app.WindowSpec {
-        kind: .Standard { initial_size: ui.app.Size { w: 1120.0, h: 740.0 }, min: .Some(ui.app.Size { w: 820.0, h: 480.0 }) }
-        capacity: 1024
+        kind: .Standard { initial_size: ui.app.Size { w: o.w, h: o.h }, min: .Some(ui.app.Size { w: 860.0, h: 520.0 }), toolbar: .Unified {} }
+        capacity: 4096
         theme: if s.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+        motion: if calm { ui.MotionPref.Reduced } else { ui.MotionPref.Full }
     })
     sh.fd(bell, .Drain)
     sh.every("tick", std.time.millis(1_000), .Tick)
@@ -193,8 +198,10 @@ pub fn main() -> u8 {
             let h = hub.Hub.new("${rocketchat.desk.now()}x${std.sys.Clock.now() % 1_000_000_007}x")
             let opened = rocketchat.desk.now()
             h.servers[0].zone_ms = (std.sys.Clock.zone_offset(std.sys.Clock.wall()) catch { std.sys.IoError { .. } => 0 }) * 1000
-            h.servers[0].dark = o.dark ?? is_dark()
+            h.servers[0].dark = o.dark ?? (setting("-g", "AppleInterfaceStyle") == "Dark")
             r.font(rocketchat.view.FACE_ITALIC, "HelveticaNeue-Italic")
+            let calm = setting("com.apple.universalaccess", "reduceMotion") == "1"
+            let fresh = true
             begin(mut h)
             let code: u8 = 0
             let badge = ""
@@ -210,7 +217,7 @@ pub fn main() -> u8 {
                     run_errand(e, mut h, orders[slot])
                 }
                 for s in mut h.servers { send_out(mut s, lanes, orders) }
-                let going = r.next(mut h, { h, mut sh => shell(h.servers[h.at], pipe.read, mut sh) }, { _, h, mut v => rocketchat.view.draw(h.servers[h.at], mut v) },
+                let going = r.next(mut h, { h, mut sh => shell(h.servers[h.at], o, calm, pipe.read, mut sh) }, { _, h, mut v => rocketchat.view.draw(h.servers[h.at], mut v) },
                     { mut h, move msg, mut cmds =>
                         h.look(rocketchat.desk.now(), rocketchat.mac.is_active())
                         if msg is .Drain { rocketchat.bell.hush(pipe.read) }
@@ -218,6 +225,11 @@ pub fn main() -> u8 {
                         h.update(msg, mut cmds)
                     })
                 if !going || !r.is_open(ui.app.MAIN) { break }
+                if fresh {
+                    fresh = false
+                    // Digits of one width: a count that changes does not push what is beside it.
+                    let _ = r.with_window(ui.app.MAIN) { mut w => for face in [ui.FACE_REGULAR, ui.FACE_SEMIBOLD] { let _ = w.font_features(face, "tnum") } }
+                }
                 let at = h.at
                 let moved = settle(mut r, mut h.servers[at].feed, rocketchat.view.feed_id(false))
                 if settle(mut r, mut h.servers[at].thread_feed, rocketchat.view.feed_id(true)) || moved { r.invalidate(ui.app.MAIN) }
