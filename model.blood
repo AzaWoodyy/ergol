@@ -47,6 +47,8 @@ pub struct Room {
     /// Unix time in milliseconds of the last message.
     pub last_at: i64 = 0
     pub last_text: str = ""
+    /// Who wrote it, or nobody when the server says it, such as "Alice joined".
+    pub last_by: Person = Person { id: "", username: "", name: "" }
 }
 
 @derive(Eq, Show)
@@ -133,7 +135,7 @@ pub struct Typist { pub room: str, pub username: str }
 
 /// A list beside the open room.
 @derive(Copy, Eq, Show)
-pub enum Shelf { Closed, Found, Pinned, Starred, People }
+pub enum Shelf { Closed, Found, Pinned, Starred }
 
 /// What a person can start a talk with, for the text in [[Intent.FindAnyone]].
 @derive(Eq, Show)
@@ -151,7 +153,7 @@ pub struct Screen {
     pub server: str = ""
     pub me: Person = Person { id: "", username: "", name: "" }
     pub link: Link = .SignedOut
-    /// Favourites first, then by kind, then by the last message.
+    /// The one spoken in last comes first.
     pub rooms: Vec<Room> = []
     /// The rooms were loaded at least once.
     pub ready: bool = false
