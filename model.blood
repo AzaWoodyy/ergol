@@ -59,11 +59,25 @@ pub struct Reaction {
 @derive(Eq, Show)
 pub struct Attachment {
     pub title: str
-    /// Starts with "/" for a file on the server itself. Any other address needs a click.
+    /// The whole file. Starts with "/" for a file on the server itself. Any other address needs a click. It is "" for a
+    /// file of ours that is on its way.
     pub url: str
     pub is_image: bool = false
+    /// The picture to show in the message, often a small one that the server made, or "".
+    pub thumb: str = ""
+    /// The size of [[Attachment.thumb]] in pixels, or 0 when the server does not tell.
     pub width: u64 = 0
     pub height: u64 = 0
+    /// The size of the whole file in bytes, or 0 when the server does not tell.
+    pub size: u64 = 0
+}
+
+/// Where the bytes of a file to send are.
+@derive(Eq, Show)
+pub enum Source {
+    Disk { path: str }
+    /// Pasted, so on no disk.
+    Memory { bytes: Vec<u8> }
 }
 
 /// Another message shown inside this one.
@@ -138,6 +152,8 @@ pub struct Screen {
     pub typing: Vec<Typist> = []
     /// The people of the open room that are known so far. [[Intent.FindPeople]] adds to them.
     pub people: Vec<Person> = []
+    /// The addresses of the files on their way to the disk.
+    pub saving: Vec<str> = []
     /// Something went wrong and the person should know, or "".
     pub notice: str = ""
 }
@@ -150,6 +166,10 @@ pub enum Intent {
     MarkRead { room: str }
     /// `thread` is "" outside a thread, and `quote` the message it quotes, or "".
     Send { room: str, thread: str, text: str, quote: str }
+    /// Sends a file with a text that may be "". The rest is as in [[Intent.Send]].
+    SendFile { room: str, thread: str, name: str, source: Source, text: str, quote: str }
+    /// Writes a file of the server to `path`, which the person chose.
+    SaveFile { url: str, path: str }
     /// Sends a message again whose delivery is `Failed`.
     Retry { room: str, message: str }
     /// Forgets a message whose delivery is `Failed`.
