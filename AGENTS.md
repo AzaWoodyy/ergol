@@ -22,6 +22,7 @@ Read `.claude/skills/blood/SKILL.md` before you write Blood. `package.blood` pin
 - `web.blood` is HTTP and WebSocket on macOS's `NSURLSession`, `block.blood` the handle its callbacks need.
 - `./install.sh` puts the app in /Applications, `./install.sh build` leaves it in `build/`. Notifications need this bundle, and `lab/open.mjs alice --bundle` opens it on the lab. The server decides what deserves a notification, the app stays silent while it is in front. `lab/icon.sh` draws the icon again.
 - `lab/probe.blood` proves the client without its window, `lab/web.blood` the network layer against good and bad certificates, and `lab/pace.blood` times what a person waits for, from the launch to the first messages. `node lab/slow.mjs` puts the lab some milliseconds away. Their heads say how to run them.
+- `bench/` compares the app with Rocket.Chat's own, and draws `docs/benchmark.png`. Its README says how to run it again.
 
 ## Rules
 

@@ -1,0 +1,17 @@
+# Rocket.Chat 4.20.0 and our app at bea7408 (here Ours), in turn, 25 December 2026, 19:39 to 19:43. Mac on mains, macOS 27.2.1, Apple M2 Pro, server 8.5.7 on the same Mac.
+launches 1 Ours window_ms=231 calm_ms=2102 cpu_s=0.67 mem=103.7 procs=1 threads=35 covered=0.00
+launches 1 Rocket.Chat window_ms=1805 calm_ms=4576 cpu_s=5.16 mem=712.3 procs=7 threads=133 covered=0.00
+launches 2 Rocket.Chat window_ms=1869 calm_ms=4826 cpu_s=5.19 mem=704.4 procs=7 threads=136 covered=0.00
+launches 2 Ours window_ms=244 calm_ms=2130 cpu_s=0.65 mem=103.9 procs=1 threads=35 covered=0.00
+launches 3 Ours window_ms=249 calm_ms=1782 cpu_s=0.59 mem=103.6 procs=1 threads=35 covered=0.00
+launches 3 Rocket.Chat window_ms=2067 calm_ms=5146 cpu_s=5.31 mem=708.3 procs=7 threads=130 covered=0.00
+launches 4 Rocket.Chat window_ms=1832 calm_ms=4875 cpu_s=5.24 mem=719.9 procs=7 threads=135 covered=0.00
+launches 4 Ours window_ms=290 calm_ms=2148 cpu_s=0.51 mem=103.9 procs=1 threads=35 covered=0.00
+launches 5 Ours window_ms=245 calm_ms=2137 cpu_s=0.68 mem=103.6 procs=1 threads=36 covered=0.00
+launches 5 Rocket.Chat window_ms=1932 calm_ms=4920 cpu_s=5.27 mem=714.4 procs=7 threads=136 covered=0.00
+launches 6 Rocket.Chat window_ms=1803 calm_ms=4752 cpu_s=5.22 mem=703.9 procs=7 threads=132 covered=0.00
+launches 6 Ours window_ms=233 calm_ms=2113 cpu_s=0.67 mem=103.7 procs=1 threads=35 covered=0.00
+launches 7 Ours window_ms=240 calm_ms=2113 cpu_s=0.67 mem=103.6 procs=1 threads=35 covered=0.00
+launches 7 Rocket.Chat window_ms=1786 calm_ms=4772 cpu_s=5.17 mem=714.2 procs=7 threads=137 covered=0.00
+launches 8 Rocket.Chat window_ms=1831 calm_ms=4768 cpu_s=5.18 mem=707.7 procs=7 threads=138 covered=0.00
+launches 8 Ours window_ms=229 calm_ms=2188 cpu_s=0.83 mem=103.9 procs=1 threads=35 covered=0.00
