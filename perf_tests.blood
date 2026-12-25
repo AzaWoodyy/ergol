@@ -5,7 +5,7 @@ namespace rocketchat.app
 priv const ROOMS: u64 = 300
 priv const MANY: u64 = 1_000
 
-priv fn many(room: str) -> Vec<rocketchat.model.Message> {
+priv fn many(room: str, n: u64 = MANY) -> Vec<rocketchat.model.Message> {
     let texts = [
         "Salut, tu as vu la *nouvelle page* ? Le lien : https://example.com/page?id=12 et `du code` au milieu."
         "Oui"
@@ -15,7 +15,7 @@ priv fn many(room: str) -> Vec<rocketchat.model.Message> {
         "```\nlet a = 1\nlet b = 2\n```"
     ]
     let all: Vec<rocketchat.model.Message> = []
-    for i in 0..MANY {
+    for i in 0..n {
         let m = msg("$room-$i", 1_000 + i.to_i64() * 60_000, if i % 3 == 0 { "alice" } else if i % 3 == 1 { "bob" } else { "chloe" })
         m.room = room.clone()
         m.text = texts[i % texts.len()].clone()
@@ -134,4 +134,256 @@ pub fn bench_mouse(mut b: std.perf.Bencher) -> u64 {
         n += 1
     }
     n
+}
+
+/// A very large account: 1000 rooms and 5000 people, and behind the open room with its 1000 messages, 20 rooms that
+/// stay loaded with 500 each.
+priv const HUGE_ROOMS: u64 = 1_000
+priv const HUGE_PEOPLE: u64 = 5_000
+priv const HUGE_KEPT: u64 = 20
+priv const HUGE_EACH: u64 = 500
+
+priv fn seat_of(i: u64) -> rocketchat.wire.Seat { rocketchat.wire.Seat { room: "r$i", kind: if i % 3 == 0 { .Private } else if i % 3 == 1 { .Direct } else { .Channel }, name: "salon-$i", unread: i % 4 } }
+
+priv fn place_of(i: u64, at: i64) -> rocketchat.wire.Place {
+    rocketchat.wire.Place { room: "r$i", members: ["alice", "u${i % HUGE_PEOPLE}"], last_at: at, last_text: "Le dernier *mot* du salon $i, un peu long pour sa ligne", last_by: rocketchat.model.Person { id: "u$i", username: "u$i", name: "Personne $i" } }
+}
+
+priv fn all_rooms() -> rocketchat.store.News {
+    let seats: Vec<rocketchat.wire.Seat> = [rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha" }, rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta" }]
+    let places: Vec<rocketchat.wire.Place> = []
+    for i in 0..HUGE_ROOMS { seats.push(seat_of(i)); places.push(place_of(i, 1_000 + i.to_i64())) }
+    .Rooms { seats, places }
+}
+
+priv fn huge() -> (State, Bench) {
+    let s = ready()
+    tell(mut s, all_rooms())
+    let people: Vec<rocketchat.model.Person> = []
+    for i in 0..HUGE_PEOPLE { people.push(rocketchat.model.Person { id: "u$i", username: "u$i", name: "Personne $i", presence: if i % 2 == 0 { .Online } else { .Away } }) }
+    tell(mut s, .Presences { people })
+    let b = show(s)
+    let cmds = ui.Cmds.new<Msg>()
+    for i in 0..HUGE_KEPT {
+        update(mut s, .Do { intent: .OpenRoom { room: "r$i" } }, mut cmds)
+        tell(mut s, .Page { room: "r$i", messages: many("r$i", HUGE_EACH), more: true })
+        b.rest(mut s)
+    }
+    for room in ["b", "a"] {
+        update(mut s, .Do { intent: .OpenRoom { room: room.clone() } }, mut cmds)
+        tell(mut s, .Page { room: room.clone(), messages: many(room), more: true })
+        b.rest(mut s)
+    }
+    s.store.jobs = []
+    s.store.orders = []
+    (s, b)
+}
+
+/// The room of someone else gets a message: its place in the list changes.
+pub fn bench_huge_place(mut b: std.perf.Bencher) -> u64 {
+    let (s, _) = huge()
+    let n: u64 = 0
+    while b.step() { tell(mut s, .Place { place: place_of(500 + n % 100, 5_000 + n.to_i64()) }); n += 1 }
+    s.store.screen.rooms.len()
+}
+
+pub fn bench_huge_seat(mut b: std.perf.Bencher) -> u64 {
+    let (s, _) = huge()
+    let n: u64 = 0
+    while b.step() { let seat = seat_of(500 + n % 100); seat.unread = n % 7; tell(mut s, .Seat { seat }); n += 1 }
+    s.store.screen.rooms.len()
+}
+
+/// Someone comes or goes.
+pub fn bench_huge_presence(mut b: std.perf.Bencher) -> u64 {
+    let (s, _) = huge()
+    let n: u64 = 0
+    while b.step() {
+        let i = n % HUGE_PEOPLE
+        tell(mut s, .Presences { people: [rocketchat.model.Person { id: "u$i", username: "u$i", name: "Personne $i", presence: if n % 2 == 0 { .Busy } else { .Online } }] })
+        n += 1
+    }
+    s.store.screen.rooms.len()
+}
+
+/// A message comes in a room that is loaded but not open.
+pub fn bench_huge_kept(mut b: std.perf.Bencher) -> u64 {
+    let (s, _) = huge()
+    let n: u64 = 0
+    let m = msg("x", 200_000_000)
+    m.room = "r10"
+    while b.step() { m.text = "again $n"; tell(mut s, .Message { message: m.clone() }); n += 1 }
+    n
+}
+
+/// The same in the open room, without its frame.
+pub fn bench_huge_open(mut b: std.perf.Bencher) -> u64 {
+    let (s, _) = huge()
+    let n: u64 = 0
+    let m = msg("x", 200_000_000)
+    while b.step() { m.text = "again $n"; tell(mut s, .Message { message: m.clone() }); n += 1 }
+    s.store.screen.timeline.messages.len()
+}
+
+/// A page of older messages comes above the thousand.
+pub fn bench_huge_older(mut b: std.perf.Bencher) -> u64 {
+    let (s, _) = huge()
+    let page: Vec<rocketchat.model.Message> = []
+    for i in 0..50 { let m = msg("old$i", i.to_i64()); page.push(m) }
+    let told = rocketchat.desk.Told { number: SLOTS, news: .Page { room: "a", messages: page, more: true } }
+    while b.step() { s.receive(told) }
+    s.store.screen.timeline.messages.len()
+}
+
+/// The list of rooms comes again, as after each cut of the link.
+pub fn bench_huge_rooms(mut b: std.perf.Bencher) -> u64 {
+    let (s, _) = huge()
+    let told = rocketchat.desk.Told { number: SLOTS, news: all_rooms() }
+    while b.step() { s.receive(told) }
+    s.store.screen.rooms.len()
+}
+
+pub fn bench_huge_typing(mut b: std.perf.Bencher) -> u64 {
+    let (s, _) = huge()
+    let n: u64 = 0
+    while b.step() { tell(mut s, .Typing { room: "r${n % 50}", username: "bob", on: n % 2 == 0 }); n += 1 }
+    n
+}
+
+pub fn bench_huge_frame(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = huge()
+    while b.step() { w.frame(s) }
+    s.feed.list.len()
+}
+
+/// From one loaded room to another, and its frame.
+pub fn bench_huge_turn(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = huge()
+    let n: u64 = 0
+    while b.step() {
+        update(mut s, .Do { intent: .OpenRoom { room: if n % 2 == 0 { "r10" } else { "r11" } } }, mut ui.Cmds.new<Msg>())
+        late(w, mut s)
+        w.frame(s)
+        late(w, mut s)
+        s.store.jobs = []
+        s.store.orders = []
+        n += 1
+    }
+    n
+}
+
+/// A message of ours leaves, and is taken back.
+pub fn bench_huge_send(mut b: std.perf.Bencher) -> u64 {
+    let (s, _) = huge()
+    let n: u64 = 0
+    while b.step() {
+        s.store.ask(.Send { room: "a", thread: "", text: "un mot", quote: "" }, 300_000_000, "mine")
+        s.store.ask(.Discard { room: "a", message: "mine" }, 300_000_000, "")
+        s.store.jobs = []
+        n += 1
+    }
+    n
+}
+
+pub fn bench_huge_loop(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = huge()
+    let h = rocketchat.hub.Hub.new("t")
+    h.servers[0] = s
+    let n: u64 = 0
+    while b.step() {
+        h.look(n.to_i64(), true)
+        n += h.badge().len()
+        n += h.errands().len()
+        late(w, mut h.servers[0])
+        h.servers[0].look_around()
+    }
+    n
+}
+
+/// The wheel over the list of rooms.
+pub fn bench_huge_side(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = huge()
+    let n: u64 = 0
+    while b.step() {
+        update(mut s, .SideWheel { dy: if n % 400 < 200 { 40.0 } else { -40.0 } }, mut ui.Cmds.new<Msg>())
+        w.frame(s)
+        n += 1
+    }
+    n
+}
+
+/// A letter in the filter of the rooms.
+pub fn bench_huge_filter(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = huge()
+    let n: u64 = 0
+    while b.step() {
+        update(mut s, .Filter { text: if n % 2 == 0 { "salon-9" } else { "salon-99" } }, mut ui.Cmds.new<Msg>())
+        w.frame(s)
+        n += 1
+    }
+    n
+}
+
+/// A letter in the jump (Cmd+K).
+pub fn bench_huge_jump(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = huge()
+    let n: u64 = 0
+    while b.step() {
+        update(mut s, .JumpText { text: if n % 2 == 0 { "salon-9" } else { "salon-99" } }, mut ui.Cmds.new<Msg>())
+        w.frame(s)
+        n += 1
+    }
+    n
+}
+
+priv fn message_json(id: str, date: str) -> str {
+    "{\"_id\":\"$id\",\"rid\":\"GENERAL\",\"msg\":\"Salut, tu as vu la *nouvelle page* ? Le lien : https://example.com/page?id=12 et `du code` au milieu.\",\"ts\":$date,\"u\":{\"_id\":\"u1\",\"username\":\"bob\",\"name\":\"Bob Martin\"},\"_updatedAt\":$date,\"urls\":[],\"mentions\":[],\"channels\":[],\"md\":[{\"type\":\"PARAGRAPH\",\"value\":[{\"type\":\"PLAIN_TEXT\",\"value\":\"Salut, tu as vu la \"},{\"type\":\"BOLD\",\"value\":[{\"type\":\"PLAIN_TEXT\",\"value\":\"nouvelle page\"}]},{\"type\":\"PLAIN_TEXT\",\"value\":\" ? Le lien : \"},{\"type\":\"LINK\",\"value\":{\"src\":{\"type\":\"PLAIN_TEXT\",\"value\":\"https://example.com/page?id=12\"},\"label\":[{\"type\":\"PLAIN_TEXT\",\"value\":\"https://example.com/page?id=12\"}]}},{\"type\":\"PLAIN_TEXT\",\"value\":\" et \"},{\"type\":\"INLINE_CODE\",\"value\":{\"type\":\"PLAIN_TEXT\",\"value\":\"du code\"}},{\"type\":\"PLAIN_TEXT\",\"value\":\" au milieu.\"}]}],\"reactions\":{\":tada:\":{\"usernames\":[\"alice\",\"chloe\"]}}}"
+}
+
+priv const ISO: str = "\"2026-12-25T10:00:00.000Z\""
+
+/// One message from the realtime link, from its text to the news.
+pub fn bench_read_event(mut b: std.perf.Bencher) -> u64 {
+    let frame = "{\"msg\":\"changed\",\"collection\":\"stream-room-messages\",\"id\":\"id\",\"fields\":{\"eventName\":\"__my_messages__\",\"args\":[${message_json("m1", "{\"$$date\":1766656800000}")},{\"roomParticipant\":true,\"roomType\":\"c\",\"roomName\":\"general\"}]}}"
+    let n: u64 = 0
+    while b.step() {
+        if rocketchat.ddp.parse(frame) is .Event { stream, key, args } { n += rocketchat.link.news(stream, key, args, "alice").len() }
+    }
+    assert n > 0
+    frame.len()
+}
+
+/// A page of 50 messages, from its text to the news.
+pub fn bench_read_page(mut b: std.perf.Bencher) -> u64 {
+    let body = "{\"messages\":["
+    for i in 0..50 { if i > 0 { body.push(",") }; body.push(message_json("m$i", ISO)) }
+    body.push("],\"success\":true}")
+    let n: u64 = 0
+    while b.step() {
+        let v = std.json.Value.parse(body) catch { std.json.Bad { .. } => std.json.Value.Null }
+        for news in rocketchat.rest.news(.Page { room: "GENERAL", kind: .Channel, before: 0 }, v, std.json.Value.Null, "alice") { if news is .Page { messages, .. } { n += messages.len() } }
+    }
+    assert n > 0
+    body.len()
+}
+
+/// The two answers that make the list of 1000 rooms, from their text to the news.
+pub fn bench_read_rooms(mut b: std.perf.Bencher) -> u64 {
+    let seats = "{\"update\":["
+    let places = "{\"update\":["
+    for i in 0..HUGE_ROOMS {
+        if i > 0 { seats.push(","); places.push(",") }
+        seats.push("{\"_id\":\"s$i\",\"rid\":\"r$i\",\"name\":\"salon-$i\",\"fname\":\"Salon $i\",\"t\":\"c\",\"u\":{\"_id\":\"alice\",\"username\":\"alice\",\"name\":\"Alice\"},\"open\":true,\"alert\":false,\"unread\":0,\"userMentions\":0,\"groupMentions\":0,\"ts\":$ISO,\"ls\":$ISO,\"lr\":$ISO,\"_updatedAt\":$ISO,\"roles\":[\"owner\"],\"tunread\":[],\"tunreadUser\":[],\"tunreadGroup\":[]}")
+        places.push("{\"_id\":\"r$i\",\"name\":\"salon-$i\",\"fname\":\"Salon $i\",\"t\":\"c\",\"msgs\":1234,\"usersCount\":42,\"u\":{\"_id\":\"alice\",\"username\":\"alice\",\"name\":\"Alice\"},\"ts\":$ISO,\"ro\":false,\"default\":false,\"sysMes\":true,\"_updatedAt\":$ISO,\"lm\":$ISO,\"topic\":\"Le sujet du salon\",\"lastMessage\":${message_json("l$i", ISO)}}")
+    }
+    seats.push("],\"remove\":[],\"success\":true}")
+    places.push("],\"remove\":[],\"success\":true}")
+    let n: u64 = 0
+    while b.step() {
+        let v = std.json.Value.parse(seats) catch { std.json.Bad { .. } => std.json.Value.Null }
+        let more = std.json.Value.parse(places) catch { std.json.Bad { .. } => std.json.Value.Null }
+        for news in rocketchat.rest.news(.Rooms, v, more, "alice") { if news is .Rooms { seats: got, places: also } { n += got.len() + also.len() } }
+    }
+    assert n > 0
+    seats.len() + places.len()
 }

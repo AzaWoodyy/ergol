@@ -1,0 +1,176 @@
+/// Times what a person waits for, against the lab: alice's link, REST lanes and state run as in the app, and each piece of
+/// news prints how long after the click it came. Then each call goes out once more by itself, to tell the server's part
+/// (the answer's wait) from the client's (reading its JSON).
+///   blood build rocketchat.pace.main -o build/pace && USER_PASSWORD=… ./build/pace
+/// It sends one message and deletes it. Some twenty calls, two for each endpoint at most. With PACE_QUICK set it stops
+/// after the room, and PACE_SERVER names another address of the lab, such as that of `lab/slow.mjs`.
+namespace rocketchat.pace
+
+priv const LAB: str = "http://localhost:3300"
+priv const ROOM: str = "equipe-web"
+priv const OTHER: str = "general"
+
+@derive(std.Json) priv struct SignIn { user: str, password: str }
+@derive(std.Json) priv struct SignedIn { userId: str, authToken: str }
+@derive(std.Json) priv struct SignInReply { data: SignedIn }
+
+priv fn sign_in(session: rocketchat.web.Obj, server: str, user: str, password: str, number: u64) -> Option<rocketchat.desk.Account> needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Stdio } {
+    let body = std.json.encode(SignIn { user: user.clone(), password: password.clone() })
+    let r = rocketchat.web.fetch(session, rocketchat.web.Request { method: "POST", url: "$server/api/v1/login", headers: [("Content-Type", "application/json")], body: std.bytes.of_str(body) }) { true } catch { e => { std.sys.Stdio.eprintln("${user}: ${e.why()}"); return .None } }
+    let got = std.json.decode<SignInReply>(std.text.from_utf8_lossy(r.body)) catch { std.json.Bad { .. } => return .None }
+    .Some(rocketchat.desk.Account { number, server: server.clone(), user: got.data.userId, token: got.data.authToken })
+}
+
+priv fn name(n: rocketchat.store.News) -> str {
+    match n {
+        .Live => "Live", .Connecting => "Connecting", .Offline { .. } => "Offline", .SignedOut { .. } => "SignedOut", .Me { .. } => "Me", .Rooms { .. } => "Rooms"
+        .Presences { .. } => "Presences", .People { .. } => "People", .Shelved { .. } => "Shelved", .Anyone { .. } => "Anyone", .Ready { .. } => "Ready", .Seat { .. } => "Seat"
+        .Place { .. } => "Place", .RoomGone { .. } => "RoomGone", .Page { .. } => "Page", .Synced { .. } => "Synced", .Thread { .. } => "Thread", .Message { .. } => "Message"
+        .Removed { .. } => "Removed", .Typing { .. } => "Typing", .Alert { .. } => "Alert", .Picture { .. } => "Picture", .Saved { .. } => "Saved", .Uploaded { .. } => "Uploaded"
+        .Refused { .. } => "Refused", .Paused { .. } => "Paused"
+    }
+}
+
+/// Microseconds as milliseconds with one decimal.
+priv fn ms(us: u64) -> str { "${us / 1000}.${us % 1000 / 100}" }
+
+priv struct Run { account: rocketchat.desk.Account, store: rocketchat.store.Store }
+
+/// The channels of one server, as `main.blood` has them.
+priv struct Wires { news: std.sync.Channel<rocketchat.desk.Told>, reads: std.sync.Channel<rocketchat.rest.Task>, writes: std.sync.Channel<rocketchat.rest.Task>, orders: std.sync.Channel<rocketchat.link.Order> }
+
+/// Moves news into the state and its wishes out until `done`, and prints when each piece of news came after `from`, and
+/// how long the state took for it. Each job takes the lane that `send_out` of `main.blood` gives it.
+priv fn pump(mut b: Run, what: str, from: u64, w: Wires, secs: u64, done: rocketchat.model.Screen -> bool) -> bool needs { std.sys.Clock, std.sys.Stdio } {
+    let until = std.sys.Clock.now() + secs * 1_000_000_000
+    loop {
+        for job in std.mem.take(mut b.store.jobs) {
+            let task = rocketchat.rest.Task { account: b.account.clone(), job: job.clone() }
+            let _ = if rocketchat.rest.is_deed(job) { w.writes.send(task) } else { w.reads.send(task) }
+        }
+        for order in std.mem.take(mut b.store.orders) { let _ = w.orders.send(.Do { order: order.clone() }) }
+        if done(b.store.screen) { std.sys.Stdio.eprintln("$what: done at ${ms((std.sys.Clock.now() - from) / 1000)} ms"); return true }
+        let now = std.sys.Clock.now()
+        if now >= until { return false }
+        if w.news.recv_timeout(until - now) is .Ok(told) {
+            let came = std.sys.Clock.now()
+            let kind = name(told.news)
+            if told.news is .Refused { why, .. } { std.sys.Stdio.eprintln("      refused: $why") }
+            if told.number == b.account.number { b.store.hear(told.news.clone(), rocketchat.desk.now()) }
+            std.sys.Stdio.eprintln("  $what +${ms((came - from) / 1000)} ms  $kind  (state ${(std.sys.Clock.now() - came) / 1000} us)")
+        }
+    }
+}
+
+/// One call by itself: how long its answer took, what it weighs, and how long reading it takes.
+priv fn alone(session: rocketchat.web.Obj, a: rocketchat.desk.Account, job: rocketchat.store.Job, endpoint: str = "") needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.sys.Stdio } {
+    let c = if endpoint.is_empty() { rocketchat.rest.call(job) } else { rocketchat.rest.Call { endpoint: endpoint.clone() } }
+    let url = "${a.server}/api/v1/${c.endpoint}${if c.query.is_empty() { "" } else { "?" }}${c.query}"
+    let t0 = std.sys.Clock.now()
+    let r = rocketchat.web.fetch(session, rocketchat.web.Request { url, headers: [("X-User-Id", a.user.clone()), ("X-Auth-Token", a.token.clone())] }) { true } catch { e => { std.sys.Stdio.eprintln("  ${c.endpoint}: ${e.why()}"); return } }
+    let t1 = std.sys.Clock.now()
+    let size = r.body.len()
+    let body = std.text.from_utf8(r.body) catch { std.Malformed { .. } => { std.sys.Stdio.eprintln("  ${c.endpoint}: the answer is not text"); return } }
+    let t2 = std.sys.Clock.now()
+    let v = std.json.Value.parse(body) catch { std.json.Bad { .. } => std.json.Value.Null }
+    let t3 = std.sys.Clock.now()
+    let n = rocketchat.rest.news(job, v, v, a.user).len()
+    let t4 = std.sys.Clock.now()
+    std.sys.Stdio.eprintln("  ${c.endpoint}: status ${r.status}, answer after ${ms((t1 - t0) / 1000)} ms, $size bytes, utf8 ${(t2 - t1) / 1000} us, json ${(t3 - t2) / 1000} us, model ${(t4 - t3) / 1000} us ($n news)")
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, rocketchat.web.Cocoa, objc.BlockSys } {
+        let password = std.os.env("USER_PASSWORD") catch { _ => { std.sys.Stdio.eprintln("USER_PASSWORD is not set"); return 2 } }
+        let server = std.os.env("PACE_SERVER") ?? LAB
+        let quick = !(std.os.env("PACE_QUICK") ?? "").is_empty()
+        let .Some(session) = rocketchat.web.session() else { return 2 }
+        let .Some(alice) = sign_in(session, server, "alice", password, 1) else { std.sys.Stdio.eprintln("alice cannot sign in"); return 2 }
+        // A session of its own, so that the first call opens its connection as at a launch.
+        let .Some(fresh) = rocketchat.web.session() else { return 2 }
+        let w = Wires { news: std.sync.Channel.new<rocketchat.desk.Told>(0), reads: std.sync.Channel.new<rocketchat.rest.Task>(0), writes: std.sync.Channel.new<rocketchat.rest.Task>(0), orders: std.sync.Channel.new<rocketchat.link.Order>(0) }
+        let desk = rocketchat.desk.Desk { news: w.news.sink(), bell: -1 }
+        scope {
+            let linked = fork { rocketchat.link.run(fresh, w.orders, desk) }
+            let read = fork { rocketchat.rest.run(fresh, w.reads, desk) }
+            let written = fork { rocketchat.rest.run(fresh, w.writes, desk) }
+            let b = Run { account: alice.clone(), store: rocketchat.store.Store.new(server) }
+            let t = std.sys.Clock.now()
+            let _ = w.orders.send(.Start { account: alice.clone() })
+            let _ = pump(mut b, "launch", t, w, 15) { s => s.link is .Live && s.ready }
+            std.sys.Stdio.eprintln("rooms: ${b.store.screen.rooms.len()}")
+            let room = ""
+            for r in b.store.screen.rooms { if r.name == ROOM { room = r.id.clone() } }
+            // A click right when the rooms show: what else was asked at the launch is still on its way.
+            let click = std.sys.Clock.now()
+            b.store.ask(.OpenRoom { room: room.clone() }, rocketchat.desk.now(), "")
+            let _ = pump(mut b, "click at once", click, w, 10) { s => !s.timeline.loading && !s.timeline.messages.is_empty() }
+            std.sys.Stdio.eprintln("launch: its messages at ${ms((std.sys.Clock.now() - t) / 1000)} ms")
+            let _ = pump(mut b, "launch", t, w, 2) { _ => false }
+            std.sys.Stdio.eprintln("messages: ${b.store.screen.timeline.messages.len()}")
+            if !quick { rest_of(mut b, fresh, room, w) }
+            std.sync.Channel.close(w.reads)
+            std.sync.Channel.close(w.writes)
+            std.sync.Channel.close(w.orders)
+            linked.join_ok()
+            read.join_ok()
+            written.join_ok()
+        }
+        rocketchat.desk.Desk.close(move desk)
+        std.sync.Channel.close(w.news)
+        let Wires { news, reads, writes, orders } = w
+        std.sync.Channel.release(move news)
+        std.sync.Channel.release(move reads)
+        std.sync.Channel.release(move writes)
+        std.sync.Channel.release(move orders)
+        0
+    }
+}
+
+/// A room at rest, a thread, a search, a message sent and deleted, and then each call by itself.
+priv fn rest_of(mut b: Run, session: rocketchat.web.Obj, room: str, w: Wires) needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.sys.Stdio } {
+    let alice = b.account.clone()
+    let other = ""
+    for r in b.store.screen.rooms { if r.name == OTHER { other = r.id.clone() } }
+    let t = std.sys.Clock.now()
+    if !other.is_empty() {
+        b.store.ask(.OpenRoom { room: other.clone() }, rocketchat.desk.now(), "")
+        let _ = pump(mut b, "room", t, w, 10) { s => !s.timeline.loading && !s.timeline.messages.is_empty() }
+        let _ = pump(mut b, "room", t, w, 1) { _ => false }
+        t = std.sys.Clock.now()
+        b.store.ask(.OpenRoom { room: room.clone() }, rocketchat.desk.now(), "")
+        let _ = pump(mut b, "room again", t, w, 1) { s => !s.timeline.loading && !s.timeline.messages.is_empty() }
+    }
+    let root = ""
+    for m in b.store.screen.timeline.messages { if m.replies > 0 { root = m.id.clone() } }
+    if !root.is_empty() {
+        t = std.sys.Clock.now()
+        b.store.ask(.OpenThread { room: room.clone(), message: root.clone() }, rocketchat.desk.now(), "")
+        let _ = pump(mut b, "thread", t, w, 10) { s => !s.replies.loading }
+        std.sys.Stdio.eprintln("replies: ${b.store.screen.replies.messages.len()}")
+        b.store.ask(.CloseThread, rocketchat.desk.now(), "")
+    }
+    t = std.sys.Clock.now()
+    b.store.ask(.Search { room: room.clone(), text: "bonjour" }, rocketchat.desk.now(), "")
+    let _ = pump(mut b, "search", t, w, 10) { s => !s.shelved.loading }
+    std.sys.Stdio.eprintln("found: ${b.store.screen.shelved.messages.len()}")
+    b.store.ask(.OpenShelf { shelf: .Closed }, rocketchat.desk.now(), "")
+    let own = "pace${rocketchat.desk.now()}"
+    t = std.sys.Clock.now()
+    b.store.ask(.Send { room: room.clone(), thread: "", text: "pace: a measure, deleted at once", quote: "" }, rocketchat.desk.now(), own)
+    let _ = pump(mut b, "send", t, w, 10) { s => s.timeline.messages.any({ m => m.id == own && m.delivery is .Sent }) }
+    t = std.sys.Clock.now()
+    b.store.ask(.Delete { room: room.clone(), message: own.clone() }, rocketchat.desk.now(), "")
+    let _ = pump(mut b, "delete", t, w, 10) { s => !s.timeline.messages.any({ m => m.id == own }) }
+
+    std.sys.Stdio.eprintln("each call by itself, on a connection that is open:")
+    let kind: rocketchat.model.RoomKind = .Channel
+    for r in b.store.screen.rooms { if r.id == room { kind = r.kind } }
+    alone(session, alice, .Me)
+    alone(session, alice, .Rooms, "rooms.get")
+    alone(session, alice, .Rooms)
+    alone(session, alice, .Presences)
+    alone(session, alice, .Page { room: room.clone(), kind, before: 0 })
+    alone(session, alice, .Search { room: room.clone(), text: "bonjour" })
+    if !root.is_empty() { alone(session, alice, .Thread { room: room.clone(), thread: root.clone() }) }
+}
