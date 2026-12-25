@@ -32,7 +32,7 @@ test "leaving a room removes it" {
 
 test "a presence comes as a number" {
     let all = heard("stream-notify-logged", "user-status", r#"[["u2","bob",3,"","Bob Durand",["user"]]]"#)
-    let .People { people } = all[0] else { assert false; return }
+    let .Presences { people } = all[0] else { assert false; return }
     assert people[0].presence == .Busy
 }
 

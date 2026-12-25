@@ -85,12 +85,21 @@ pub fn main() -> u8 {
             b.store.ask(.React { message: from_bob.clone(), emoji: ":tada:", on: true }, rocketchat.desk.now(), "")
             say(mut b, "alice's reaction shows", pump(mut b, news, tasks, orders, 5) { s => if find(s.timeline, from_bob) is .Some(m) { m.reactions.len() == 1 } else { false } })
 
+            let quoting = "quote$stamp"
+            b.store.ask(.Send { room: room.clone(), thread: "", text: "alice agrees", quote: from_bob.clone() }, rocketchat.desk.now(), quoting)
+            say(mut b, "alice's quote comes back as one", pump(mut b, news, tasks, orders, 5) { s => if find(s.timeline, quoting) is .Some(m) { m.delivery is .Sent && m.text == "alice agrees" && m.quotes.len() == 1 && m.quotes[0].text == "bob corrects" } else { false } })
+            b.store.ask(.Edit { room: room.clone(), message: quoting.clone(), text: "alice insists" }, rocketchat.desk.now(), "")
+            say(mut b, "and stays one through an edit", pump(mut b, news, tasks, orders, 5) { s => if find(s.timeline, quoting) is .Some(m) { m.text == "alice insists" && m.quotes.len() == 1 } else { false } })
+            b.store.ask(.Delete { room: room.clone(), message: quoting.clone() }, rocketchat.desk.now(), "")
+            b.store.ask(.FindPeople { room: room.clone(), text: "" }, rocketchat.desk.now(), "")
+            say(mut b, "the people of the room are known", pump(mut b, news, tasks, orders, 5) { s => s.people.any({ p => p.username == "bob" }) })
+
             b.store.ask(.OpenThread { room: room.clone(), message: from_bob.clone() }, rocketchat.desk.now(), "")
             let _ = bobs.send(rocketchat.rest.Task { account: bob.clone(), job: .Send { room: room.clone(), thread: from_bob.clone(), id: "re$stamp", text: "bob replies" } })
             say(mut b, "his reply comes in the thread only", pump(mut b, news, tasks, orders, 5) { s => find(s.replies, "re$stamp").is_some() && find(s.timeline, "re$stamp").is_none() })
 
             let own = "own$stamp"
-            b.store.ask(.Send { room: room.clone(), thread: "", text: "alice speaks" }, rocketchat.desk.now(), own)
+            b.store.ask(.Send { room: room.clone(), thread: "", text: "alice speaks", quote: "" }, rocketchat.desk.now(), own)
             let shown = if find(b.store.screen.timeline, own) is .Some(m) { m.delivery is .Sending } else { false }
             say(mut b, "alice's message shows at once", shown)
             say(mut b, "and then as sent", pump(mut b, news, tasks, orders, 5) { s => if find(s.timeline, own) is .Some(m) { m.delivery is .Sent } else { false } })

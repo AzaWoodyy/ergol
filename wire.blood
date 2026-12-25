@@ -141,7 +141,7 @@ priv fn quote(v: std.json.Value) -> Option<rocketchat.model.Quote> {
     if !has(v, "message_link") { return .None }
     let said = text(v, "text")
     let inner = each(v, "attachments", attachment)
-    .Some(rocketchat.model.Quote { author: text(v, "author_name"), text: if said.is_empty() && inner.len() > 0 { inner[0].title.clone() } else { said } })
+    .Some(rocketchat.model.Quote { author: text(v, "author_name"), text: if said.is_empty() && inner.len() > 0 { inner[0].title.clone() } else { said }, link: text(v, "message_link") })
 }
 
 priv fn reactions(v: std.json.Value) -> Vec<rocketchat.model.Reaction> {
@@ -199,7 +199,7 @@ pub fn places(v: std.json.Value) -> Vec<Place> { each(v, "update", place) }
 /// The `_id` of each entry of the list `v.key`.
 pub fn ids(v: std.json.Value, key: str) -> Vec<str> { each(v, key) { e => .Some(text(e, "_id")) } }
 
-pub fn people(v: std.json.Value) -> Vec<rocketchat.model.Person> { each(v, "users") { u => .Some(person(u)) } }
+pub fn people(v: std.json.Value, key: str) -> Vec<rocketchat.model.Person> { each(v, key) { u => .Some(person(u)) } }
 
 priv fn item(v: std.json.Value, i: u64) -> str { if v.at_view(i) is .Some(f) { f.as_str() ?? "" } else { "" } }
 

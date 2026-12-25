@@ -46,7 +46,7 @@ pub fn news(stream: str, key: str, args: Vec<std.json.Value>, me: str) -> Vec<ro
                 out.push(.Typing { room, username: args[0].as_str() ?? "", on })
             }
         }
-        "stream-notify-logged" => if key == "user-status" && rocketchat.wire.status_change(args[0]) is .Some(p) { out.push(.People { people: [p] }) }
+        "stream-notify-logged" => if key == "user-status" && rocketchat.wire.status_change(args[0]) is .Some(p) { out.push(.Presences { people: [p] }) }
         _ => {}
     }
     out

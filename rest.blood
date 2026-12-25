@@ -8,6 +8,8 @@ pub struct Task { account: rocketchat.desk.Account, job: rocketchat.store.Job }
 pub struct Call { endpoint: str, query: str = "", body: str = "" }
 
 pub const PAGE: u64 = 50
+/// The most the server gives at once.
+pub const PEOPLE: u64 = 100
 priv const PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 5_000, headers_ms: 15_000, total_ms: 30_000, idle_ms: 10_000 }
 
 priv fn quoted(s: str) -> str { std.json.encode(s) }
@@ -27,7 +29,8 @@ pub fn call(job: rocketchat.store.Job) -> Call {
     match job {
         .Me => Call { endpoint: "me" }
         .Rooms => Call { endpoint: "subscriptions.get" }
-        .People => Call { endpoint: "users.presence" }
+        .Presences => Call { endpoint: "users.presence" }
+        .People { room, kind, text } => Call { endpoint: "${family(kind)}.members", query: "roomId=${param(room)}&count=$PEOPLE${if text.is_empty() { "" } else { "&filter=${param(text)}" }}" }
         .Page { room, kind, before } => {
             // The server leaves out `latest` itself. One more millisecond keeps a message of the same instant, and the one already here comes twice.
             let until = if before > 0 { "&latest=${date(before + 1)}" } else { "" }
@@ -55,7 +58,11 @@ pub fn news(job: rocketchat.store.Job, v: std.json.Value, more: std.json.Value, 
     match job {
         .Me => out.push(.Me { person: rocketchat.wire.person(v) })
         .Rooms => out.push(.Rooms { seats: rocketchat.wire.seats(v), places: rocketchat.wire.places(more) })
-        .People => out.push(.People { people: rocketchat.wire.people(v) })
+        .Presences => out.push(.Presences { people: rocketchat.wire.people(v, "users") })
+        .People { room, text, .. } => {
+            let people = rocketchat.wire.people(v, "members")
+            out.push(.People { room: room.clone(), all: text.is_empty() && people.len() < PEOPLE, people })
+        }
         .Page { room, .. } => {
             let messages = rocketchat.wire.messages(v, "messages", me)
             let full = messages.len() >= PAGE

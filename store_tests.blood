@@ -49,7 +49,7 @@ test "favourites come first, then channels, groups and direct messages, the late
 
 test "a sent message shows at once and the server's copy replaces it" {
     let s = ready()
-    s.ask(.Send { room: "a", thread: "", text: " hello " }, 5, "mine")
+    s.ask(.Send { room: "a", thread: "", text: " hello ", quote: "" }, 5, "mine")
     assert ids(s.screen.timeline) == "m1 m2 mine"
     assert s.screen.timeline.messages[2].delivery == .Sending
     assert s.jobs == [Job.Send { room: "a", thread: "", id: "mine", text: "hello" }]
@@ -60,7 +60,7 @@ test "a sent message shows at once and the server's copy replaces it" {
 
 test "a failed message can be sent again or dropped" {
     let s = ready()
-    s.ask(.Send { room: "a", thread: "", text: "hello" }, 5, "mine")
+    s.ask(.Send { room: "a", thread: "", text: "hello", quote: "" }, 5, "mine")
     let job = s.jobs[0].clone()
     s.hear(.Refused { job: job.clone(), why: "no" }, 0)
     assert s.screen.timeline.messages[2].delivery == .Failed
@@ -75,7 +75,7 @@ test "a failed message can be sent again or dropped" {
 
 test "a message that fails while another room is open is still there on the way back" {
     let s = ready()
-    s.ask(.Send { room: "a", thread: "", text: "hello" }, 5, "mine")
+    s.ask(.Send { room: "a", thread: "", text: "hello", quote: "" }, 5, "mine")
     s.ask(.OpenRoom { room: "b" }, 0, "")
     s.hear(.Refused { job: .Send { room: "a", thread: "", id: "mine", text: "hello" }, why: "no" }, 0)
     s.ask(.OpenRoom { room: "a" }, 0, "")
@@ -115,7 +115,7 @@ test "after a cut, the open room catches up from before the cut, whatever comes 
     s.hear(.Offline { why: "" }, 0)
     s.hear(.Message { message: msg("m9", 900_000) }, 0)
     s.hear(.Live, 0)
-    assert s.jobs == [Job.Me, Job.Rooms, Job.People, Job.Sync { room: "a", since: 190_000 }]
+    assert s.jobs == [Job.Me, Job.Rooms, Job.Presences, Job.Sync { room: "a", since: 190_000 }]
     s.hear(.Synced { room: "a", messages: [msg("m3", 300_000)], removed: ["m1"] }, 0)
     assert ids(s.screen.timeline) == "m2 m3 m9"
 }
@@ -192,4 +192,36 @@ test "trying again after a failed catch-up asks for what was missed" {
     s.jobs = []
     s.ask(.LoadOlder { room: "a" }, 0, "")
     assert s.jobs == [job]
+}
+
+test "a quote shows at once, goes out as a link, and stays through an edit" {
+    let s = ready()
+    s.ask(.Send { room: "a", thread: "", text: "yes", quote: "m1" }, 5, "mine")
+    let sent = s.screen.timeline.messages[2].clone()
+    assert sent.text == "yes"
+    assert sent.quotes[0].text == "m1"
+    let whole = "[ ](http://localhost:3300/channel/a?msg=m1) yes"
+    assert s.jobs == [Job.Send { room: "a", thread: "", id: "mine", text: whole.clone() }]
+    s.hear(.Refused { job: s.jobs[0].clone(), why: "no" }, 0)
+    s.jobs = []
+    s.ask(.Retry { room: "a", message: "mine" }, 6, "")
+    assert s.jobs == [Job.Send { room: "a", thread: "", id: "mine", text: whole }]
+    s.jobs = []
+    s.ask(.Edit { room: "a", message: "mine", text: "no" }, 7, "")
+    assert s.jobs == [Job.Edit { room: "a", message: "mine", text: "[ ](http://localhost:3300/channel/a?msg=m1) no" }]
+}
+
+test "the people of a room are asked for once, and those of a big one again by their first letters" {
+    let s = ready()
+    let person = rocketchat.model.Person { id: "u3", username: "chloe", name: "Chloé" }
+    s.ask(.FindPeople { room: "a", text: "c" }, 0, "")
+    s.ask(.FindPeople { room: "a", text: "chl" }, 0, "")
+    s.ask(.FindPeople { room: "a", text: "chlo" }, 0, "")
+    assert s.jobs == [Job.People { room: "a", kind: .Channel, text: "" }, Job.People { room: "a", kind: .Channel, text: "ch" }]
+    s.hear(.People { room: "a", people: [person], all: true }, 0)
+    s.ask(.FindPeople { room: "a", text: "zo" }, 0, "")
+    assert s.jobs.len() == 2
+    assert s.screen.people.len() == 1
+    s.ask(.OpenRoom { room: "b" }, 0, "")
+    assert s.screen.people.is_empty()
 }

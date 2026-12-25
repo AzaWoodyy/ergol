@@ -39,3 +39,12 @@ test "a question that waits is asked once, but every message sent goes out" {
     }
     assert due.len() == 3
 }
+
+test "the people of a room come a hundred at a time" {
+    let v = read(r#"{"members":[{"_id":"u1","username":"al","name":"Al"}],"total":1}"#)
+    assert news(.People { room: "r1", kind: .Private, text: "" }, v, .Null, "u1")[0] is .People { all: true, .. }
+    assert news(.People { room: "r1", kind: .Private, text: "al" }, v, .Null, "u1")[0] is .People { all: false, .. }
+    let c = call(.People { room: "r1", kind: .Private, text: "é&" })
+    assert c.endpoint == "groups.members"
+    assert c.query == "roomId=r1&count=100&filter=%C3%A9%26"
+}

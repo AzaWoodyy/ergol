@@ -9,7 +9,7 @@ pub enum Job {
     Me
     Rooms
     /// Who is online.
-    People
+    Presences
     Page { room: str, kind: rocketchat.model.RoomKind, before: i64 }
     /// What changed in a room since a time, after the link was down.
     Sync { room: str, since: i64 }
@@ -19,6 +19,8 @@ pub enum Job {
     Edit { room: str, message: str, text: str }
     Delete { room: str, message: str }
     React { message: str, emoji: str, on: bool }
+    /// The people of a room whose name holds `text`.
+    People { room: str, kind: rocketchat.model.RoomKind, text: str }
 }
 
 /// Something for the realtime link to do.
@@ -39,7 +41,9 @@ pub enum News {
     SignedOut { why: str }
     Me { person: rocketchat.model.Person }
     Rooms { seats: Vec<rocketchat.wire.Seat>, places: Vec<rocketchat.wire.Place> }
-    People { people: Vec<rocketchat.model.Person> }
+    Presences { people: Vec<rocketchat.model.Person> }
+    /// `all` when the room has no others.
+    People { room: str, people: Vec<rocketchat.model.Person>, all: bool }
     Seat { seat: rocketchat.wire.Seat }
     Place { place: rocketchat.wire.Place }
     RoomGone { room: str }
@@ -88,6 +92,9 @@ pub struct Store {
     /// Our own messages the server has not confirmed. They outlive a closed room or thread.
     priv unsent: Vec<rocketchat.model.Message> = []
     priv signs: Vec<Sign> = []
+    /// What [[Job.People]] was asked for in the open room, and whether it told them all.
+    priv sought: Vec<str> = []
+    priv met_all: bool = false
 }
 
 pub fn Store.new(server: str) -> Store { Store { screen: rocketchat.model.Screen { server: server.clone(), link: .Connecting } } }
@@ -204,6 +211,9 @@ priv fn open(mut s: Store, room: str) {
     s.screen.read_to = if seat.unread > 0 || seat.alert { seat.seen_at } else { 0 }
     s.screen.thread = ""
     s.screen.replies = rocketchat.model.Timeline {}
+    s.screen.people = []
+    s.sought = []
+    s.met_all = false
     let k = s.kept.remove(room) ?? Kept {}
     s.screen.timeline = k.timeline
     s.since = k.since
@@ -221,6 +231,38 @@ priv fn mark(mut s: Store, id: str, delivery: rocketchat.model.Delivery) -> Opti
     .Some(s.unsent[i].clone())
 }
 
+/// A message of the open room or thread.
+priv fn find(s: Store, id: str) -> Option<rocketchat.model.Message> {
+    if index_of(s.screen.timeline, id) is .Some(i) { return .Some(s.screen.timeline.messages[i].clone()) }
+    if index_of(s.screen.replies, id) is .Some(i) { return .Some(s.screen.replies.messages[i].clone()) }
+    .None
+}
+
+/// What the server gets for `text`: it reads a quote from an empty link in front.
+priv fn with_quotes(quotes: Vec<rocketchat.model.Quote>, text: str) -> str {
+    let out = ""
+    for q in quotes { if !q.link.is_empty() { out.push("[ ](${q.link}) ") } }
+    out.push(text)
+    out
+}
+
+/// The quote of the message `id`, or none when it is not here.
+priv fn quotes_of(s: Store, id: str) -> Vec<rocketchat.model.Quote> {
+    let .Some(m) = find(s, id) else { return [] }
+    let .Some(seat) = s.seats.get_view(m.room) else { return [] }
+    let path = match seat.kind { .Channel => "channel", .Private => "group", .Direct => "direct" }
+    [rocketchat.model.Quote { author: m.author.name.clone(), text: if m.text.is_empty() { rocketchat.wire.summary(m) } else { m.text.clone() }, link: "${s.screen.server}/$path/${m.room}?msg=${m.id}" }]
+}
+
+/// Asks for the people of the open room, and for those of a big room again by the first two letters.
+priv fn find_people(mut s: Store, text: str) {
+    let .Some(seat) = s.seats.lookup(s.screen.room) else { return }
+    let wanted = if s.sought.is_empty() { "" } else { text[0..text.floor_char_boundary(std.num.min(text.len(), 2))].lower() }
+    if s.met_all || s.sought.contains(wanted) { return }
+    s.sought.push(wanted.clone())
+    s.jobs.push(.People { room: seat.room.clone(), kind: seat.kind, text: wanted })
+}
+
 /// `now` is in Unix milliseconds, and `id` names a message that this intent may create.
 pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: str) {
     match intent {
@@ -232,29 +274,34 @@ pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: st
             else if t.more || t.broken { load(mut s, if t.messages.is_empty() { 0 } else { t.messages[0].at }) }
         }
         .MarkRead { room } => if room == s.screen.room { read(mut s) }
-        .Send { room, thread, text } => {
+        .Send { room, thread, text, quote } => {
             let words = text.trim()
             if words.is_empty() { return }
             let t = if thread.is_empty() { s.screen.timeline } else { s.screen.replies }
             // Below everything, also when this Mac's clock is behind the server's.
             let last: i64 = if t.messages.is_empty() { 0 } else { t.messages[t.messages.len() - 1].at + 1 }
+            let quotes = quotes_of(s, quote)
+            let whole = with_quotes(quotes, words)
             s.unsent.push(rocketchat.model.Message {
                 id: id.clone(), room: room.clone(), author: s.screen.me.clone(), text: words.clone(), at: std.num.max(now, last)
-                thread: thread.clone(), in_room: thread.is_empty(), delivery: .Sending
+                thread: thread.clone(), in_room: thread.is_empty(), quotes, delivery: .Sending
             })
             show_unsent(mut s)
-            s.jobs.push(.Send { room: room.clone(), thread: thread.clone(), id: id.clone(), text: words })
+            s.jobs.push(.Send { room: room.clone(), thread: thread.clone(), id: id.clone(), text: whole })
             s.screen.read_to = 0
         }
         .Retry { message, .. } => if mark(mut s, message, .Sending) is .Some(m) {
-            s.jobs.push(.Send { room: m.room.clone(), thread: m.thread.clone(), id: m.id.clone(), text: m.text.clone() })
+            s.jobs.push(.Send { room: m.room.clone(), thread: m.thread.clone(), id: m.id.clone(), text: with_quotes(m.quotes, m.text) })
         }
         .Discard { message, .. } => if mark(mut s, message, .Failed) is .Some(m) {
             s.unsent.retain { o => o.id != m.id }
             forget(mut s, m.room, m.id)
         }
         // The answers to these three come as events, so the window never shows what the server refused.
-        .Edit { room, message, text } => if !text.trim().is_empty() { s.jobs.push(.Edit { room: room.clone(), message: message.clone(), text: text.trim() }) }
+        .Edit { room, message, text } => if !text.trim().is_empty() {
+            let quotes: Vec<rocketchat.model.Quote> = if find(s, message) is .Some(m) { m.quotes.clone() } else { [] }
+            s.jobs.push(.Edit { room: room.clone(), message: message.clone(), text: with_quotes(quotes, text.trim()) })
+        }
         .Delete { room, message } => s.jobs.push(.Delete { room: room.clone(), message: message.clone() })
         .React { message, emoji, on } => s.jobs.push(.React { message: message.clone(), emoji: emoji.clone(), on })
         .OpenThread { room, message } => {
@@ -267,6 +314,7 @@ pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: st
         .CloseThread => { s.screen.thread = ""; s.screen.replies = rocketchat.model.Timeline {} }
         .Search { .. } | .StartDirect { .. } => {}
         .Typing { room, on } => s.orders.push(.Typing { room: room.clone(), username: s.screen.me.username.clone(), on })
+        .FindPeople { room, text } => if room == s.screen.room { find_people(mut s, text) }
         .DismissNotice => s.screen.notice = ""
     }
 }
@@ -311,7 +359,7 @@ priv fn refused(mut s: Store, job: Job, why: str) {
         .Edit { .. } => s.screen.notice = "The message was not changed: $why"
         .React { .. } => s.screen.notice = "The reaction was refused: $why"
         .Delete { .. } => s.screen.notice = "The message was not deleted: $why"
-        .Me | .Read { .. } | .People => {}
+        .Me | .Read { .. } | .Presences | .People { .. } => {}
     }
 }
 
@@ -336,7 +384,7 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             s.screen.link = .Live
             s.jobs.push(.Me)
             s.jobs.push(.Rooms)
-            s.jobs.push(.People)
+            s.jobs.push(.Presences)
             if s.screen.room.is_empty() { return }
             watch(mut s)
             catch_up(mut s)
@@ -351,7 +399,15 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
             s.screen.ready = true
             arrange(mut s)
         }
-        .People { people } => {
+        .People { room, people, all } => {
+            if room != s.screen.room { return }
+            if all { s.met_all = true }
+            for p in move people {
+                s.screen.people.retain { o => o.id != p.id }
+                s.screen.people.push(p)
+            }
+        }
+        .Presences { people } => {
             for p in people {
                 s.presences.insert(p.id.clone(), p.presence)
                 if p.id == s.screen.me.id { s.screen.me.presence = p.presence }
