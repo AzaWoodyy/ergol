@@ -1,6 +1,6 @@
 # Benchmark
 
-Our app next to Rocket.Chat's own desktop app, by the method of Systol's benchmark. The chart is [docs/benchmark.png](../docs/benchmark.png). `results/` holds every run it uses, one line each. The first line of a file says when it was measured and with which versions.
+Ergol next to Rocket.Chat's own desktop app, by the method of Systol's benchmark. The chart is [docs/benchmark.png](../docs/benchmark.png). `results/` holds every run it uses, one line each. The first line of a file says when it was measured and with which versions.
 
 | Metric | What it is |
 |---|---|
@@ -9,6 +9,7 @@ Our app next to Rocket.Chat's own desktop app, by the method of Systol's benchma
 | Processor time to open | Spent in the first 10 seconds |
 | Memory after opening | 10 seconds after the start |
 | Idle, busy | Over 30 seconds, 30 seconds after the start, window in sight. Busy: one message a second arrives in the open room |
+| Power, busy | The energy macOS counts for the processor work of the app (`ri_energy_nj`), without the graphics chip and the screen |
 
 Every number covers all the processes of the app. 100 % of the processor is one core. `bench.swift` reads the counters macOS keeps for each process and the place of the windows, no pixels and no titles. The apps run one at a time, and each round starts with another one. Both are signed in as alice on the lab, open the room `bench` by themselves, and have a window of 1280 by 800.
 
@@ -35,7 +36,7 @@ node --env-file=$LAB lab.mjs official 43222
 Then measure, and clean up:
 
 ```sh
-for what in 'launches 8' 'idle 3' 'busy 3'; do ./run.sh ${=what} new.txt Ours=./ours.sh Rocket.Chat=./rocketchat.sh; done
+for what in 'launches 8' 'idle 3' 'busy 6'; do ./run.sh ${=what} new.txt Ergol=./ours.sh Rocket.Chat=./rocketchat.sh; done
 python3 report.py results chart.html                    # prints the table and draws the chart
 node --env-file=$LAB lab.mjs drop ergol-bench      # the room and the keychain entry
 ```
@@ -43,3 +44,5 @@ node --env-file=$LAB lab.mjs drop ergol-bench      # the room and the keychain e
 `docs/benchmark.png` is a picture of `chart.html`, 760 points wide at twice the size.
 
 A run counts only with `covered=0.00`, and a busy one only with a `slowest_ms` well under a second.
+
+An earlier busy series gave Ergol 1.4 %. It could not be repeated, not even with the same build, so it was thrown away. Each message starts about 75 frames of motion, and this is what a busy run measures: look at the window during one, the messages must come in and glide.
