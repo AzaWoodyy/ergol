@@ -1,0 +1,208 @@
+/// The JSON of Rocket.Chat, REST and realtime alike, read into the values of the model. No I/O here.
+/// A field that is missing or of another type counts as empty: one odd message must not hide a room.
+namespace rocketchat.wire
+
+/// What a person has in a room: counters, favourite, read mark. The server calls it a subscription.
+@derive(Eq, Show)
+pub struct Seat {
+    pub room: str
+    pub kind: rocketchat.model.RoomKind
+    pub name: str
+    /// Hidden rooms stay subscribed.
+    pub open: bool = true
+    pub unread: u64 = 0
+    pub mentions: u64 = 0
+    pub favorite: bool = false
+    pub muted: bool = false
+    pub alert: bool = false
+    pub seen_at: i64 = 0
+}
+
+/// The room itself, the same for everyone in it.
+@derive(Eq, Show)
+pub struct Place {
+    pub room: str
+    pub topic: str = ""
+    pub read_only: bool = false
+    pub members: Vec<str> = []
+    pub last_at: i64 = 0
+    pub last_text: str = ""
+}
+
+pub fn text(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(f) { f.as_str() ?? "" } else { "" } }
+
+pub fn flag(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(f) { f.as_bool() ?? false } else { false } }
+
+priv fn count(v: std.json.Value, key: str) -> u64 { if v.get_view(key) is .Some(f) { f.as_u64() ?? 0 } else { 0 } }
+
+priv fn has(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(f) { !f.is_null() } else { false } }
+
+/// Unix milliseconds. REST writes a date as text, the realtime link as `{"$date": ms}`.
+pub fn time(v: std.json.Value, key: str) -> i64 {
+    let .Some(f) = v.get_view(key) else { return 0 }
+    if f.as_str_view() is .Some(iso) { return (std.time.parse_rfc3339(iso) catch { std.Malformed { .. } => return 0 }).ns / 1_000_000 }
+    if f.get_view("$$date") is .Some(ms) { ms.as_i64() ?? 0 } else { f.as_i64() ?? 0 }
+}
+
+/// Reads each entry of the list `v.key` with `read`, and leaves out those it refuses.
+priv fn each<T>(v: std.json.Value, key: str, read: std.json.Value -> Option<T>) -> Vec<T> {
+    let out: Vec<T> = []
+    let .Some(list) = v.get_view(key) else { return out }
+    for i in 0..list.len() {
+        if list.at_view(i) is .Some(entry) { if read(entry) is .Some(got) { out.push(got) } }
+    }
+    out
+}
+
+pub fn person(v: std.json.Value) -> rocketchat.model.Person {
+    let username = text(v, "username")
+    let name = text(v, "name")
+    rocketchat.model.Person { id: text(v, "_id"), username: username.clone(), name: if name.is_empty() { username } else { name }, presence: presence(text(v, "status")) }
+}
+
+pub fn presence(word: str) -> rocketchat.model.Presence { match word { "online" => .Online, "away" => .Away, "busy" => .Busy, _ => .Offline } }
+
+/// `.None` for kinds the client does not show, such as livechat.
+priv fn kind(word: str) -> Option<rocketchat.model.RoomKind> { match word { "c" => .Some(.Channel), "p" => .Some(.Private), "d" => .Some(.Direct), _ => .None } }
+
+pub fn seat(v: std.json.Value) -> Option<Seat> {
+    let .Some(kind) = kind(text(v, "t")) else { return .None }
+    let room = text(v, "rid")
+    if room.is_empty() { return .None }
+    let label = text(v, "fname")
+    .Some(Seat {
+        room, kind, name: if label.is_empty() { text(v, "name") } else { label }
+        open: !has(v, "open") || flag(v, "open")
+        unread: count(v, "unread"), mentions: count(v, "userMentions") + count(v, "groupMentions")
+        favorite: flag(v, "f"), muted: flag(v, "disableNotifications"), alert: flag(v, "alert"), seen_at: time(v, "ls")
+    })
+}
+
+pub fn place(v: std.json.Value) -> Option<Place> {
+    let room = text(v, "_id")
+    if room.is_empty() { return .None }
+    let last = if v.get_view("lastMessage") is .Some(m) { message(m) } else { Option<rocketchat.model.Message>.None }
+    .Some(Place {
+        room, topic: text(v, "topic"), read_only: flag(v, "ro"), members: each(v, "uids") { id => id.as_str() }, last_at: time(v, "lm")
+        last_text: if last is .Some(m) { summary(m) } else { "" }
+    })
+}
+
+/// One line that stands for a message in a list of rooms.
+pub fn summary(m: rocketchat.model.Message) -> str {
+    if !m.text.is_empty() { return m.text.clone() }
+    if m.attachments.len() > 0 { return m.attachments[0].title.clone() }
+    if m.quotes.len() > 0 { return m.quotes[0].text.clone() }
+    ""
+}
+
+/// What a message of the server's own says. `subject` is the text it carries: a name, a topic.
+priv fn told(kind: str, who: str, subject: str) -> str {
+    match kind {
+        "uj" | "ut" => "$who joined"
+        "ul" => "$who left"
+        "ult" => "$who left the team"
+        "au" | "added-user-to-team" => "$who added $subject"
+        "ru" | "removed-user-from-team" => "$who removed $subject"
+        "r" => "$who renamed the room to $subject"
+        "room_changed_topic" => if subject.is_empty() { "$who cleared the topic" } else { "$who changed the topic to: $subject" }
+        "room_changed_description" => "$who changed the description"
+        "room_changed_announcement" => "$who changed the announcement"
+        "room_changed_privacy" => "$who made the room $subject"
+        "message_pinned" | "message_pinned_e2e" => "$who pinned a message"
+        "rm" => "Message removed"
+        "discussion-created" => "$who started a discussion: $subject"
+        "subscription-role-added" => "$who gave $subject a role"
+        "subscription-role-removed" => "$who took a role from $subject"
+        "user-muted" => "$who muted $subject"
+        "user-unmuted" => "$who unmuted $subject"
+        "room-set-read-only" => "$who made the room read-only"
+        "room-removed-read-only" => "$who let everyone write here"
+        "room-archived" => "$who archived the room"
+        "room-unarchived" => "$who reopened the room"
+        "e2e" => "Encrypted message. This client cannot read it."
+        "videoconf" => "$who started a call. This client has no calls."
+        _ => if subject.is_empty() { "$who: $kind" } else { "$who: $subject" }
+    }
+}
+
+/// A quote and an image are both attachments to the server.
+priv fn attachment(v: std.json.Value) -> Option<rocketchat.model.Attachment> {
+    let image = text(v, "image_url")
+    let link = text(v, "title_link")
+    let url = if image.is_empty() { link } else { image.clone() }
+    if url.is_empty() || has(v, "message_link") { return .None }
+    let title = text(v, "title")
+    let (width, height): (u64, u64) = if v.get_view("image_dimensions") is .Some(d) { (count(d, "width"), count(d, "height")) } else { (0, 0) }
+    .Some(rocketchat.model.Attachment { title: if title.is_empty() { "file" } else { title }, url, is_image: !image.is_empty(), width, height })
+}
+
+priv fn quote(v: std.json.Value) -> Option<rocketchat.model.Quote> {
+    if !has(v, "message_link") { return .None }
+    let said = text(v, "text")
+    let inner = each(v, "attachments", attachment)
+    .Some(rocketchat.model.Quote { author: text(v, "author_name"), text: if said.is_empty() && inner.len() > 0 { inner[0].title.clone() } else { said } })
+}
+
+priv fn reactions(v: std.json.Value) -> Vec<rocketchat.model.Reaction> {
+    let out: Vec<rocketchat.model.Reaction> = []
+    if v.get_view("reactions") is .Some(.Object { keys, values }) {
+        for i in 0..keys.len() {
+            let usernames = each(values.get(i), "usernames") { u => u.as_str() }
+            if !usernames.is_empty() { out.push(rocketchat.model.Reaction { emoji: keys.get(i).clone(), usernames }) }
+        }
+    }
+    out
+}
+
+/// A quoting message starts with an empty link to the quoted one, which its attachment shows.
+pub fn without_quote_link(s: str) -> str {
+    let rest = s.clone()
+    while rest.starts_with("[ ](") {
+        let end = rest.find(")") catch { NotFound { .. } => break }
+        rest = rest[end + 1..rest.len()].trim()
+    }
+    rest
+}
+
+/// `me` is the id of the person signed in: a star is theirs alone.
+pub fn message(v: std.json.Value, me: str = "") -> Option<rocketchat.model.Message> {
+    let id = text(v, "_id")
+    if id.is_empty() { return .None }
+    let author = if v.get_view("u") is .Some(u) { person(u) } else { rocketchat.model.Person { id: "", username: "", name: "" } }
+    let alias = text(v, "alias")
+    if !alias.is_empty() { author.name = alias }
+    let kind = text(v, "t")
+    let said = text(v, "msg")
+    let thread = text(v, "tmid")
+    .Some(rocketchat.model.Message {
+        id, room: text(v, "rid"), at: time(v, "ts")
+        text: if kind.is_empty() { without_quote_link(said) } else { told(kind, author.name, said) }
+        author, edited: has(v, "editedAt"), system: !kind.is_empty()
+        in_room: thread.is_empty() || flag(v, "tshow"), thread
+        replies: count(v, "tcount"), last_reply_at: time(v, "tlm")
+        reactions: reactions(v), attachments: each(v, "attachments", attachment), quotes: each(v, "attachments", quote)
+        pinned: flag(v, "pinned"), starred: each(v, "starred") { s => .Some(text(s, "_id")) }.contains(me)
+    })
+}
+
+/// The messages in the list `v.key`, oldest first.
+pub fn messages(v: std.json.Value, key: str, me: str) -> Vec<rocketchat.model.Message> {
+    let out = each(v, key) { m => message(m, me) }
+    out.sort_by { a, b => a.at.cmp(b.at) }
+    out
+}
+
+pub fn seats(v: std.json.Value) -> Vec<Seat> { each(v, "update", seat) }
+pub fn places(v: std.json.Value) -> Vec<Place> { each(v, "update", place) }
+
+/// The rooms that ended since the last look.
+pub fn gone_rooms(v: std.json.Value, key: str) -> Vec<str> { each(v, "remove") { r => .Some(text(r, key)) } }
+
+/// Why the server refused, in its own words when it gives some.
+pub fn refusal(body: str, status: u16) -> str {
+    let v = std.json.Value.parse(body) catch { std.json.Bad { .. } => return "the server answered $status" }
+    let error = text(v, "error")
+    let message = text(v, "message")
+    if !error.is_empty() { error } else if !message.is_empty() { message } else { "the server answered $status" }
+}

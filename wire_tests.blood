@@ -1,0 +1,66 @@
+namespace rocketchat.wire
+
+priv fn json(s: str) -> std.json.Value fails { std.json.Bad } { std.json.Value.parse(s)? }
+
+priv const REST: str = r#"{"_id":"P6","rid":"r1","msg":"Topic","ts":"2026-12-25T11:57:15.719Z","u":{"_id":"a","username":"alice","name":"Alice Martin"},"tcount":1,"tlm":"2026-12-25T11:57:15.742Z","editedAt":"2026-12-25T11:57:15.793Z","reactions":{":tada:":{"usernames":["alice","bob"]}},"starred":[{"_id":"b"}]}"#
+
+test "a message of REST keeps its author, its times and its reactions" {
+    let .Some(m) = message(json(REST)?, "a") else { fail NotFound {} }
+    assert m.author.name == "Alice Martin"
+    assert m.at == 1_798_199_835_719
+    assert m.last_reply_at == 1_798_199_835_742
+    assert m.replies == 1
+    assert m.edited && !m.system && m.in_room
+    assert m.reactions == [rocketchat.model.Reaction { emoji: ":tada:", usernames: ["alice", "bob"] }]
+}
+
+test "a star counts for the person who gave it" {
+    let .Some(mine) = message(json(REST)?, "b") else { fail NotFound {} }
+    let .Some(other) = message(json(REST)?, "a") else { fail NotFound {} }
+    assert mine.starred && !other.starred
+}
+
+test "both ways to write a date give the same time" {
+    let v = json(r#"{"a":{"$date":1798199835719},"b":"2026-12-25T11:57:15.719Z","c":"soon","d":null}"#)?
+    assert time(v, "a") == time(v, "b")
+    assert time(v, "c") == 0 && time(v, "d") == 0 && time(v, "e") == 0
+}
+
+test "a reply shows in the room only when its author chose both" {
+    let .Some(hidden) = message(json(r#"{"_id":"m","tmid":"t"}"#)?) else { fail NotFound {} }
+    let .Some(both) = message(json(r#"{"_id":"m","tmid":"t","tshow":true}"#)?) else { fail NotFound {} }
+    assert !hidden.in_room && both.in_room && both.thread == "t"
+}
+
+test "the server's own messages read as sentences" {
+    let .Some(m) = message(json(r#"{"_id":"m","t":"au","msg":"chloe","u":{"username":"bob"}}"#)?) else { fail NotFound {} }
+    assert m.system && m.text == "bob added chloe"
+}
+
+test "a quote is not a file, and its link leaves the text" {
+    let .Some(m) = message(json(r#"{"_id":"m","msg":"[ ](http://x/channel/a?msg=q) yes","attachments":[{"message_link":"http://x/channel/a?msg=q","author_name":"bob","text":"ok?"},{"title":"a.png","title_link":"/file-upload/1/a.png","image_url":"/file-upload/1/a.png","image_dimensions":{"width":4,"height":3}}]}"#)?) else { fail NotFound {} }
+    assert m.text == "yes"
+    assert m.quotes == [rocketchat.model.Quote { author: "bob", text: "ok?" }]
+    assert m.attachments == [rocketchat.model.Attachment { title: "a.png", url: "/file-upload/1/a.png", is_image: true, width: 4, height: 3 }]
+}
+
+test "a message without an id is refused, odd fields are not" {
+    assert message(json(r#"{"msg":"x"}"#)?) is .None
+    assert message(json(r#"{"_id":"m","msg":4,"u":[],"attachments":{},"reactions":[],"ts":"x"}"#)?) is .Some(_)
+}
+
+test "a seat takes its label, its counters and its read mark" {
+    let .Some(s) = seat(json(r#"{"rid":"d1","t":"d","name":"bob","fname":"Bob Durand","open":true,"unread":2,"userMentions":1,"groupMentions":1,"f":true,"ls":{"$date":5}}"#)?) else { fail NotFound {} }
+    assert s == Seat { room: "d1", kind: .Direct, name: "Bob Durand", unread: 2, mentions: 2, favorite: true, seen_at: 5 }
+    assert seat(json(r#"{"rid":"l1","t":"l"}"#)?) is .None
+}
+
+test "a place carries its last message" {
+    let .Some(p) = place(json(r#"{"_id":"r1","topic":"T","ro":true,"uids":["a","b"],"lm":{"$date":9},"lastMessage":{"_id":"m","msg":"hey"}}"#)?) else { fail NotFound {} }
+    assert p == Place { room: "r1", topic: "T", read_only: true, members: ["a", "b"], last_at: 9, last_text: "hey" }
+}
+
+test "a refusal is told in the server's words" {
+    assert refusal(r#"{"success":false,"error":"[not-allowed]"}"#, 400) == "[not-allowed]"
+    assert refusal("<html>", 502) == "the server answered 502"
+}
