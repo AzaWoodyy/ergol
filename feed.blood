@@ -90,6 +90,9 @@ pub fn Feed.wheel(mut f: Feed, dy: f32) -> bool {
     moved
 }
 
+/// How long the whole list is, in points.
+pub fn Feed.long(f: Feed) -> f32 { ui.engine.points(f.list.rows.total()) }
+
 pub fn Feed.nears_top(f: Feed) -> bool { f.view > 0.0 && f.list.offset() < ui.engine.units(TOP) }
 
 /// The list `node` was drawn from the rows as they are now. Not so when they changed after that frame: it still shows

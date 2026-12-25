@@ -5,7 +5,11 @@ pub extern service AppKit {
     @objc_class("NSApplication") fn app_class() -> ergol.web.Obj
     @objc("sharedApplication") fn shared(class: ergol.web.Obj) -> ergol.web.Obj
     @objc("isActive") fn is_active(app: ergol.web.Obj) -> bool
+    @objc("occlusionState") fn occlusion(app: ergol.web.Obj) -> u64
 }
 
 /// Whether this app is the one in front.
 pub fn is_active() -> bool needs { AppKit } { AppKit.is_active(AppKit.shared(AppKit.app_class())) }
+
+/// Whether some of its window can be seen: it is not whole behind others, on another desktop, or in the Dock.
+pub fn is_visible() -> bool needs { AppKit } { AppKit.occlusion(AppKit.shared(AppKit.app_class())) & 2 != 0 }

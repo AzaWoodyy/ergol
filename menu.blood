@@ -35,10 +35,49 @@ priv fn watch(mut s: State) {
     // Nothing is there to glide from while the replies load.
     let thread_end = if sc.replies.loading { "" } else { end_of(sc.thread, sc.replies, 0) }
     // A room that opens, or the first page of one, stands where it is at once.
-    if end != s.end { s.glides = s.feed.follows && s.end.starts_with("${sc.room} ") && !s.end.starts_with("${sc.room}  ") }
-    if thread_end != s.thread_end { s.thread_glides = s.thread_feed.follows && s.thread_end.starts_with("${sc.thread} ") }
+    if end != s.end { s.glides = s.visible && s.feed.follows && s.end.starts_with("${sc.room} ") && !s.end.starts_with("${sc.room}  ") }
+    if thread_end != s.thread_end { s.thread_glides = s.visible && s.thread_feed.follows && s.thread_end.starts_with("${sc.thread} ") }
+    if end != s.end || thread_end != s.thread_end { s.glided_at = s.now }
     s.end = end
     s.thread_end = thread_end
+}
+
+/// How long rows glide when they make place for one line, in milliseconds. Their spring comes within half a pixel by
+/// then, and would go on for as long again, for nothing that can be seen.
+priv const GLIDE_MS: i64 = 370
+/// From here on they move by about a point from one frame to the next at 120 a second.
+priv const LANDS_MS: i64 = 170
+/// The height of one line with its sender, in points, and how much later rows come to rest for twice that way.
+priv const LINE: f32 = 56.0
+priv const TWICE_MS: i64 = 33
+/// How long after a gesture every frame counts.
+priv const TOUCH_MS: i64 = 1_000
+
+/// How much longer this glide takes than one that makes place for a line, in milliseconds.
+priv fn far_ms(s: State) -> i64 {
+    let room = if s.glides { s.feed.long() - s.stood } else { 0.0 }
+    let thread = if s.thread_glides { s.thread_feed.long() - s.thread_stood } else { 0.0 }
+    // A row moves no further than the window is high, about.
+    let way = std.num.min(std.num.max(room, thread), LINE * 16.0)
+    let ms: i64 = 0
+    while way > LINE { way = way / 2.0; ms += TWICE_MS }
+    ms
+}
+
+/// A glide is at its slow end and the person does nothing, so half the frames are enough.
+pub fn State.is_landing(s: State, now: i64) -> bool {
+    (s.glides || s.thread_glides) && now >= s.touched_at + TOUCH_MS && now >= s.glided_at + LANDS_MS + far_ms(s)
+}
+
+/// Ends a glide that has come to its place. Returns whether there was one.
+priv fn arrived(mut s: State) -> bool {
+    let glides = s.glides || s.thread_glides
+    if glides && s.now < s.glided_at + GLIDE_MS + far_ms(s) { return false }
+    s.glides = false
+    s.thread_glides = false
+    s.stood = s.feed.long()
+    s.thread_stood = s.thread_feed.long()
+    glides
 }
 
 priv fn close_menus(mut s: State) { s.menu = .None; no_more(mut s) }

@@ -45,4 +45,4 @@ node --env-file=$LAB lab.mjs drop ergol-bench      # the room and the keychain e
 
 A run counts only with `covered=0.00`, and a busy one only with a `slowest_ms` well under a second.
 
-An earlier busy series gave Ergol 1.4 %. It could not be repeated, not even with the same build, so it was thrown away. Each message starts about 75 frames of motion, and this is what a busy run measures: look at the window during one, the messages must come in and glide.
+An earlier busy series gave Ergol 1.4 %, and was thrown away. The likely cause is the server's limit of calls: after several launches in a minute it answers 429, the room stays empty, and nothing moves. So space the launches, and look at the window during a busy run: the messages must come in and glide.

@@ -182,7 +182,7 @@ priv fn message(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look, t: e
     let next_new = !last && !in_thread && read_to > 0 && m.at <= read_to && t.messages[i + 1].at > read_to
     let tail = last || next_new || (rooted && i == 0) || !together(m, t.messages[i + 1], zone)
     let glides = if in_thread { s.thread_glides } else { s.glides }
-    let motion: ui.Transition = .Curve(ui.motion.Spring { duration: 0.34, bounce: 0.0 })
+    let motion: ui.Transition = .Curve(ui.motion.Spring { duration: 0.3, bounce: 0.0 })
     // A row that scrolls out of the list goes at once. With its whole thread, it fades like the rest.
     let still: ui.Transition = if in_thread && s.parting { .Inherit } else if glides { motion } else { .Snap }
     let st = v.style(ui.Style { animate: glides && !last, transition: still, fade_enter: glides && last, enter_dy: if glides && last { 56.0 } else { 0.0 } })
