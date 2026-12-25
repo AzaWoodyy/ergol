@@ -8,13 +8,11 @@ pub fn people_id() -> ui.Id { ui.key("root").child("people").child("panel").chil
 priv const JUMP_W: f32 = 480.0
 priv const FACES_W: f32 = 252.0
 
-/// A panel at a place of the window, on a solid ground. It opens from `from`, a corner given as parts of itself.
-priv fn panel(mut v: ui.View<rocketchat.app.Msg>, l: Look, size: ui.Size, x: f32, y: f32, w: f32, h: f32, from: (f32, f32), body: |mut ui.View<rocketchat.app.Msg>| -> ()) {
-    let open = v.spring("grow", 1.0, ui.motion.SNAP)
+/// A panel at a place of the window, on a solid ground.
+priv fn panel(mut v: ui.View<rocketchat.app.Msg>, l: Look, size: ui.Size, x: f32, y: f32, w: f32, h: f32, body: |mut ui.View<rocketchat.app.Msg>| -> ()) {
     let inset = ui.Insets { left: x, top: y, right: std.num.max(size.w - x - w, 0.0), bottom: std.num.max(size.h - y - h, 0.0) }
     let st = v.style(ui.Style {
         overlay: true, frost: 1.0, radius: 18.0, bg: .Some(l.menu), border_w: 1.0, border: .Some(l.line), clip_children: true, shadow_blur: 34.0, shadow_dy: 12.0, shadow_alpha: if l.dark { 0.45 } else { 0.18 }
-        fade_enter: true, enter_dy: if from.1 > 0.5 { 8.0 } else { -8.0 }, scale: 0.96 + 0.04 * open, anchor_x: from.0, anchor_y: from.1
     })
     v.col("panel", ui.Box { w: .Fill, h: .Fill, pad: inset, style: over(mut v) }) { mut v => v.col("box", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v => body(mut v) } }
 }
@@ -28,7 +26,7 @@ priv fn curtain(mut v: ui.View<rocketchat.app.Msg>, key: str, dim: ui.Color) {
     }
 }
 
-priv fn menus(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan, foot: f32) {
+priv fn menus(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan, up: f32, foot: f32) {
     let sc = s.store.screen
     if s.menu == .None { return }
     curtain(mut v, "veil", if s.menu is .Jump { .. } { c(0x0a1420, if l.dark { 0.42 } else { 0.16 }) } else { c(0x000000, 0.0) })
@@ -39,11 +37,11 @@ priv fn menus(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Lo
             let all = s.people(text)
             // The panel keeps its height while a name is typed.
             let h = std.num.min(70.0 + 48.0 * std.num.max(sc.people.len(), 2).to_f32(), p.size.h - 160.0)
-            v.stack("people", ui.Box { w: .Fill, h: .Fill }) { mut v => panel(mut v, l, p.size, p.right - 10.0 - 300.0, 54.0, 300.0, h, (0.85, 0.0)) { mut v => people(mut v, s, l, all, text) } }
+            v.stack("people", ui.Box { w: .Fill, h: .Fill, style: opening(mut v, up) }) { mut v => panel(mut v, l, p.size, p.right - 10.0 - 300.0, 54.0, 300.0, h) { mut v => people(mut v, s, l, all, text) } }
         }
         .Faces { thread } => {
             let right = if thread { p.size.w - GAP - 10.0 } else { p.left + p.col }
-            v.stack("faces", ui.Box { w: .Fill, h: .Fill }) { mut v => panel(mut v, l, p.size, right - FACES_W, p.size.h - foot - 8.0 - 92.0, FACES_W, 92.0, (0.8, 1.0)) { mut v =>
+            v.stack("faces", ui.Box { w: .Fill, h: .Fill, style: arriving(mut v, 8.0) }) { mut v => panel(mut v, l, p.size, right - FACES_W, p.size.h - foot - 8.0 - 92.0, FACES_W, 92.0) { mut v =>
                 v.col("in", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(6.0) }) { mut v => for n in 0..2u64 { v.row_ix(n, ui.Box { w: .Fill, h: .Fixed(40.0), align: .Center, justify: .SpaceBetween }) { mut v =>
                     for k in 0..6u64 { let e = FACES_SHOWN[n * 6 + k]; face_button(mut v, l, e, "Ajouter", .Face { thread, sign: rocketchat.emoji.glyph(e) }) }
                 } } }
@@ -51,7 +49,7 @@ priv fn menus(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Lo
         }
         .Account => {
             let h = 12.0 + 40.0 + 36.0 * s.tabs.len().to_f32() + 9.0 + (if s.tabs.len() < rocketchat.app.SLOTS { 64.0 } else { 32.0 })
-            v.stack("account", ui.Box { w: .Fill, h: .Fill }) { mut v => panel(mut v, l, p.size, GAP + EDGE, p.size.h - GAP - 64.0 - h, p.side - EDGE * 2.0, h, (0.2, 1.0)) { mut v => account(mut v, s, l, p.side - EDGE * 2.0) } }
+            v.stack("account", ui.Box { w: .Fill, h: .Fill, style: arriving(mut v, 8.0) }) { mut v => panel(mut v, l, p.size, GAP + EDGE, p.size.h - GAP - 64.0 - h, p.side - EDGE * 2.0, h) { mut v => account(mut v, s, l, p.side - EDGE * 2.0) } }
         }
     }
 }
@@ -62,12 +60,11 @@ priv fn jump(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
     let w = std.num.min(JUMP_W, p.size.w - 80.0)
     let (x, y) = ((p.size.w - w) / 2.0, std.f32.round(p.size.h * 0.16))
     let inset = ui.Insets { left: x, top: y, right: x, bottom: std.num.max(p.size.h - y - h, 0.0) }
-    let grow = v.spring("jump", 1.0, ui.motion.SNAP)
     let st = v.style(ui.Style {
         overlay: true, frost: 1.0, radius: 20.0, bg: .Some(l.menu), border_w: 1.0, border: .Some(l.line), clip_children: true, shadow_blur: 48.0, shadow_dy: 18.0, shadow_alpha: if l.dark { 0.5 } else { 0.24 }
-        fade_enter: true, scale: 0.97 + 0.03 * grow, anchor_x: 0.5, anchor_y: 0.0
     })
-    v.col("jump", ui.Box { w: .Fill, h: .Fill, pad: inset, style: over(mut v) }) { mut v =>
+    // It answers a key pressed many times a day, so it is there at once.
+    v.col("jump", ui.Box { w: .Fill, h: .Fill, pad: inset, style: v.style(ui.Style { overlay: true, blocks_input: false, fade_exit: true }) }) { mut v =>
         v.col("box", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
             let field = v.style(ui.Style { font: font(17.0), color: .Some(if text.is_empty() { l.soft } else { l.ink }), caret_ink: .Some(l.accent_ink), bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(18.0, 14.0), focus_for: v.scope_id().child("no-ring") })
             v.field("text", "Aller à…", text, ui.FieldSpec { h: .Fixed(52.0), style: field, font: .Some(font(17.0)) }) { move t => .JumpText { text: t } }

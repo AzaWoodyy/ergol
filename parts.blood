@@ -25,6 +25,9 @@ pub const BUTTON: f32 = 32.0
 /// On this macOS the plain name is the filled drawing.
 pub const SMILE: str = "face.smiling.inverse"
 
+/// From this width on, what opens at the right pushes the conversation instead of covering it.
+priv const WIDE: f32 = 1180.0
+
 /// Where the panels stand at this window size.
 @derive(Copy)
 pub struct Plan {
@@ -44,7 +47,7 @@ pub fn plan(size: ui.Size, open: f32) -> Plan {
     let small = size.w <= 1100.0
     let (side, thread): (f32, f32) = if small { (264.0, 340.0) } else { (304.0, 368.0) }
     // In a small window the thread covers the end of the conversation instead of squeezing it.
-    let pushed = if size.w >= 1180.0 { open * (thread + GAP) } else { 0.0 }
+    let pushed = if size.w >= WIDE { open * (thread + GAP) } else { 0.0 }
     let from = side + GAP + 28.0
     let room = size.w - from - 28.0 - pushed
     let col = std.num.min(room, 780.0)
@@ -85,7 +88,15 @@ pub fn glass(mut v: ui.View<rocketchat.app.Msg>, l: Look, radius: f32, solid: bo
         shadow_blur: if solid { 34.0 } else { 22.0 }, shadow_dy: if solid { 12.0 } else { 6.0 }, shadow_alpha: if l.dark { 0.4 } else { 0.14 }
     })
 }
-pub fn over(mut v: ui.View<rocketchat.app.Msg>) -> ui.StyleId { v.style(ui.Style { overlay: true, blocks_input: false }) }
+/// Lies over the window like [[over]], and comes and goes softly from `dy` away. It works only on the outermost node that
+/// is new in a frame: below another new one, nothing fades.
+pub fn arriving(mut v: ui.View<rocketchat.app.Msg>, dy: f32) -> ui.StyleId { v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true, fade_exit: true, enter_dy: dy }) }
+/// Lies over the window like [[over]] and shows as much as `open`, from 0 to 1. It is for what holds a field: the keyboard
+/// does not go to a field that is not seen at all, so the first frame shows a trace of it.
+pub fn opening(mut v: ui.View<rocketchat.app.Msg>, open: f32) -> ui.StyleId {
+    v.style(ui.Style { overlay: true, blocks_input: false, fade_exit: true, opacity: std.num.clamp(open, 0.02, 1.0), scale: 0.98 + 0.02 * open, anchor_x: 0.5, anchor_y: 0.0 })
+}
+pub fn over(mut v: ui.View<rocketchat.app.Msg>, opacity: f32 = 1.0) -> ui.StyleId { v.style(ui.Style { overlay: true, blocks_input: false, opacity }) }
 
 /// A symbol that answers a press. `label` is what a screen reader says.
 pub fn symbol(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, name: str, label: str, box: f32, pt: f32, color: ui.Color, move msg: rocketchat.app.Msg) {

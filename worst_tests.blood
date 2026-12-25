@@ -1,0 +1,433 @@
+/// How the window looks and moves: the real view drawn with the worst data a server can send, and frames stepped with a
+/// clock.
+namespace rocketchat.app
+
+priv const L_LONG: str = "un-nom-de-salon-vraiment-tres-long-sans-aucun-espace-pour-voir-ou-il-casse"
+priv const L_NOBLE: str = "Maximilienne-Alexandrine de La Rochefoucauld-Montmorency"
+priv const L_WORD: str = "Rindfleischetikettierungsueberwachungsaufgabenuebertragungsgesetz_Donaudampfschiffahrtselektrizitaetenhauptbetriebswerkbauunterbeamtengesellschaft_anticonstitutionnellement"
+
+priv fn l_person(id: str, name: str) -> rocketchat.model.Person { rocketchat.model.Person { id: id.clone(), username: id.clone(), name: name.clone(), presence: .Online } }
+
+priv fn l_msg(id: str, at: i64, by: rocketchat.model.Person, text: str) -> rocketchat.model.Message {
+    rocketchat.model.Message { id: id.clone(), room: "a", author: by.clone(), text: text.clone(), at }
+}
+
+priv fn l_faces(n: u64, each: u64) -> Vec<rocketchat.model.Reaction> {
+    let names = [":thumbsup:", ":heart:", ":tada:", ":eyes:", ":smile:", ":joy:", ":pray:", ":clap:", ":fire:", ":white_check_mark:", ":thinking:", ":cry:", ":muscle:", ":rocket:", ":coffee:"]
+    let out: Vec<rocketchat.model.Reaction> = []
+    for i in 0..n {
+        let who: Vec<str> = []
+        for k in 0..each { who.push("u$k") }
+        out.push(rocketchat.model.Reaction { emoji: names[i].clone(), usernames: who })
+    }
+    out
+}
+
+/// The messages nobody thinks of when a bubble is drawn.
+priv fn l_page(room: str) -> Vec<rocketchat.model.Message> {
+    let bob = l_person("bob", "Bob")
+    let noble = l_person("noble", L_NOBLE)
+    let alice = rocketchat.model.Person { id: "alice", username: "alice", name: "Alice" }
+    let all: Vec<rocketchat.model.Message> = []
+    all.push(l_msg("one", 1_000, bob, "k"))
+    all.push(l_msg("word", 400_000, noble, L_WORD))
+    all.push(l_msg("code", 800_000, bob, "```\nlet reponse_du_serveur_avec_un_nom_tres_long = await fetch(`https://chat.example.com/api/v1/channels.history?roomId=GENERAL&count=50&offset=0`)\n  indented\n```"))
+    all.push(l_msg("list", 1_200_000, noble, "# Un titre de premier niveau assez long pour passer a la ligne dans une bulle\n- premier point\n- second point qui est beaucoup plus long que le premier et qui doit passer a la ligne sans sortir de la bulle\n1. un\n2. deux\n> une citation dans le texte qui est longue, tres longue, plus longue que la largeur de la bulle"))
+    let quoting = l_msg("quote", 1_600_000, bob, "oui")
+    quoting.quotes = [rocketchat.model.Quote { author: L_NOBLE, text: "Un message cite qui est long, tres long, bien plus long que la bulle ne peut montrer sur une seule ligne, et qui continue encore et encore. $L_WORD" }]
+    all.push(quoting)
+    let loved = l_msg("loved", 2_000_000, bob, "ok")
+    loved.reactions = l_faces(12, 999)
+    all.push(loved)
+    all.push(l_msg("cjk", 2_400_000, noble, "这是一条没有空格的很长的中文消息用来检查换行是否正确因为中文不使用空格分隔单词所以必须在任意字符处换行否则就会溢出气泡的边界并且被裁剪掉"))
+    all.push(l_msg("arab", 2_800_000, bob, "هذه رسالة طويلة باللغة العربية للتحقق من أن النص من اليمين إلى اليسار لا يتجاوز حدود الفقاعة ولا يتم قصه"))
+    all.push(l_msg("emoji", 3_200_000, bob, "👨‍👩‍👧‍👦🏳️‍🌈👍🏽"))
+    all.push(l_msg("mixed", 3_600_000, noble, "Une famille 👨‍👩‍👧‍👦 et un drapeau 🏳️‍🌈 dans `du_code_en_ligne_qui_est_tres_long_et_sans_espace_du_tout_pour_voir_la_coupe` puis https://chat.example.com/un/chemin/tres/long/sans/aucun/espace/qui/ne/finit/jamais/vraiment/index.html?avec=des&parametres=aussi"))
+    let file = l_msg("file", 4_000_000, bob, "")
+    file.attachments = [rocketchat.model.Attachment { title: "Compte-rendu-de-la-reunion-du-comite-de-pilotage-du-projet-version-finale-definitive-v12-relu.pdf", url: "/file-upload/1/a.pdf", size: 1_234_567_890 }]
+    all.push(file)
+    let mine = l_msg("mine", 4_400_000, alice, "k")
+    mine.edited = true
+    mine.pinned = true
+    mine.starred = true
+    mine.reactions = l_faces(12, 1)
+    all.push(mine)
+    let thread = l_msg("root", 4_800_000, alice, L_WORD)
+    thread.replies = 999
+    thread.last_reply_at = 4_900_000
+    all.push(thread)
+    let failed = l_msg("failed", 5_200_000, alice, "un message qui n'est pas parti")
+    failed.delivery = .Failed
+    all.push(failed)
+    for m in mut all { m.room = room.clone() }
+    all
+}
+
+/// Alice among rooms with the names and counts that break a list, and room a open with [[l_page]].
+priv fn l_worst() -> State {
+    let s = ready()
+    tell(mut s, .Me { person: rocketchat.model.Person { id: "alice", username: "alice", name: "Alice-Maximilienne de La Rochefoucauld-Montmorency", presence: .Online } })
+    let seats = [
+        rocketchat.wire.Seat { room: "long", kind: .Channel, name: L_LONG, unread: 999, mentions: 999, favorite: true }
+        rocketchat.wire.Seat { room: "x", kind: .Channel, name: "x", unread: 1 }
+        rocketchat.wire.Seat { room: "noble", kind: .Direct, name: L_NOBLE, unread: 999 }
+        rocketchat.wire.Seat { room: "omega", kind: .Direct, name: "Ω" }
+        rocketchat.wire.Seat { room: "cjk", kind: .Private, name: "私有项目讨论区非拉丁文字的很长的房间名称私有项目讨论区", unread: 120, favorite: true, muted: true }
+        rocketchat.wire.Seat { room: "arab", kind: .Channel, name: "قناة-المشروع-الخاصة-بالفريق-التقني-الكبير", mentions: 7, favorite: true }
+        rocketchat.wire.Seat { room: "emoji", kind: .Channel, name: "👨‍👩‍👧‍👦-famille-🇫🇷-🏳️‍🌈", alert: true }
+    ]
+    for seat in seats {
+        tell(mut s, .Seat { seat: seat.clone() })
+        tell(mut s, .Place { place: rocketchat.wire.Place { room: seat.room.clone(), topic: "Un sujet de salon tres long, qui explique en detail a quoi sert ce salon et qui ne tient sur aucune ligne $L_WORD", last_at: 900_000, last_text: L_WORD, last_by: l_person("noble", L_NOBLE) } })
+    }
+    tell(mut s, .Place { place: rocketchat.wire.Place { room: "a", topic: "Un sujet de salon tres long, qui explique en detail a quoi sert ce salon $L_WORD", last_at: 950_000, last_text: "k", last_by: l_person("bob", "Bob") } })
+    tell(mut s, .Synced { room: "a", messages: l_page("a"), removed: [] })
+    s.store.jobs = []
+    s
+}
+
+/// What a node says, or the first words below it.
+priv fn l_words(d: ui.engine.Decl, i: u64) -> str {
+    for j in i..d.end[i].to_u64() {
+        if d.text_len[j] == 0 { continue }
+        let from = d.text_at[j].to_u64()
+        let all = std.text.from_utf8(d.bytes[from..from + d.text_len[j].to_u64()].to_vec()) catch { std.Malformed { .. } => "?" }
+        return all[0..all.floor_char_boundary(std.num.min(all.len(), 36))].clone()
+    }
+    ""
+}
+
+priv fn l_rect(r: ui.Rect) -> str { "(${std.f32.round(r.x)},${std.f32.round(r.y)} ${std.f32.round(r.w)}x${std.f32.round(r.h)})" }
+
+/// What shows and leaves the window, or the clip of what holds it, to the left or to the right: text by its ink, and
+/// whatever has a ground. Such a thing is cut without an ellipsis, or lies under what stands beside it.
+priv fn l_cut(b: Bench) -> Vec<str> {
+    let d = b.scene.slab.v.decl
+    let s = b.scene.slab.shown
+    let l = b.scene.slab.laid
+    let (vw, vh, out): (f32, f32, Vec<str>) = (b.scene.slab.v.vw, b.scene.slab.v.vh, [])
+    for i in 0..d.len() {
+        if s.alpha[i] <= 0.02 { continue }
+        let r = s.presented[i]
+        if r.w <= 0.5 || r.h <= 0.5 { continue }
+        let text = d.kind[i] is .Text && d.text_len[i] > 0
+        let painted = if s.style[i].bg is .Some(c) { c.a > 0.02 } else { false }
+        if !text && !painted && !(d.kind[i] is .Icon) { continue }
+        // As wide as the window: a ground of the whole of it, not a thing in it.
+        if r.w >= vw - 1.0 { continue }
+        let wide = if text { std.num.min(l.line[i], r.w) } else { r.w }
+        let clip = s.clip[i]
+        let (lo, hi): (f32, f32) = if ui.engine.is_no_clip(clip) { (0.0, vw) } else { (std.num.max(clip.x, 0.0), std.num.min(clip.x + clip.w, vw)) }
+        let (top, low): (f32, f32) = if ui.engine.is_no_clip(clip) { (0.0, vh) } else { (std.num.max(clip.y, 0.0), std.num.min(clip.y + clip.h, vh)) }
+        // Out of sight above or below, as a row of a list is: nothing to see.
+        if r.y + r.h <= top || r.y >= low { continue }
+        if r.x < lo - 1.5 || r.x + wide > hi + 1.5 { out.push("cut ${l_rect(ui.Rect.new(r.x, r.y, wide, r.h))} within ${std.f32.round(lo)}..${std.f32.round(hi)}: ${l_words(d, i)}") }
+    }
+    out
+}
+
+priv fn l_lint(b: Bench, dark: bool) -> Vec<str> {
+    let d = b.scene.slab.v.decl
+    let out: Vec<str> = []
+    for f in ui.lint_layout(b.scene, ui.LayoutLintConfig { theme: if dark { .Dark } else { .Light }, flags: ui.LINT_CONCENTRIC_RADIUS }) {
+        out.push("${f.rule.slug()} ${l_rect(f.rect)} vs ${l_rect(f.target_rect)} ${f.measured}/${f.limit}: «${l_words(d, f.node.to_u64())}» / «${l_words(d, f.other.to_u64())}» ${f.detail}")
+    }
+    out
+}
+
+priv fn l_tell(what: str, found: Vec<str>) -> bool {
+    for f in found { dbg("$what: $f") }
+    found.is_empty()
+}
+
+priv const L_SIZES: [(f32, f32); 3] = [(1280.0, 800.0), (860.0, 520.0), (1700.0, 1000.0)]
+
+/// Goes through the open room from its end to its top, and tells what is cut on the way.
+priv fn l_walk(mut b: Bench, mut s: State, what: str) -> bool {
+    let seen: Vec<str> = []
+    b.rest(mut s)
+    for _ in 0..60 {
+        for f in l_cut(b) { if !seen.contains(f) { seen.push(f.clone()) } }
+        let was = s.feed.list.offset()
+        update(mut s, .Wheel { thread: false, dy: -90.0 }, mut ui.Cmds.new<Msg>())
+        b.rest(mut s)
+        if s.feed.list.offset() == was { break }
+    }
+    l_tell(what, seen)
+}
+
+priv fn l_crowd(n: u64) -> Vec<rocketchat.model.Person> {
+    let out: Vec<rocketchat.model.Person> = []
+    for i in 0..n { out.push(l_person("crowd$i", if i % 3 == 0 { "$L_NOBLE $i" } else if i % 3 == 1 { "J" } else { "李小龍 بروس لي $i" })) }
+    out
+}
+
+/// Opens the thread of the message `root` of the worst room, with the worst messages as its replies.
+priv fn l_thread(mut s: State) {
+    update(mut s, .Do { intent: .OpenThread { room: "a", message: "root" } }, mut ui.Cmds.new<Msg>())
+    let replies = l_page("a")
+    for m in mut replies { m.thread = "root"; m.id = "r-${m.id}"; m.replies = 0 }
+    replies[0].id = "root"
+    replies[0].thread = ""
+    tell(mut s, .Thread { thread: "root", messages: replies })
+}
+
+/// One turn of the main loop `ms` later: the frame, then the lists take its heights.
+priv fn l_turn(mut b: Bench, mut s: State, ms: u64) {
+    b.now += ms * 1_000_000
+    b.scene.input_with(mut s, .Tick { now_ns: b.now }, rocketchat.view.draw, on)
+    b.frame(s)
+    let slab = b.scene.slab
+    if slab.v.decl.find(rocketchat.view.feed_id(false)) is .Some(node) { let _ = s.feed.settle(slab.v.decl, slab.laid, node) }
+    if slab.v.decl.find(rocketchat.view.side_id()) is .Some(node) { let _ = s.settle_side(slab.laid.target[node.to_u64()].h) }
+    if slab.v.decl.find(rocketchat.view.feed_id(true)) is .Some(node) { let _ = s.thread_feed.settle(slab.v.decl, slab.laid, node) }
+}
+
+/// How strong `id` shows, a ghost that fades out too. Below zero when it is not there at all.
+priv fn l_alpha(b: Bench, id: ui.Id) -> f32 {
+    let s = b.scene.slab.shown
+    let .Some(u) = s.find(id) else { return -1.0 }
+    s.alpha[u]
+}
+
+priv fn l_scale(b: Bench, id: ui.Id) -> f32 {
+    let s = b.scene.slab.shown
+    let .Some(u) = s.find(id) else { return -1.0 }
+    s.style[u].scale
+}
+
+priv fn l_feed() -> ui.Id { ui.key("root").child("room").child("feed") }
+
+test "nothing of a room with the worst messages is cut at any size" {
+    let ok = true
+    for (w, h) in L_SIZES {
+        let s = l_worst()
+        let b = show(s, w, h)
+        ok = l_walk(mut b, mut s, "${w}x$h") && ok
+    }
+    assert ok
+}
+
+test "nothing beside or above a room with the worst messages is cut at any size" {
+    let ok = true
+    for (w, h) in L_SIZES {
+        for what in 0..10u64 {
+            let s = l_worst()
+            let cmds = ui.Cmds.new<Msg>()
+            let name = match what {
+                0 => {
+                    l_thread(mut s)
+                    s.reply_quoting = "r-word"
+                    s.hold(true, "Compte-rendu-de-la-reunion-du-comite-de-pilotage-du-projet-version-finale-definitive-v12-relu.pdf", .Disk { path: "/tmp/a" })
+                    "thread"
+                }
+                1 => {
+                    update(mut s, .Shelve { shelf: .Pinned }, mut cmds)
+                    tell(mut s, .Shelved { room: "a", shelf: .Pinned, text: "", messages: l_page("a") })
+                    "shelf"
+                }
+                2 => {
+                    update(mut s, .Open { menu: .People { text: "" } }, mut cmds)
+                    tell(mut s, .People { room: "a", people: l_crowd(40), all: true })
+                    "people"
+                }
+                3 => { update(mut s, .Open { menu: .Jump { text: "", room: "" } }, mut cmds); "jump" }
+                4 => {
+                    update(mut s, .Begin, mut cmds)
+                    update(mut s, .BeginEdit { step: .Text { text: "a" } }, mut cmds)
+                    s.now = 99_000
+                    update(mut s, .Tick, mut cmds)
+                    let rooms: Vec<rocketchat.model.Room> = [rocketchat.model.Room { id: "far", kind: .Channel, name: L_LONG }, rocketchat.model.Room { id: "far2", kind: .Private, name: "x" }]
+                    tell(mut s, .Anyone { text: "a", people: l_crowd(12), rooms })
+                    for p in l_crowd(12) { update(mut s, .BeginEdit { step: .Pick { person: p.clone() } }, mut cmds) }
+                    update(mut s, .BeginEdit { step: .Name { text: L_LONG } }, mut cmds)
+                    "begin"
+                }
+                5 => { update(mut s, .Open { menu: .Account }, mut cmds); s.tabs = [Tab { server: "https://un-serveur-au-nom-de-domaine-vraiment-tres-long.chat.example.com", link: .Offline, badge: "99+" }, Tab { server: "http://localhost:3300", link: .Live, badge: "" }]; "account" }
+                6 => {
+                    s.quoting = "word"
+                    s.hold(false, "Compte-rendu-de-la-reunion-du-comite-de-pilotage-du-projet-version-finale-definitive-v12-relu.pdf", .Disk { path: "/tmp/a" })
+                    s.hold(false, "a", .Disk { path: "/tmp/b" })
+                    update(mut s, .Edit { thread: false, step: .Type { text: "$L_WORD $L_WORD\nligne\nligne\nligne\nligne\nligne\nligne\nligne\nligne" }, top: 0 }, mut cmds)
+                    "composer"
+                }
+                7 => { s.store.screen.notice = "Le serveur demande une pause de 58 secondes avant de reprendre, et ce que tu as fait attend : $L_WORD"; "notice" }
+                8 => {
+                    tell(mut s, .People { room: "a", people: l_crowd(9), all: true })
+                    update(mut s, .Edit { thread: false, step: .Focus { on: true }, top: 0 }, mut cmds)
+                    update(mut s, .Edit { thread: false, step: .Type { text: "@" }, top: 0 }, mut cmds)
+                    "offers"
+                }
+                _ => {
+                    s = State.new("t")
+                    s.form.server = "https://un-serveur-au-nom-de-domaine-vraiment-tres-long.chat.example.com/et/un/chemin/qui/ne/finit/pas"
+                    s.form.user = L_WORD
+                    s.form.trouble = "Le serveur a refusé ce jeton, ou bien il ne répond pas : regarde l’adresse, puis l’identifiant, puis le jeton. $L_WORD"
+                    "sign-in"
+                }
+            }
+            let b = show(s, w, h)
+            b.rest(mut s)
+            ok = l_tell("$name ${w}x$h", l_cut(b)) && ok
+            ok = l_tell("L $name ${w}x$h", l_lint(b, s.dark).filter { f => f.starts_with("content_overflow") || f.starts_with("concentric") || f.starts_with("row_") }) && ok
+        }
+    }
+    assert ok
+}
+
+test "a thread that lies over the room leaves no half of its composer in sight" {
+    let sizes: [(f32, f32); 3] = [(860.0, 520.0), (1100.0, 700.0), (1280.0, 800.0)]
+    for (w, h) in sizes {
+        let s = l_worst()
+        let b = show(s, w, h)
+        b.rest(mut s)
+        let pen = ui.key("root").child("room").child("foot-plate").child("p")
+        assert l_alpha(b, pen) == 1.0
+        l_thread(mut s)
+        b.rest(mut s)
+        assert if w < 1180.0 { b.scene.rect_of(pen).is_none() } else { l_alpha(b, pen) == 1.0 }
+        // It comes back with the keyboard once the thread is closed.
+        b.tap(mut s, .Escape)
+        b.rest(mut s)
+        assert l_alpha(b, pen) == 1.0
+        assert b.scene.focused() == rocketchat.view.composer_id()
+    }
+}
+
+test "a portrait stands at the foot of its bubble, whatever hangs under it" {
+    let s = ready()
+    let m = msg("x1", 900_000, "bob")
+    m.reactions = l_faces(2, 1)
+    m.replies = 3
+    tell(mut s, .Message { message: m })
+    let b = show(s)
+    b.rest(mut s)
+    let face = b.at(row("x1").child("line").child("face"))
+    let bub = b.at(bubble("x1"))
+    assert std.f32.abs(face.y + face.h - bub.y - bub.h) <= 2.0
+}
+
+test "what opens over the window comes in as softly as it leaves" {
+    let s = l_worst()
+    let b = show(s)
+    b.rest(mut s)
+    let cmds = ui.Cmds.new<Msg>()
+    let root = ui.key("root")
+    let hard: Vec<str> = []
+    update(mut s, .Begin, mut cmds)
+    l_turn(mut b, mut s, 16)
+    let a = l_alpha(b, root.child("begin").child("panel").child("box"))
+    if a > 0.9 { hard.push("new talk") }
+    update(mut s, .Escape, mut cmds)
+    b.rest(mut s)
+    update(mut s, .Open { menu: .Account }, mut cmds)
+    l_turn(mut b, mut s, 16)
+    let a = l_alpha(b, root.child("account").child("panel").child("box"))
+    if a > 0.9 { hard.push("account") }
+    update(mut s, .Escape, mut cmds)
+    b.rest(mut s)
+    s.store.screen.notice = "Le message n’est pas parti."
+    l_turn(mut b, mut s, 16)
+    let a = l_alpha(b, root.child("notice").child("b"))
+    update(mut s, .Do { intent: .DismissNotice }, mut cmds)
+    l_turn(mut b, mut s, 16)
+    l_turn(mut b, mut s, 16)
+    if a > 0.9 { hard.push("notice") }
+    b.rest(mut s)
+    update(mut s, .Wheel { thread: false, dy: -300.0 }, mut cmds)
+    l_turn(mut b, mut s, 16)
+    let a = l_alpha(b, root.child("room").child("latest").child("b"))
+    update(mut s, .ToEnd { thread: false }, mut cmds)
+    l_turn(mut b, mut s, 16)
+    l_turn(mut b, mut s, 16)
+    if a > 0.9 { hard.push("arrow") }
+    assert hard.is_empty()
+}
+
+test "a thread that closes leaves as it came, not at once" {
+    let s = l_worst()
+    l_thread(mut s)
+    let b = show(s)
+    b.rest(mut s)
+    let root = ui.key("root")
+    let plate = root.child("thread-plate").child("p")
+    update(mut s, .Do { intent: .CloseThread }, mut ui.Cmds.new<Msg>())
+    l_turn(mut b, mut s, 16)
+    assert l_alpha(b, plate) > 0.0
+}
+
+test "the page of a room that was waiting for it never shows at a place it then leaves" {
+    let s = ready()
+    let cmds = ui.Cmds.new<Msg>()
+    let b = show(s)
+    b.rest(mut s)
+    update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut cmds)
+    // The server takes its time: 300 ms here, as on the lab.
+    for _ in 0..20u64 { l_turn(mut b, mut s, 16) }
+    let page: Vec<rocketchat.model.Message> = []
+    for i in 0..30 { let m = msg("p$i", 3_000 + i.to_i64() * 400_000); m.room = "b"; m.text = "a text long enough to take several lines in its bubble, so that the rows of this room are higher than a guess, number $i"; page.push(m) }
+    tell(mut s, .Page { room: "b", messages: page, more: false })
+    let (wrong, most, dip): (Vec<str>, f32, f32) = ([], 0.0, 0.0)
+    let frames: Vec<(f32, f32)> = []
+    for _ in 0..30u64 {
+        l_turn(mut b, mut s, 16)
+        let a = l_alpha(b, l_feed())
+        let y = if b.scene.rect_of(bubble("p29")) is .Some(r) { r.y } else { -1.0 }
+        frames.push((a, y))
+    }
+    b.rest(mut s)
+    let end = b.at(bubble("p29")).y
+    for i in 0..frames.len() {
+        let (a, y) = frames[i]
+        if a > 0.5 && std.f32.abs(y - end) > 1.0 { wrong.push("+${(i + 1) * 16} ms: shown at $a with its last bubble at $y, not $end") }
+        most = std.num.max(most, a)
+        dip = std.num.max(dip, most - a)
+    }
+    assert wrong.is_empty() && dip < 0.05
+}
+
+test "a reaction that is taken back does not pop" {
+    let s = ready()
+    let m = msg("x1", 900_000, "bob")
+    m.reactions = [rocketchat.model.Reaction { emoji: ":thumbsup:", usernames: ["alice", "bob"] }]
+    tell(mut s, .Message { message: m.clone() })
+    let b = show(s)
+    b.rest(mut s)
+    let e = row("x1").child("under").child("reactions").child("0").child(":thumbsup:").child("in").child("e")
+    assert l_scale(b, e) > 0.0
+    m.reactions = [rocketchat.model.Reaction { emoji: ":thumbsup:", usernames: ["bob"] }]
+    tell(mut s, .Message { message: m })
+    let most: f32 = 0.0
+    for _ in 0..20u64 { l_turn(mut b, mut s, 16); most = std.num.max(most, l_scale(b, e)) }
+    assert most < 1.05
+}
+
+test "only one message shows its tools" {
+    let s = ready()
+    for i in 0..4 { tell(mut s, .Message { message: msg("n$i", 900_000 + i.to_i64() * 400_000, "bob") }) }
+    let b = show(s)
+    b.rest(mut s)
+    update(mut s, .Pick { message: "n1" }, mut ui.Cmds.new<Msg>())
+    b.rest(mut s)
+    let r = b.at(bubble("n3"))
+    b.scene.input_with(mut s, .Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }, rocketchat.view.draw, on)
+    b.rest(mut s)
+    let n: u64 = 0
+    for id in ["n0", "n1", "n2", "n3"] { if l_alpha(b, row(id).child("line").child("body").child("stage").child("side").child("above").child("tools")) > 0.0 { n += 1 } }
+    assert n == 1
+}
+
+test "with reduced motion nothing slides" {
+    let s = l_worst()
+    let b = show(s)
+    b.scene.prefer(.Reduced)
+    b.rest(mut s)
+    let root = ui.key("root")
+    let acts = root.child("room").child("acts").child("plate")
+    l_thread(mut s)
+    l_turn(mut b, mut s, 16)
+    let first = b.scene.slab.shown.presented[b.scene.slab.shown.find(acts) ?? 0].x
+    b.rest(mut s)
+    let last = b.at(acts).x
+    assert std.f32.abs(first - last) < 1.0
+}

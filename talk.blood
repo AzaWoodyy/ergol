@@ -152,7 +152,7 @@ priv fn rows(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
     let sc = s.store.screen
     let at = feed.list.shown()
     // A list that is not steady does not know where its end is. It fades in once it does.
-    let seen = v.spring("seen:${if in_thread { sc.thread } else { sc.room }}", if feed.steady { 1.0 } else { 0.0 }, ui.motion.SNAP)
+    let seen = v.spring("seen:${if in_thread { sc.thread } else { sc.room }}:${t.messages.is_empty()}", if feed.steady { 1.0 } else { 0.0 }, ui.motion.SNAP)
     v.col("feed", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true, opacity: seen }) }) { mut v =>
         v.list("list", ui.Box { w: .Fill, h: .Fill }, at) { mut v =>
             for i in at.first..std.num.min(at.end, t.messages.len()) { message(mut v, s, l, t, i, in_thread, left, col, above, below) }
@@ -184,7 +184,7 @@ priv fn message(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: 
     let motion: ui.Transition = .Curve(ui.motion.Spring { duration: 0.34, bounce: 0.0 })
     let st = v.style(ui.Style { animate: glides && !last, transition: if glides { motion } else { .Snap }, fade_enter: glides && last, enter_dy: if glides && last { 56.0 } else { 0.0 } })
     let row_id = v.scope_id().child(m.id)
-    let hot = !m.system && m.delivery == .Sent && (v.hover_within(row_id.child("line").child("body").child("stage")) || s.more_of == m.id || s.picked == m.id) && clears_controls(s, i, in_thread)
+    let hot = !m.system && m.delivery == .Sent && (v.hover_within(row_id.child("line").child("body").child("stage")) || s.more_of == m.id || (s.picked == m.id && !v.hover_within(v.scope_id()))) && clears_controls(s, i, in_thread)
     let top = (if new_day { 38.0 } else { 0.0 }) + (if new_part { 34.0 } else { 0.0 }) + (if first_reply { 34.0 } else { 0.0 }) + (if i == 0 { above } else { 0.0 }) + (if head { 34.0 } else { 2.0 })
     v.col(m.id, ui.Box { w: .Fill, style: st, pad: ui.Insets { left, top: if i == 0 { above } else { 0.0 }, right: 0.0, bottom: if last { below } else { 0.0 } } }) { mut v =>
         if new_day { v.row("day", ui.Box { w: .Fixed(col), h: .Fixed(38.0), align: .End, justify: .Center }) { mut v => v.text("t", rocketchat.clock.date(m.at, s.now, zone), ink(mut v, 12.5, ui.FACE_SEMIBOLD, l.soft)) } }
@@ -267,20 +267,25 @@ priv fn said(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
                     if hot { tools(mut v, s, l, m, in_thread, mine, top, i) }
                 }
             }
-            reactions(mut v, s, l, m)
-            if m.replies > 0 && !in_thread {
-                v.row("replies", ui.Box { w: .Hug, pad: ui.Insets { left: 6.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                    words(mut v, l, "open", "${answers(m.replies)}, dernière à ${rocketchat.clock.hour(m.last_reply_at, s.zone_ms)}", l.accent_ink, .Do { intent: .OpenThread { room: m.room.clone(), message: m.id.clone() } })
-                }
+        }
+    }
+    let answered = m.replies > 0 && !in_thread
+    if m.reactions.is_empty() && !answered && m.delivery != .Failed { return }
+    // Below the line, so that the portrait stands at the foot of the bubble.
+    v.col("under", ui.Box { w: .Fixed(col), align: if mine { .End } else { .Start }, pad: ui.Insets { left: if mine { 0.0 } else { 42.0 }, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        reactions(mut v, s, l, m, most, mine, if in_thread { l.theirs_near.ground } else { l.chip })
+        if answered {
+            v.row("replies", ui.Box { w: .Hug, pad: ui.Insets { left: 6.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                words(mut v, l, "open", "${answers(m.replies)}, dernière à ${rocketchat.clock.hour(m.last_reply_at, s.zone_ms)}", l.accent_ink, .Do { intent: .OpenThread { room: m.room.clone(), message: m.id.clone() } })
             }
-            if m.delivery == .Failed {
-                v.row("failed", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                    v.text("t", "Pas envoyé", ink(mut v, 13.0, ui.FACE_SEMIBOLD, l.bad))
-                    v.spacer("g", .Fixed(6.0), .Fixed(1.0))
-                    words(mut v, l, "again", "Réessayer", l.accent_ink, .Do { intent: .Retry { room: m.room.clone(), message: m.id.clone() } })
-                    words(mut v, l, "back", "Modifier", l.accent_ink, .TakeBack { message: m.id.clone() })
-                    words(mut v, l, "drop", "Retirer", l.soft, .Do { intent: .Discard { room: m.room.clone(), message: m.id.clone() } })
-                }
+        }
+        if m.delivery == .Failed {
+            v.row("failed", ui.Box { w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.text("t", "Pas envoyé", ink(mut v, 13.0, ui.FACE_SEMIBOLD, l.bad))
+                v.spacer("g", .Fixed(6.0), .Fixed(1.0))
+                words(mut v, l, "again", "Réessayer", l.accent_ink, .Do { intent: .Retry { room: m.room.clone(), message: m.id.clone() } })
+                words(mut v, l, "back", "Modifier", l.accent_ink, .TakeBack { message: m.id.clone() })
+                words(mut v, l, "drop", "Retirer", l.soft, .Do { intent: .Discard { room: m.room.clone(), message: m.id.clone() } })
             }
         }
     }
@@ -359,32 +364,43 @@ priv fn attachment(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, 
     }
 }
 
-priv fn reactions(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, m: rocketchat.model.Message) {
+priv fn reactions(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, m: rocketchat.model.Message, most: f32, mine: bool, ground: ui.Color) {
     if m.reactions.is_empty() { return }
     let me = s.store.screen.me.username
-    v.row("reactions", ui.Box { w: .Hug, gap: 4.0, pad: ui.Insets { left: 0.0, top: 5.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-        for r in m.reactions {
+    // As many in a line as `most` holds.
+    let (ends, x): (Vec<u64>, f32) = ([], 0.0)
+    for i in 0..m.reactions.len() {
+        let w = chip_width(mut v, m.reactions[i])
+        if x > 0.0 && x + w > most { ends.push(i); x = 0.0 }
+        x += w + 4.0
+    }
+    ends.push(m.reactions.len())
+    v.col("reactions", ui.Box { w: .Hug, gap: 4.0, align: if mine { .End } else { .Start }, pad: ui.Insets { left: 0.0, top: 5.0, right: 0.0, bottom: 0.0 } }) { mut v => for n in 0..ends.len() { v.row("$n", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+        for i in (if n == 0 { 0 } else { ends[n - 1] })..ends[n] {
+            let r = m.reactions[i]
             let on = r.usernames.contains(me)
             let n = "${r.usernames.len()}"
             let hit = v.style(ui.Style {
-                font: font(0.0), radius: 13.0, focus_for: v.scope_id().child(r.emoji).child("hit"), bg: .Some(if on { l.chip_on } else { l.chip }), hover_bg: .Some(ui.Color.mix_srgb(if on { l.chip_on } else { l.chip }, l.ink.with_alpha(1.0), 0.08))
+                font: font(0.0), radius: 13.0, focus_for: v.scope_id().child(r.emoji).child("hit"), bg: .Some(if on { l.chip_on } else { ground }), hover_bg: .Some(ui.Color.mix_srgb(if on { l.chip_on } else { ground }, l.ink.with_alpha(1.0), 0.08))
                 border_w: if on { 1.0 } else { 0.0 }, border: if on { .Some(l.accent_ink) } else { .None }
             })
             // A new reaction pops in.
             let pop = v.style(ui.Style { fade_enter: true, animate: true })
-            v.stack(r.emoji, ui.Box { w: .Fixed(38.0 + wide(mut v, n, 12.5, ui.FACE_SEMIBOLD)), h: .Fixed(26.0), style: pop }) { mut v =>
+            v.stack(r.emoji, ui.Box { w: .Fixed(chip_width(mut v, r)), h: .Fixed(26.0), style: pop }) { mut v =>
                 v.button_box("hit", "${rocketchat.emoji.glyph(r.emoji)} ${std.text.join(r.usernames, ", ")}", .Fill, .Fill, hit, .Do { intent: .React { message: m.id.clone(), emoji: r.emoji.clone(), on: !on } })
                 v.row("in", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 5.0 }) { mut v =>
                     v.decorative()
                     let grown = v.spring("beat", if on { 1.0 } else { 0.0 }, ui.motion.SNAP)
-                    let beat = v.style(ui.Style { font: font(14.0), color: .Some(l.ink), scale: 1.0 + 0.5 * std.f32.sin(grown * 3.14159), anchor_x: 0.5, anchor_y: 0.5 })
+                    let beat = v.style(ui.Style { font: font(14.0), color: .Some(l.ink), scale: if on { 1.0 + 0.5 * std.f32.sin(grown * 3.14159) } else { 1.0 }, anchor_x: 0.5, anchor_y: 0.5 })
                     v.text("e", rocketchat.emoji.glyph(r.emoji), beat)
                     v.text("n", n, ink(mut v, 12.5, ui.FACE_SEMIBOLD, l.ink))
                 }
             }
         }
-    }
+    } } }
 }
+
+priv fn chip_width(mut v: ui.View<rocketchat.app.Msg>, r: rocketchat.model.Reaction) -> f32 { 38.0 + wide(mut v, "${r.usernames.len()}", 12.5, ui.FACE_SEMIBOLD) }
 
 priv const QUICK: [str; 3] = [":thumbsup:", ":heart:", ":tada:"]
 /// What the panel of a message adds to those.

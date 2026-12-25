@@ -17,12 +17,13 @@ pub fn draw(s: rocketchat.app.State, mut v: ui.View<rocketchat.app.Msg>) {
         let open = v.spring("thread-open", if in_thread || on_shelf { 1.0 } else { 0.0 }, ui.motion.MORPH)
         let p = plan(size, std.num.clamp(open, 0.0, 1.0))
         wall(mut v, s.wall, l, size)
-        let foot = room(mut v, s, l, p)
+        let foot = room(mut v, s, l, p, in_thread || on_shelf)
         side(mut v, s, l, p)
         let reply = if in_thread { thread(mut v, s, l, p) } else { 0.0 }
         if on_shelf { shelf(mut v, s, l, p) }
-        menus(mut v, s, l, p, if s.menu is .Faces { thread: true } { reply } else { foot })
-        if s.begins is .Some(b) { begin(mut v, s, l, p, b) }
+        let up = v.spring("up", if s.menu != .None || s.begins.is_some() { 1.0 } else { 0.0 }, ui.motion.SNAP)
+        menus(mut v, s, l, p, up, if s.menu is .Faces { thread: true } { reply } else { foot })
+        if s.begins is .Some(b) { begin(mut v, s, l, p, up, b) }
         if s.viewing is .Some(a) { viewer(mut v, s, l, p, a) }
         notice(mut v, s, l, p)
     }
@@ -42,7 +43,7 @@ priv fn wall(mut v: ui.View<rocketchat.app.Msg>, w: Wall, l: Look, size: ui.Size
 }
 
 /// The open conversation. Returns how far its composer reaches from the bottom of the window.
-priv fn room(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan) -> f32 {
+priv fn room(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan, beside: bool) -> f32 {
     let sc = s.store.screen
     let pen_w = p.col - PEN_PLUS - PEN_TOOLS
     let tall = pen_height(mut v, s.draft, pen_w)
@@ -65,12 +66,16 @@ priv fn room(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
         if sc.timeline.messages.is_empty() && !sc.timeline.broken { hollow(mut v, l, p, if sc.timeline.loading { "Chargement…" } else { "Personne n’a encore écrit ici. À toi l’honneur." }) }
         head(mut v, s, l, p, r)
         if sc.timeline.broken { broken(mut v, l, p, .LoadOlder { room: sc.room.clone() }) }
+        // In a small window what is at the right covers the end of the composer, which gives way whole.
+        // As that closes, a trace of it is there from the first frame for the keyboard.
+        let shows = if p.size.w >= WIDE { 1.0 } else { std.num.max(1.0 - p.open, if beside { 0.0 } else { 0.02 }) }
+        if shows <= 0.0 { return }
         if !s.feed.follows { latest(mut v, l, false, p.size.w - p.left - p.col, reach + 14.0) }
         let inset = ui.Insets { left: p.left, top: p.size.h - reach, right: p.size.w - p.left - p.col, bottom: 16.0 }
-        v.col("foot-plate", ui.Box { w: .Fill, h: .Fill, pad: inset, style: over(mut v) }) { mut v => v.rect("p", ui.Box { w: .Fill, h: .Fill, style: glass(mut v, l, 23.0) }) }
-        if above > 0.0 { v.col("foot-aside", ui.Box { w: .Fill, h: .Fill, pad: inset, style: over(mut v) }) { mut v => aside(mut v, s, l, false, p.col) } }
+        v.col("foot-plate", ui.Box { w: .Fill, h: .Fill, pad: inset, style: over(mut v, shows) }) { mut v => v.rect("p", ui.Box { w: .Fill, h: .Fill, style: glass(mut v, l, 23.0) }) }
+        if above > 0.0 { v.col("foot-aside", ui.Box { w: .Fill, h: .Fill, pad: inset, style: over(mut v, shows) }) { mut v => aside(mut v, s, l, false, p.col) } }
         let offers = s.offers(false)
-        v.row("foot", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: inset.left, top: inset.top + above, right: inset.right, bottom: inset.bottom }, style: over(mut v) }) { mut v =>
+        v.row("foot", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: inset.left, top: inset.top + above, right: inset.right, bottom: inset.bottom }, style: over(mut v, shows) }) { mut v =>
             pen_plus(mut v, l, false, tall)
             pen(mut v, l, rocketchat.app.COMPOSER, if r.read_only { "Seules certaines personnes écrivent ici" } else if r.kind == .Direct { "Écrire à ${r.name.split(" ")[0]}" } else { fit(mut v, "Écrire dans ${r.name}", pen_w - 36.0, font(15.0)) }, s.draft, pen_w, false, offers.len(), s.choice)
             pen_tools(mut v, s, l, false, tall)
@@ -133,8 +138,8 @@ priv fn aside(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Lo
 
 /// The arrow that leads back to the last messages.
 priv fn latest(mut v: ui.View<rocketchat.app.Msg>, l: Look, thread: bool, right: f32, bottom: f32) {
-    v.col(if thread { "thread-latest" } else { "latest" }, ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right, bottom }, style: over(mut v) }) { mut v =>
-        let st = v.style(ui.Style { overlay: true, radius: 19.0, bg: .Some(l.menu), border_w: 1.0, border: .Some(l.edge), shadow_blur: 16.0, shadow_dy: 5.0, shadow_alpha: 0.18, fade_enter: true, fade_exit: true, enter_dy: 8.0 })
+    v.col(if thread { "thread-latest" } else { "latest" }, ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right, bottom }, style: arriving(mut v, 8.0) }) { mut v =>
+        let st = v.style(ui.Style { overlay: true, radius: 19.0, bg: .Some(l.menu), border_w: 1.0, border: .Some(l.edge), shadow_blur: 16.0, shadow_dy: 5.0, shadow_alpha: 0.18 })
         v.stack("b", ui.Box { w: .Fixed(38.0), h: .Fixed(38.0), style: st }) { mut v => symbol(mut v, l, "go", "chevron.down", "Aller aux derniers messages", 38.0, 14.0, l.ink, .ToEnd { thread }) }
     }
 }
@@ -218,7 +223,7 @@ priv fn beside(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: Plan) -> (ui.Inse
     let seen = std.num.clamp(p.open * 1.5, 0.02, 1.0)
     // It stops the pointer: in a small window it lies over the conversation.
     let plate = v.style(ui.Style { overlay: true, frost: seen, radius: PANEL, bg: .Some(if p.right < p.size.w { l.glass } else { l.menu }), border_w: 1.0, border: .Some(l.edge), shadow_blur: 22.0, shadow_dy: 6.0, shadow_alpha: if l.dark { 0.4 } else { 0.14 }, opacity: seen })
-    v.col("thread-plate", ui.Box { w: .Fill, h: .Fill, pad: inset, style: over(mut v) }) { mut v => v.col("p", ui.Box { w: .Fill, h: .Fill, style: plate }) { _ => {} } }
+    v.col("thread-plate", ui.Box { w: .Fill, h: .Fill, pad: inset, style: v.style(ui.Style { overlay: true, blocks_input: false, fade_exit: true }) }) { mut v => v.col("p", ui.Box { w: .Fill, h: .Fill, style: plate }) { _ => {} } }
     (ui.Insets { left: inset.left + 10.0, top: inset.top, right: inset.right + 10.0, bottom: inset.bottom + 10.0 }, seen)
 }
 
@@ -241,7 +246,7 @@ priv fn thread(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: L
     let pen_w = inner - PEN_PLUS - PEN_TOOLS
     let tall = pen_height(mut v, s.reply, pen_w)
     let above = aside_height(s, true)
-    v.col("thread", ui.Box { w: .Fill, h: .Fill, pad: inset, style: v.style(ui.Style { overlay: true, blocks_input: false, opacity: seen }) }) { mut v =>
+    v.col("thread", ui.Box { w: .Fill, h: .Fill, pad: inset, style: v.style(ui.Style { overlay: true, blocks_input: false, opacity: seen, fade_exit: true }) }) { mut v =>
         beside_head(mut v, s, l, "Fil", "Fermer le fil", inner, .Do { intent: .CloseThread })
         if sc.replies.broken { v.row("broken", ui.Box { w: .Fill, h: .Fixed(32.0), align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
             v.text("t", "Les réponses manquent.", ink(mut v, 13.0, ui.FACE_REGULAR, l.bad))
@@ -265,8 +270,8 @@ priv fn notice(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: L
     let sc = s.store.screen
     if sc.notice.is_empty() { return }
     let most = p.right - p.side - 60.0
-    v.row("notice", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets { left: p.side + 28.0, top: 58.0, right: p.size.w - p.right + GAP, bottom: 0.0 }, style: over(mut v) }) { mut v =>
-        let st = v.style(ui.Style { overlay: true, frost: 1.0, radius: 20.0, bg: .Some(l.menu), border_w: 1.0, border: .Some(l.edge), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.2, fade_enter: true, fade_exit: true, enter_dy: -12.0 })
+    v.row("notice", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets { left: p.side + 28.0, top: 58.0, right: p.size.w - p.right + GAP, bottom: 0.0 }, style: arriving(mut v, -12.0) }) { mut v =>
+        let st = v.style(ui.Style { overlay: true, frost: 1.0, radius: 20.0, bg: .Some(l.menu), border_w: 1.0, border: .Some(l.edge), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.2 })
         v.row("b", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0, pad: ui.Insets { left: 16.0, top: 6.0, right: 6.0, bottom: 6.0 }, style: st }) { mut v =>
             v.text_box("t", sc.notice, .Fixed(std.num.min(wide(mut v, sc.notice, 14.0, ui.FACE_REGULAR) + 1.0, most - 60.0)), .Hug, ink(mut v, 14.0, ui.FACE_REGULAR, l.ink))
             symbol(mut v, l, "ok", "xmark", "Fermer", 28.0, 11.0, l.soft, .Do { intent: .DismissNotice })

@@ -494,7 +494,7 @@ priv fn w_target(s: State, mut k: Walk) -> (str, ui.Id) {
     if dice == 19 { return ("thread", tool(one, "thread")) }
     if dice == 20 { return ("tada", tool(one, ":tada:")) }
     if dice == 21 { let names = ["copy", "quote", "pin", "star", "edit", "delete", "sure"]; let n = names[k.r.pick(7)].clone(); return ("deed $n", deed(if s.more_of.is_empty() { one } else { s.more_of.clone() }, n)) }
-    if dice == 22 { return ("replies", row(one).child("line").child("body").child("replies").child("open")) }
+    if dice == 22 { return ("replies", row(one).child("under").child("replies").child("open")) }
     if dice == 23 { return ("composer", rocketchat.view.composer_id()) }
     if dice == 24 { return ("reply", rocketchat.view.reply_id()) }
     if dice == 25 { return ("smile", root.child("room").child("foot").child("tools").child("smile").child("hit")) }

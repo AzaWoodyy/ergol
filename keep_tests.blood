@@ -66,7 +66,7 @@ test "a message that did not leave goes back in the composer, below what is ther
     let (job, id) = send_now(mut s, "five thousand letters, more than the server takes")
     tell(mut s, .Refused { job, why: "Message size exceeds Message_MaxAllowedSize [error-message-size-exceeded]" })
     type_draft(mut s, "next")
-    b.press(mut s, row(id).child("line").child("body").child("failed").child("back"))
+    b.press(mut s, row(id).child("under").child("failed").child("back"))
     assert s.draft.text == "next\nfive thousand letters, more than the server takes" && s.message(id).is_none()
     // A file goes back beside it.
     s.hold(false, "a.pdf", .Disk { path: "/tmp/a.pdf" })
