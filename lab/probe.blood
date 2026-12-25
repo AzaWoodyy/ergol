@@ -1,0 +1,68 @@
+/// Proves the realtime link of Blood against the lab: alice listens over the WebSocket while bob writes through REST.
+/// Run it with USER_PASSWORD set, from the main checkout's lab/.env.
+namespace rocketchat.probe
+
+priv const HTTP: str = "http://localhost:3300"
+
+@derive(std.Json) priv struct SignIn { user: str, password: str }
+@derive(std.Json) priv struct SignedIn { userId: str, authToken: str }
+@derive(std.Json) priv struct SignInReply { data: SignedIn }
+
+priv fn sign_in(user: str, password: str) -> SignedIn needs { http.Client } fails { http.ClientError } {
+    http.Client.execute(http.ClientRequest.post("$HTTP/api/v1/login").with_json(SignIn { user: user.clone(), password: password.clone() }))?.json<SignInReply>()?.data
+}
+
+priv fn soon(ms: u64) -> u64 needs { std.sys.Clock } { std.sys.Clock.now() + ms * 1_000_000 }
+
+priv fn listen(alice: SignedIn, bob: SignedIn) -> bool
+    needs { http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.sys.Stdio }
+    fails { http.WsConnError, http.ClientError, http.InvalidHeader }
+{
+    let conn = http.WsConn.connect("ws://localhost:3300/websocket", [], .None, http.WsDialConfig { allow_insecure: true, allow_private_ips: true })?
+    defer http.WsConn.abort(move conn)
+    conn.send_text(rocketchat.ddp.connect(), soon(5000))?
+    let text = "probe ${std.sys.Clock.wall().ns}"
+    let until = soon(15_000)
+    loop {
+        let .Some(ev) = conn.next_event(until)? else { return false }
+        let http.WsEvent.Message(.Text(frame)) = ev else { continue }
+        match rocketchat.ddp.parse(frame) {
+            .Connected => conn.send_text(rocketchat.ddp.login("login", alice.authToken), soon(5000))?
+            .Ping => conn.send_text(rocketchat.ddp.PONG, soon(5000))?
+            .Result { id, error, reason } => {
+                std.sys.Stdio.eprintln("$id: ${if error.is_empty() { "ok" } else { "$error $reason" }}")
+                if !error.is_empty() { return false }
+                conn.send_text(rocketchat.ddp.subscribe("mine", "stream-room-messages", "__my_messages__"), soon(5000))?
+            }
+            .Ready { ids } => {
+                std.sys.Stdio.eprintln("subscribed: ${std.text.join(ids, ", ")}")
+                let body = "{\"channel\":\"#equipe-web\",\"text\":${std.json.encode(text)}}"
+                let sent = http.Client.execute(http.ClientRequest.post("$HTTP/api/v1/chat.postMessage").with_json_body(body).with_header("X-User-Id", bob.userId)?.with_header("X-Auth-Token", bob.authToken)?)?
+                std.sys.Stdio.eprintln("bob sent: ${sent.status}")
+            }
+            .Event { stream, key, args } => {
+                std.sys.Stdio.eprintln("$stream $key ${if args.len() > 0 { args[0].encode() } else { "" }}")
+                if args.len() > 0 && args[0].get_view("msg") is .Some(m) && m.as_str() is .Some(got) && got == text { return true }
+            }
+            .Gone { id, reason } => { std.sys.Stdio.eprintln("$id refused: $reason"); return false }
+            _ => {}
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        let password = std.os.env("USER_PASSWORD") catch { _ => { std.sys.Stdio.eprintln("USER_PASSWORD is not set"); return 2 } }
+        let heard = try {
+            listen(sign_in("alice", password)?, sign_in("bob", password)?)?
+        } catch {
+            http.WsConnError.Protocol(e) => { std.sys.Stdio.eprintln("websocket: $e"); false }
+            http.WsConnError.Transport(e) => { std.sys.Stdio.eprintln("websocket: $e"); false }
+            http.ClientError.Request { kind, .. } => { std.sys.Stdio.eprintln("rest: $kind"); false }
+            http.ClientError.Response { status, .. } => { std.sys.Stdio.eprintln("rest: $status"); false }
+            _ => { std.sys.Stdio.eprintln("bad header"); false }
+        }
+        std.sys.Stdio.eprintln(if heard { "PASS  alice heard bob live" } else { "FAIL" })
+        if heard { 0 } else { 1 }
+    }
+}

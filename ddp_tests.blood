@@ -1,0 +1,34 @@
+namespace rocketchat.ddp
+
+test "a subscription names its stream and its key" {
+    assert subscribe("s1", "stream-notify-user", "u/rooms-changed") == "{\"msg\":\"sub\",\"id\":\"s1\",\"name\":\"stream-notify-user\",\"params\":[\"u/rooms-changed\",false]}"
+}
+
+test "the login resumes a token" {
+    assert login("1", "a\"b") == "{\"msg\":\"method\",\"method\":\"login\",\"id\":\"1\",\"params\":[{\"resume\":\"a\\\"b\"}]}"
+}
+
+test "a refused login says why" {
+    let heard = parse("{\"msg\":\"result\",\"id\":\"1\",\"error\":{\"isClientSafe\":true,\"error\":403,\"reason\":\"logged out\",\"message\":\"logged out [403]\"}}")
+    let .Result { id, error, reason } = heard else { fail NotFound {} }
+    assert id == "1"
+    assert error == "403"
+    assert reason == "logged out"
+}
+
+test "a method that worked has no error" {
+    let .Result { error, .. } = parse("{\"msg\":\"result\",\"id\":\"1\",\"result\":{\"id\":\"u\"}}") else { fail NotFound {} }
+    assert error == ""
+}
+
+test "an event keeps its stream, key and arguments" {
+    let .Event { stream, key, args } = parse("{\"msg\":\"changed\",\"collection\":\"stream-room-messages\",\"id\":\"id\",\"fields\":{\"eventName\":\"r1\",\"args\":[{\"_id\":\"m\"},2]}}") else { fail NotFound {} }
+    assert stream == "stream-room-messages"
+    assert key == "r1"
+    assert args.len() == 2
+    assert args[0].encode() == "{\"_id\":\"m\"}"
+}
+
+test "what is not a known frame is ignored" {
+    for frame in ["", "{", "[]", "{\"server_id\":\"0\"}", "{\"msg\":\"changed\"}", "{\"msg\":3}"] { assert parse(frame) is .Other }
+}

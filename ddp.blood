@@ -1,0 +1,92 @@
+/// The realtime protocol of Rocket.Chat (DDP) as text: what the client says, and what the server answers. No I/O here.
+namespace rocketchat.ddp
+
+/// What one text frame from the server means to the client.
+pub enum Heard {
+    /// The server accepted the protocol version. The login may follow.
+    Connected
+    /// Answer it with [[pong]], or the server hangs up.
+    Ping
+    Pong
+    /// A method ended. `error` is empty when it worked.
+    Result { id: str, error: str, reason: str }
+    /// These subscriptions deliver from now on.
+    Ready { ids: Vec<str> }
+    /// The server refused or ended a subscription.
+    Gone { id: str, reason: str }
+    /// One event of a stream, such as a new message.
+    Event { stream: str, key: str, args: Vec<std.json.Value> }
+    /// The server speaks another version of the protocol.
+    Refused
+    Other
+}
+
+@derive(std.Json) priv struct Hello { msg: str = "connect", version: str = "1", support: Vec<str> = ["1"] }
+@derive(std.Json) priv struct Resume { resume: str }
+@derive(std.Json) priv struct Login { msg: str = "method", method: str = "login", id: str, params: Vec<Resume> }
+@derive(std.Json) priv struct Unsub { msg: str = "unsub", id: str }
+
+pub const PONG: str = "{\"msg\":\"pong\"}"
+pub const PING: str = "{\"msg\":\"ping\"}"
+
+pub fn connect() -> str { std.json.encode(Hello {}) }
+
+pub fn login(id: str, token: str) -> str { std.json.encode(Login { id: id.clone(), params: [Resume { resume: token.clone() }] }) }
+
+/// Subscribes to the events of `stream` that carry `key`. The `false` asks for no stored collection.
+pub fn subscribe(id: str, stream: str, key: str) -> str {
+    "{\"msg\":\"sub\",\"id\":${std.json.encode(id)},\"name\":${std.json.encode(stream)},\"params\":[${std.json.encode(key)},false]}"
+}
+
+pub fn unsubscribe(id: str) -> str { std.json.encode(Unsub { id: id.clone() }) }
+
+/// Calls `method`. `params` is a JSON list.
+pub fn call(id: str, method: str, params: str) -> str {
+    "{\"msg\":\"method\",\"id\":${std.json.encode(id)},\"method\":${std.json.encode(method)},\"params\":$params}"
+}
+
+priv fn text_of(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(found) { found.as_str() ?? "" } else { "" }
+}
+
+priv fn trouble(v: std.json.Value) -> (str, str) {
+    let .Some(e) = v.get_view("error") else { return ("", "") }
+    let code = if e.get_view("error") is .Some(c) { c.as_str() ?? c.encode() } else { "" }
+    let reason = text_of(e, "reason")
+    (if code.is_empty() { "failed" } else { code }, if reason.is_empty() { text_of(e, "message") } else { reason })
+}
+
+/// Reads one frame. `.Other` stands for what the client has no use for, also when it is not JSON.
+pub fn parse(frame: str) -> Heard {
+    let v = std.json.Value.parse(frame) catch { std.json.Bad { .. } => return .Other }
+    match text_of(v, "msg") {
+        "ping" => .Ping
+        "pong" => .Pong
+        "connected" => .Connected
+        "failed" => .Refused
+        "result" => {
+            let (error, reason) = trouble(v)
+            .Result { id: text_of(v, "id"), error, reason }
+        }
+        "nosub" => {
+            let (_, reason) = trouble(v)
+            .Gone { id: text_of(v, "id"), reason }
+        }
+        "ready" => {
+            let ids: Vec<str> = []
+            if v.get_view("subs") is .Some(subs) {
+                for i in 0..subs.len() { if subs.at_view(i) is .Some(s) { ids.push(s.as_str() ?? "") } }
+            }
+            .Ready { ids }
+        }
+        "changed" => {
+            let .Some(fields) = v.get_view("fields") else { return .Other }
+            let args: Vec<std.json.Value> = []
+            if fields.get_view("args") is .Some(list) {
+                for i in 0..list.len() { if list.at_view(i) is .Some(a) { args.push(a.to_owned()) } }
+            }
+            .Event { stream: text_of(v, "collection"), key: text_of(fields, "eventName"), args }
+        }
+        _ => .Other
+    }
+}
