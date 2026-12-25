@@ -9,7 +9,8 @@ priv const LEAVE_MS: i64 = 3_000
 /// `--panel NAME` or `NAME:TEXT` opens search, pinned, starred, members, new, jump, faces, account, tools or deeds, `--view` shows the last picture of the room alone, `--light` and `--dark` pick the theme,
 /// `--size WxH` the size of the window. `--film DIR` goes to the room `--then NAME` instead, or to
 /// several, `NAME,NAME`, half a second apart, and saves each frame meanwhile as DIR/MILLISECONDS.png.
-priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", text: str = "", attach: str = "", panel: str = "", thread: bool = false, view: bool = false, dark: Option<bool> = .None, w: f32 = 1280.0, h: f32 = 800.0, film: str = "", then: Vec<str> = [] }
+/// `--race SECS` scrolls the room up and down that long, and prints how long its frames took.
+priv struct Options { shot: Option<str> = .None, after: i64 = 4, room: str = "", text: str = "", attach: str = "", panel: str = "", thread: bool = false, view: bool = false, dark: Option<bool> = .None, w: f32 = 1280.0, h: f32 = 800.0, film: str = "", then: Vec<str> = [], race: i64 = 0 }
 
 priv fn options(args: Vec<str>) -> Options {
     let o = Options {}
@@ -27,6 +28,7 @@ priv fn options(args: Vec<str>) -> Options {
             "--size" => { let p = (next ?? "").split("x"); if p.len() == 2 { o.w = number(p[0], o.w); o.h = number(p[1], o.h) } }
             "--film" => o.film = next ?? ""
             "--then" => o.then = (next ?? "").split(",")
+            "--race" => o.race = (std.num.parse_u64(next ?? "") catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }).to_i64()
             "--light" => o.dark = .Some(false)
             "--dark" => o.dark = .Some(true)
             _ => {}
@@ -151,6 +153,17 @@ priv fn settle(mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut feed: feed.Feed, 
     changed
 }
 
+/// Gives the list of rooms its height. Returns whether the next frame would differ.
+priv fn settle_side(mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut s: app.State) -> bool {
+    let .Some(at) = r.find_slot(ui.app.MAIN) else { return false }
+    let leased = r.take_slot(at)
+    let .Some(slot) = move leased else { return false }
+    let slab = slot.session.scene.slab
+    let changed = if slab.v.decl.find(rocketchat.view.side_id()) is .Some(node) { s.settle_side(slab.laid.target[node.to_u64()].h) } else { false }
+    r.restore_slot(at, move slot)
+    changed
+}
+
 /// What a lane of a server does, by its number.
 priv const READS: u64 = 0
 priv const WRITES: u64 = 1
@@ -209,6 +222,9 @@ pub fn main() -> u8 {
             let code: u8 = 0
             let badge = ""
             let turns: u64 = 0
+            // How long each turn of `--race` took, in microseconds.
+            let laps: Vec<u64> = []
+            let last: u64 = 0
             loop {
                 if (try ui.desktop.Host.poll_notification_click()) is .Ok(.Some(id)) { h.go_to(id); r.invalidate(ui.app.MAIN) }
                 h.look(rocketchat.desk.now(), rocketchat.mac.is_active())
@@ -244,8 +260,18 @@ pub fn main() -> u8 {
                 }
                 let moved = settle(mut r, mut h.servers[at].feed, rocketchat.view.feed_id(false))
                 if settle(mut r, mut h.servers[at].thread_feed, rocketchat.view.feed_id(true)) || moved { r.invalidate(ui.app.MAIN) }
+                if settle_side(mut r, mut h.servers[at]) { r.invalidate(ui.app.MAIN); r.wake_now() }
                 h.servers[at].look_around()
                 if pose(mut o, mut h.servers[at]) { r.invalidate(ui.app.MAIN) }
+                if o.race > 0 && rocketchat.desk.now() > opened + o.after * 1000 {
+                    let now = std.sys.Clock.now()
+                    if last > 0 { laps.push((now - last) / 1_000) }
+                    last = now
+                    if rocketchat.desk.now() > opened + (o.after + o.race) * 1000 { break }
+                    h.servers[at].scroll(if laps.len() % 240 < 120 { -24.0 } else { 24.0 })
+                    r.invalidate(ui.app.MAIN)
+                    r.wake_now()
+                }
                 if filming {
                     let ms = rocketchat.desk.now() - opened - o.after * 1000
                     let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.screenshot("${o.film}/${10_000 + ms}.png") }
@@ -261,6 +287,10 @@ pub fn main() -> u8 {
                 }
             }
             r.close()
+            if !laps.is_empty() {
+                laps.sort()
+                std.sys.Stdio.eprintln("${laps.len()} frames: median ${laps[laps.len() / 2]} us, 95% within ${laps[laps.len() * 95 / 100]} us, 99% within ${laps[laps.len() * 99 / 100]} us, worst ${laps[laps.len() - 1]} us")
+            }
             for (slot, e) in h.errands() { run_errand(e, mut h, orders[slot]) }
             for s in mut h.servers { send_out(mut s, lanes, orders) }
             // A message sent just before quitting still leaves.

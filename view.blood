@@ -9,14 +9,14 @@ pub fn feed_id(thread: bool) -> ui.Id { ui.key("root").child(if thread { "thread
 pub fn draw(s: rocketchat.app.State, mut v: ui.View<rocketchat.app.Msg>) {
     let l = look(s.dark)
     let size = v.vp()
-    if s.account.is_none() || s.form.busy { v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v => wall(mut v, l, size); sign_in(mut v, s, l) }; return }
+    if s.account.is_none() || s.form.busy { v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v => wall(mut v, s.wall, l, size); sign_in(mut v, s, l) }; return }
     let sc = s.store.screen
     let in_thread = !sc.thread.is_empty()
     let on_shelf = !in_thread && !sc.room.is_empty() && sc.shelf != .Closed
     v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         let open = v.spring("thread-open", if in_thread || on_shelf { 1.0 } else { 0.0 }, ui.motion.MORPH)
         let p = plan(size, std.num.clamp(open, 0.0, 1.0))
-        wall(mut v, l, size)
+        wall(mut v, s.wall, l, size)
         let foot = room(mut v, s, l, p)
         side(mut v, s, l, p)
         let reply = if in_thread { thread(mut v, s, l, p) } else { 0.0 }
@@ -37,8 +37,8 @@ priv fn everywhere(mut v: ui.View<rocketchat.app.Msg>) {
     v.key(.Escape, ui.Mods {}, .Escape)
 }
 
-priv fn wall(mut v: ui.View<rocketchat.app.Msg>, l: Look, size: ui.Size) {
-    v.stack("wall", ui.Box { w: .Fill, h: .Fill, style: fill(mut v, wall_at(l.dark, 0.5, 0.5)) }) { mut v => paint_wall(mut v, l.dark, size, 0.0, size.h, 1.0, 1.0, 10) }
+priv fn wall(mut v: ui.View<rocketchat.app.Msg>, w: Wall, l: Look, size: ui.Size) {
+    v.stack("wall", ui.Box { w: .Fill, h: .Fill, style: fill(mut v, wall_at(l.dark, 0.5, 0.5)) }) { mut v => paint_wall(mut v, w, l.dark, size, 0.0, size.h, 1.0, 1.0) }
 }
 
 /// The open conversation. Returns how far its composer reaches from the bottom of the window.
@@ -57,10 +57,10 @@ priv fn room(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
         // Text fades out before the controls instead of running under them.
         v.stack("fades", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.decorative()
-            paint_wall(mut v, l.dark, p.size, 0.0, 22.0, 1.0, 1.0, 1)
-            paint_wall(mut v, l.dark, p.size, 22.0, 70.0, 1.0, 0.0, 3)
-            paint_wall(mut v, l.dark, p.size, p.size.h - 56.0, p.size.h - 20.0, 0.0, 1.0, 3)
-            paint_wall(mut v, l.dark, p.size, p.size.h - 20.0, p.size.h, 1.0, 1.0, 1)
+            paint_wall(mut v, s.wall, l.dark, p.size, 0.0, 22.0, 1.0, 1.0, 1)
+            paint_wall(mut v, s.wall, l.dark, p.size, 22.0, 70.0, 1.0, 0.0, 3)
+            paint_wall(mut v, s.wall, l.dark, p.size, p.size.h - 56.0, p.size.h - 20.0, 0.0, 1.0, 3)
+            paint_wall(mut v, s.wall, l.dark, p.size, p.size.h - 20.0, p.size.h, 1.0, 1.0, 1)
         }
         if sc.timeline.messages.is_empty() && !sc.timeline.broken { hollow(mut v, l, p, if sc.timeline.loading { "Chargement…" } else { "Personne n’a encore écrit ici. À toi l’honneur." }) }
         head(mut v, s, l, p, r)

@@ -22,6 +22,8 @@ pub enum Msg {
     StartQuote { message: str, thread: bool }
     StopQuote { thread: bool }
     Wheel { thread: bool, dy: f32 }
+    /// The same over the list of rooms.
+    SideWheel { dy: f32 }
     ToEnd { thread: bool }
     /// Shows or hides what can be done with a message.
     Pick { message: str }
@@ -205,7 +207,15 @@ pub struct State {
     pub thread_feed: rocketchat.feed.Feed = rocketchat.feed.Feed.new()
     /// The lists of the rooms the store keeps, so that one shows at once when the person comes back.
     priv feeds: Map<str, Left> = []
+    /// How far the list of rooms is scrolled and how high it is, in points.
+    priv side_at: f32 = 0.0
+    priv side_view: f32 = 0.0
+    /// The room that list last came to.
+    priv side_room: str = ""
+    /// Its rows glide to their new places.
+    pub side_glides: bool = false
     pub dark: bool = true
+    pub wall: rocketchat.view.Wall = rocketchat.view.Wall.new()
     /// This app is the one in front.
     pub active: bool = true
     /// The window shows this server, and not another.
@@ -504,12 +514,13 @@ priv fn hear(mut s: State, told: rocketchat.desk.Told) {
     }
     let room = s.store.screen.room.clone()
     let thread = s.store.screen.thread.clone()
-    let plain = is_plain(s)
+    let look = bare(s)
+    s.side_glides = true
     s.store.hear(told.news.clone(), s.now)
     // A server in the back leaves the focus alone.
     if s.store.screen.room != room { s.to_composer = s.shown }
     // The room can be gone, or a new one ready.
-    moved(mut s, room, thread, plain)
+    moved(mut s, room, thread, look)
     refresh(mut s)
     go(mut s)
 }
@@ -517,8 +528,8 @@ priv fn hear(mut s: State, told: rocketchat.desk.Told) {
 priv fn keys(t: rocketchat.model.Timeline) -> Vec<str> { t.messages.map { m => m.id.clone() } }
 
 priv fn refresh(mut s: State) {
-    s.feed.show(keys(s.store.screen.timeline))
-    s.thread_feed.show(keys(s.store.screen.replies))
+    if !s.feed.holds(s.store.screen.timeline.messages) { s.feed.show(keys(s.store.screen.timeline)) }
+    if !s.thread_feed.holds(s.store.screen.replies.messages) { s.thread_feed.show(keys(s.store.screen.replies)) }
 }
 
 /// Gives the composer back what it held before the edit.
@@ -532,27 +543,37 @@ priv fn end_edit(mut s: State) {
 /// The list of a room that was left, and the messages it had then.
 priv struct Left { feed: rocketchat.feed.Feed, messages: Vec<rocketchat.model.Message> }
 
-/// Only its messages give the conversation its look: nothing stands beside it, no line says what is new, nobody writes.
-priv fn is_plain(s: State) -> bool {
-    let sc = s.store.screen
-    sc.thread.is_empty() && sc.shelf is .Closed && sc.read_to == 0 && !sc.typing.any { w => w.room == sc.room }
+/// What else than its messages gives a conversation its look.
+@derive(Copy)
+priv struct Bare {
+    /// Nothing stands beside it, so it has its full width.
+    wide: bool
+    /// No line says what is new, and nobody writes.
+    quiet: bool
 }
 
-/// Puts the list of the open room in place of that of `room`, which was `plain` ([[is_plain]]).
-priv fn turn_to(mut s: State, room: str, plain: bool) {
+priv fn bare(s: State) -> Bare {
+    let sc = s.store.screen
+    Bare { wide: sc.thread.is_empty() && sc.shelf is .Closed, quiet: sc.read_to == 0 && !sc.typing.any { w => w.room == sc.room } }
+}
+
+/// Puts the list of the open room in place of that of `room`, which had the look `was`.
+priv fn turn_to(mut s: State, room: str, was: Bare) {
     let sc = s.store.screen
     let known = s.feeds.remove(sc.room)
-    let same = known is .Some(k) && is_plain(s) && k.feed.wide == s.feed.wide && k.messages == sc.timeline.messages
+    // A thread that was open takes a moment to close, and the room is narrower meanwhile.
+    let same = known is .Some(k) && was.wide && bare(s).quiet && k.feed.wide == s.feed.wide && k.messages == sc.timeline.messages
     let next = match move known { .Some(k) => k.feed, .None => rocketchat.feed.Feed.new() }
     let left = std.mem.replace(mut s.feed, move next)
     for r in s.feeds.keys() { if !s.store.keeps(r) { let _ = s.feeds.remove(r) } }
-    if plain && left.steady && s.store.kept_messages(room) is .Some(messages) { s.feeds.insert(room.clone(), Left { feed: left, messages }) }
-    s.feed.back(keys(s.store.screen.timeline), same)
+    let view = left.view
+    if was.wide && was.quiet && left.steady && s.store.kept_messages(room) is .Some(messages) { s.feeds.insert(room.clone(), Left { feed: left, messages }) }
+    s.feed.back(view, keys(s.store.screen.timeline), same)
 }
 
-/// What the window forgets when another room or thread opens than `room` and `thread`, or none. `plain` is [[is_plain]]
-/// before that.
-priv fn moved(mut s: State, room: str, thread: str, plain: bool) {
+/// What the window forgets when another room or thread opens than `room` and `thread`, or none. `was` is the
+/// look of that room.
+priv fn moved(mut s: State, room: str, thread: str, was: Bare) {
     if s.store.screen.room != room {
         end_edit(mut s)
         s.drafts.insert(room.clone(), s.draft.text.clone())
@@ -563,7 +584,7 @@ priv fn moved(mut s: State, room: str, thread: str, plain: bool) {
         s.doomed = ""
         s.filter = ""
         s.typing_at = 0
-        turn_to(mut s, room, plain)
+        turn_to(mut s, room, was)
         s.viewing = .None
         s.shelf_text = ""
         s.begins = .None
@@ -576,10 +597,10 @@ priv fn moved(mut s: State, room: str, thread: str, plain: bool) {
 priv fn intend(mut s: State, intent: rocketchat.model.Intent) {
     let was = s.store.screen.room.clone()
     let thread = s.store.screen.thread.clone()
-    let plain = is_plain(s)
+    let look = bare(s)
     s.count += 1
     s.store.ask(intent, s.now, "${s.salt}${s.count}")
-    moved(mut s, was, thread, plain)
+    moved(mut s, was, thread, look)
     refresh(mut s)
 }
 
@@ -710,6 +731,44 @@ pub fn State.rooms(s: State) -> Vec<rocketchat.model.Room> {
     let out: Vec<rocketchat.model.Room> = []
     for r in s.store.screen.rooms { if wanted.is_empty() || plain(r.name).contains(wanted) { out.push(r.clone()) } }
     out
+}
+
+/// Where the rooms the filter leaves stand in the screen's.
+pub fn State.listed(s: State) -> Vec<u64> {
+    let wanted = plain(s.filter.trim())
+    let out: Vec<u64> = []
+    for i in 0..s.store.screen.rooms.len() { if wanted.is_empty() || plain(s.store.screen.rooms[i].name).contains(wanted) { out.push(i) } }
+    out
+}
+
+/// From one room to the next in the list, in points.
+pub const SIDE_ROW: f32 = 59.0
+
+/// Which of `n` rooms are in sight. Until the list has its height it is taken for `high`.
+pub fn State.side_window(s: State, n: u64, high: f32) -> ui.ListAt {
+    let view = if s.side_view > 0.0 { s.side_view } else { high }
+    let at = std.num.clamp(s.side_at, 0.0, side_end(n, view))
+    let first = std.f32.floor(at / SIDE_ROW).to_u64()
+    ui.ListAt { first: first.saturating_sub(1), end: std.num.min(first + std.f32.ceil(view / SIDE_ROW).to_u64() + 2, n), anchor: first, top: first.to_f32() * SIDE_ROW - at, sticky: .None, count: n }
+}
+
+/// How far `n` rooms scroll in `view` points.
+priv fn side_end(n: u64, view: f32) -> f32 { std.num.max(n.to_f32() * SIDE_ROW - view, 0.0) }
+
+/// Takes the height of the list of rooms, and brings a room that just opened in sight. Returns whether the list moved.
+pub fn State.settle_side(mut s: State, view: f32) -> bool {
+    let changed = view != s.side_view
+    s.side_view = view
+    if s.side_room == s.store.screen.room { return changed }
+    s.side_room = s.store.screen.room.clone()
+    let rooms = s.listed()
+    let .Some(i) = rooms.find_index({ k => s.store.screen.rooms[k].id == s.side_room }) else { return changed }
+    let was = s.side_at
+    let top = i.to_f32() * SIDE_ROW
+    s.side_at = std.num.min(std.num.max(was, top + SIDE_ROW - view), top)
+    if s.side_at == was { return changed }
+    s.side_glides = false
+    true
 }
 
 pub const COMPOSER: str = "composer"
@@ -847,6 +906,10 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .StopQuote { thread } => if thread { s.reply_quoting = "" } else { s.quoting = "" }
         // Who scrolls no longer waits for the message that was on its way.
         .Wheel { thread, dy } => if thread { s.thread_glides = false; let _ = s.thread_feed.wheel(dy) } else { s.glides = false; s.seeking = ""; let _ = s.feed.wheel(dy) }
+        .SideWheel { dy } => {
+            s.side_glides = false
+            s.side_at = std.num.clamp(s.side_at + dy, 0.0, side_end(s.listed().len(), s.side_view))
+        }
         .ToEnd { thread } => if thread { s.thread_feed.to_end() } else { s.seeking = ""; s.feed.to_end() }
         .Pick { message } => { s.no_offers = true; s.picked = if s.picked == message { "" } else { message }; s.doomed = "" }
         .StartEdit { message } => if s.message(message) is .Some(m) {
@@ -860,7 +923,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .StopEdit => end_edit(mut s)
         .AskDelete { message } => s.doomed = message
-        .Filter { text } => s.filter = text
+        .Filter { text } => { s.filter = text; s.side_glides = false; s.side_at = 0.0; s.side_room = "" }
         .FilterGo => {
             let rooms = s.rooms()
             if rooms.is_empty() { return }
@@ -940,6 +1003,9 @@ pub fn State.look_around(mut s: State) {
         if unread { intend(mut s, .MarkRead { room }) }
     }
 }
+
+/// Scrolls the open room by hand, for a measure.
+pub fn State.scroll(mut s: State, dy: f32) { act(mut s, .Wheel { thread: false, dy }, mut ui.Cmds.new<Msg>()) }
 
 /// Opens the room called `name` once it is known.
 pub fn State.open_named(mut s: State, name: str) {

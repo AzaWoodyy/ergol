@@ -1,0 +1,137 @@
+/// How long the window's thread takes for what the person does most, in a large account: 300 rooms, 1000 messages in the
+/// open one. `blood bench` runs them. A frame has 8.3 ms on a 120 Hz screen.
+namespace rocketchat.app
+
+priv const ROOMS: u64 = 300
+priv const MANY: u64 = 1_000
+
+priv fn many(room: str) -> Vec<rocketchat.model.Message> {
+    let texts = [
+        "Salut, tu as vu la *nouvelle page* ? Le lien : https://example.com/page?id=12 et `du code` au milieu."
+        "Oui"
+        "Un texte plus long, comme on en écrit quand on explique quelque chose à toute l'équipe : ce qui change, pourquoi, et ce qu'il reste à faire avant vendredi. @alice tu peux regarder ? :thumbsup: On en reparle demain matin, tranquillement, avec tout le monde."
+        "- un\n- deux\n- trois"
+        "> cité\nréponse avec _italique_ et ~barré~"
+        "```\nlet a = 1\nlet b = 2\n```"
+    ]
+    let all: Vec<rocketchat.model.Message> = []
+    for i in 0..MANY {
+        let m = msg("$room-$i", 1_000 + i.to_i64() * 60_000, if i % 3 == 0 { "alice" } else if i % 3 == 1 { "bob" } else { "chloe" })
+        m.room = room.clone()
+        m.text = texts[i % texts.len()].clone()
+        if i % 10 == 0 { m.reactions.push(rocketchat.model.Reaction { emoji: ":tada:", usernames: ["bob"] }) }
+        all.push(m)
+    }
+    all
+}
+
+/// The large account, its window at rest.
+priv fn large() -> (State, Bench) {
+    let s = ready()
+    for i in 0..ROOMS {
+        tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "r$i", kind: if i % 3 == 0 { .Private } else { .Channel }, name: "salon-$i" } })
+        tell(mut s, .Place { place: rocketchat.wire.Place { room: "r$i", last_at: 1_000 + i.to_i64(), last_text: "Le dernier *mot* du salon $i, un peu long pour sa ligne" } })
+    }
+    let cmds = ui.Cmds.new<Msg>()
+    for room in ["b", "a"] {
+        update(mut s, .Do { intent: .OpenRoom { room: room.clone() } }, mut cmds)
+        tell(mut s, .Page { room: room.clone(), messages: many(room), more: false })
+    }
+    let b = show(s)
+    b.rest(mut s)
+    s.store.jobs = []
+    (s, b)
+}
+
+pub fn bench_frame(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = large()
+    while b.step() { w.frame(s) }
+    s.feed.list.len()
+}
+
+pub fn bench_wheel(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = large()
+    let n: u64 = 0
+    while b.step() {
+        update(mut s, .Wheel { thread: false, dy: if n % 400 < 200 { -40.0 } else { 40.0 } }, mut ui.Cmds.new<Msg>())
+        w.frame(s)
+        late(w, mut s)
+        n += 1
+    }
+    n
+}
+
+pub fn bench_type(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = large()
+    let n: u64 = 0
+    while b.step() {
+        update(mut s, .Edit { thread: false, step: .Type { text: if n % 60 == 59 { "\n" } else { "e" } }, top: 0 }, mut ui.Cmds.new<Msg>())
+        if n % 300 == 299 { s.draft = rocketchat.editor.Editor.new() }
+        w.frame(s)
+        n += 1
+    }
+    n
+}
+
+pub fn bench_message(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = large()
+    let n: u64 = 0
+    let m = msg("x", 200_000_000)
+    while b.step() {
+        m.text = "again $n"
+        tell(mut s, .Message { message: m.clone() })
+        w.frame(s)
+        late(w, mut s)
+        s.store.jobs = []
+        n += 1
+    }
+    n
+}
+
+pub fn bench_room(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = large()
+    let n: u64 = 0
+    while b.step() {
+        update(mut s, .Do { intent: .OpenRoom { room: if n % 2 == 0 { "b" } else { "a" } } }, mut ui.Cmds.new<Msg>())
+        late(w, mut s)
+        w.frame(s)
+        late(w, mut s)
+        s.store.jobs = []
+        n += 1
+    }
+    n
+}
+
+pub fn bench_tick(mut b: std.perf.Bencher) -> u64 {
+    let (s, _) = large()
+    let n: u64 = 0
+    while b.step() { update(mut s, .Tick, mut ui.Cmds.new<Msg>()); n += 1 }
+    n
+}
+
+/// What the main loop does besides the frame, at each event.
+pub fn bench_loop(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = large()
+    let h = rocketchat.hub.Hub.new("t")
+    h.servers[0] = s
+    let n: u64 = 0
+    while b.step() {
+        h.look(n.to_i64(), true)
+        n += h.badge().len()
+        n += h.errands().len()
+        late(w, mut h.servers[0])
+        h.servers[0].look_around()
+    }
+    n
+}
+
+/// The pointer moves over the messages.
+pub fn bench_mouse(mut b: std.perf.Bencher) -> u64 {
+    let (s, w) = large()
+    let n: u64 = 0
+    while b.step() {
+        w.scene.input_with(mut s, .Move { x: 600.0 + (n % 300).to_f32(), y: 300.0 + (n % 200).to_f32() }, rocketchat.view.draw, on)
+        n += 1
+    }
+    n
+}

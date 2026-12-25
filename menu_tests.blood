@@ -309,7 +309,7 @@ test "a room stands at its place from the first frame that shows it" {
     assert b.at(bubble("n29")) == there
     // The open room and the next one do not touch.
     let rows = ui.key("root").child("side").child("rooms").child("rows")
-    let (one, two) = (b.at(rows.child("a")), b.at(rows.child("b")))
+    let (one, two) = (b.at(rows.child("a").child("hit")), b.at(rows.child("b").child("hit")))
     assert std.f32.abs(one.y - two.y) >= one.h + 2.0
     // Back to one that changed meanwhile: hidden until it has its heights again.
     let longer = page(30)[29].clone()
@@ -376,4 +376,61 @@ test "Tab goes from a bubble to its own tools" {
         assert b.scene.focused() == tool(id, ":thumbsup:")
         b.press(mut s, bubble(id))
     }
+}
+
+test "only the rooms in sight are drawn, the wheel leads to the last, and an open room comes in sight" {
+    let s = ready()
+    for i in 0..300 { tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "r$i", kind: .Channel, name: "room $i" } }); tell(mut s, .Place { place: rocketchat.wire.Place { room: "r$i", last_at: 900_000 - i.to_i64(), last_text: "x" } }) }
+    update(mut s, .Do { intent: .OpenRoom { room: "r0" } }, mut ui.Cmds.new<Msg>())
+    let b = show(s)
+    b.rest(mut s)
+    let rows = rocketchat.view.side_id()
+    let drawn: u64 = 0
+    for i in 0..300 { if b.scene.rect_of(rows.child("r$i").child("hit")).is_some() { drawn += 1 } }
+    assert drawn > 10 && drawn < 18
+    let list = b.at(rows)
+    let first = b.at(rows.child("r0").child("hit"))
+    assert first.y == list.y
+    b.scene.input_with(mut s, .Wheel { x: 100.0, y: 300.0, dy: 10.0 }, rocketchat.view.draw, on)
+    b.rest(mut s)
+    assert b.at(rows.child("r0").child("hit")).y == first.y - 10.0
+    b.scene.input_with(mut s, .Wheel { x: 100.0, y: 300.0, dy: 90_000.0 }, rocketchat.view.draw, on)
+    b.rest(mut s)
+    let last = s.store.screen.rooms[s.store.screen.rooms.len() - 1].id.clone()
+    let end = b.at(rows.child(last))
+    assert end.y + end.h == list.y + list.h
+    // Back up to the room that opens, no further than needed.
+    update(mut s, .Do { intent: .OpenRoom { room: "r5" } }, mut ui.Cmds.new<Msg>())
+    b.rest(mut s)
+    let r = b.at(rows.child("r5").child("hit"))
+    assert r.y == list.y
+    b.press(mut s, rows.child("r7").child("hit"))
+    assert s.store.screen.room == "r7" && b.at(rows.child("r5").child("hit")) == r
+    // The filter starts at the top.
+    update(mut s, .Filter { text: "room 29" }, mut ui.Cmds.new<Msg>())
+    b.rest(mut s)
+    assert b.at(rows.child("r29").child("hit")).y == list.y
+}
+
+test "back in a room after the window grew, or from one with a thread open, nothing jumps" {
+    let s = ready()
+    let cmds = ui.Cmds.new<Msg>()
+    for i in 0..30 { tell(mut s, .Message { message: msg("n$i", 3_000 + i.to_i64(), "alice") }) }
+    let b = show(s)
+    b.rest(mut s)
+    update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut cmds)
+    tell(mut s, .Page { room: "b", messages: page(30), more: false })
+    b.rest(mut s)
+    let tall = show(s, 1280.0, 1000.0)
+    tall.rest(mut s)
+    update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
+    assert s.feed.steady
+    tall.frame(s)
+    let first = tall.at(bubble("n29"))
+    tall.rest(mut s)
+    assert tall.at(bubble("n29")) == first
+    update(mut s, .Do { intent: .OpenThread { room: "a", message: "n1" } }, mut cmds)
+    tall.rest(mut s)
+    update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut cmds)
+    assert !s.feed.steady
 }

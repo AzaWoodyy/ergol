@@ -89,17 +89,44 @@ pub fn wall_at(dark: bool, x: f32, y: f32) -> ui.Color {
 }
 
 priv const WALL_COLS: u64 = 16
+priv const WALL_ROWS: u64 = 10
+
+/// The colours of the wall on a grid, for the day and for the night. They cost more than the rest of a frame to work
+/// out, and never change.
+pub struct Wall { priv day: Vec<ui.Color>, priv night: Vec<ui.Color> }
+
+pub fn Wall.new() -> Wall {
+    let w = Wall { day: [], night: [] }
+    for j in 0..WALL_ROWS + 1 {
+        for i in 0..WALL_COLS + 1 {
+            let (x, y) = (i.to_f32() / WALL_COLS.to_f32(), j.to_f32() / WALL_ROWS.to_f32())
+            w.day.push(wall_at(false, x, y))
+            w.night.push(wall_at(true, x, y))
+        }
+    }
+    w
+}
+
+/// The colour in column `i` of the grid at a height given as a part of the window, as the screen mixes it between two rows.
+priv fn Wall.at(w: Wall, dark: bool, i: u64, y: f32) -> ui.Color {
+    let up = std.num.clamp(y, 0.0, 1.0) * WALL_ROWS.to_f32()
+    let row = std.num.min(std.f32.floor(up).to_u64(), WALL_ROWS - 1)
+    let t = up - row.to_f32()
+    let k = row * (WALL_COLS + 1) + i
+    let (a, b) = if dark { (w.night[k], w.night[k + WALL_COLS + 1]) } else { (w.day[k], w.day[k + WALL_COLS + 1]) }
+    ui.Color { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: 1.0 }
+}
 
 /// Paints the wall between two heights of the open box, from one strength to another. The box is as large as the window.
 /// Drawn once whole, and once more over the text that has to fade out before an edge.
-pub fn paint_wall(mut v: ui.View<rocketchat.app.Msg>, dark: bool, size: ui.Size, from: f32, to: f32, a: f32, b: f32, rows: u64) {
-    let out: Vec<ui.engine.TriInst> = []
-    let points: Vec<(f32, f32, ui.Color)> = []
+pub fn paint_wall(mut v: ui.View<rocketchat.app.Msg>, w: Wall, dark: bool, size: ui.Size, from: f32, to: f32, a: f32, b: f32, rows: u64 = WALL_ROWS) {
+    let out = Vec.with_capacity<ui.engine.TriInst>(rows * WALL_COLS * 2)
+    let points = Vec.with_capacity<(f32, f32, ui.Color)>((rows + 1) * (WALL_COLS + 1))
     for j in 0..rows + 1 {
         for i in 0..WALL_COLS + 1 {
             let (x, t) = (i.to_f32() / WALL_COLS.to_f32(), j.to_f32() / rows.to_f32())
             let y = from + (to - from) * t
-            points.push((x * size.w, y, wall_at(dark, x, y / size.h).with_alpha(a + (b - a) * t)))
+            points.push((x * size.w, y, w.at(dark, i, y / size.h).with_alpha(a + (b - a) * t)))
         }
     }
     let wide = WALL_COLS + 1

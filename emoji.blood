@@ -21,8 +21,14 @@ pub fn glyph(name: str) -> str {
 
 /// `text` with the short names it knows turned into emoji.
 pub fn show(text: str) -> str {
-    if !text.contains(":") { return text.clone() }
-    let out = text.clone()
-    for (known, sign) in ALL { if out.contains(known) { out = out.replace(known, sign) } }
+    // Between two colons stands a name, or the second one begins it.
+    let parts = text.split(":")
+    let out = parts[0].clone()
+    let i: u64 = 1
+    while i < parts.len() {
+        let name = ":${parts[i]}:"
+        let sign = glyph(name)
+        if i + 1 < parts.len() && sign != name { out.push(sign); out.push(parts[i + 1]); i += 2 } else { out.push(":"); out.push(parts[i]); i += 1 }
+    }
     out
 }

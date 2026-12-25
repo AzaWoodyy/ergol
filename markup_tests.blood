@@ -68,3 +68,9 @@ test "a long quote is cut" {
     assert some("a\nb", 2) == "a\nb"
     assert some("a\nb\nc", 2) == "a\nb…"
 }
+
+test "a colon that starts no known name stays, and the next one may start it" {
+    assert rocketchat.emoji.show("a : b :tada: c::fire: 12:30:thumbsup:") == "a : b 🎉 c:🔥 12:30👍"
+    assert rocketchat.emoji.show(":nope:tada:") == ":nope🎉"
+    assert rocketchat.emoji.show(":tada") == ":tada" && rocketchat.emoji.show("::") == "::" && rocketchat.emoji.show("é:") == "é:"
+}
