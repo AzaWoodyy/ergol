@@ -19,10 +19,20 @@ pub enum Menu {
 @derive(Copy, Eq)
 pub enum More { None, Faces, Deeds }
 
-/// Says what the end of a list looks like: another message or someone who writes changes it.
+/// How many messages at the end of a list are watched for a change of height: more than a window shows, mostly.
+priv const WATCHED: u64 = 12
+
+/// Says what the end of a list looks like: another message, an edit, a reaction, a thread that starts or someone who
+/// writes changes it.
 priv fn end_of(room: str, t: ergol.model.Timeline, typing: u64) -> str {
     let last = if t.messages.is_empty() { "" } else { t.messages[t.messages.len() - 1].id.clone() }
-    "$room $last $typing"
+    let marks: u64 = 0
+    for i in std.num.max(t.messages.len(), WATCHED) - WATCHED..t.messages.len() {
+        let m = t.messages[i]
+        marks += m.text.len() + (if m.edited { 1 } else { 0 }) + (if m.replies > 0 { 1 } else { 0 })
+        for r in m.reactions { marks += r.emoji.len() }
+    }
+    "$room $last $typing $marks"
 }
 
 /// Notices what changed at the end of the lists, after anything that changes the state. Rows glide to their new place
@@ -35,13 +45,15 @@ priv fn watch(mut s: State) {
     // Nothing is there to glide from while the replies load.
     let thread_end = if sc.replies.loading { "" } else { end_of(sc.thread, sc.replies, 0) }
     // A room that opens, or the first page of one, stands where it is at once.
-    if end != s.end { s.glides = s.visible && s.feed.follows && s.end.starts_with("${sc.room} ") && !s.end.starts_with("${sc.room}  ") }
-    if thread_end != s.thread_end { s.thread_glides = s.visible && s.thread_feed.follows && s.thread_end.starts_with("${sc.thread} ") }
+    if end != s.end { s.glides = s.visible && s.shown && s.feed.follows && s.end.starts_with("${sc.room} ") && !s.end.starts_with("${sc.room}  ") }
+    if thread_end != s.thread_end { s.thread_glides = s.visible && s.shown && s.thread_feed.follows && s.thread_end.starts_with("${sc.thread} ") }
     if end != s.end || thread_end != s.thread_end { s.glided_at = s.now }
     s.end = end
     s.thread_end = thread_end
 }
 
+/// How rows glide. The times below are those of this spring.
+pub const GLIDE: ui.motion.Spring = ui.motion.Spring { duration: 0.3, bounce: 0.0 }
 /// How long rows glide when they make place for one line, in milliseconds. Their spring comes within half a pixel by
 /// then, and would go on for as long again, for nothing that can be seen.
 priv const GLIDE_MS: i64 = 370
@@ -55,8 +67,8 @@ priv const TOUCH_MS: i64 = 1_000
 
 /// How much longer this glide takes than one that makes place for a line, in milliseconds.
 priv fn far_ms(s: State) -> i64 {
-    let room = if s.glides { s.feed.long() - s.stood } else { 0.0 }
-    let thread = if s.thread_glides { s.thread_feed.long() - s.thread_stood } else { 0.0 }
+    let room = if s.glides { (s.feed.long() - s.stood).abs() } else { 0.0 }
+    let thread = if s.thread_glides { (s.thread_feed.long() - s.thread_stood).abs() } else { 0.0 }
     // A row moves no further than the window is high, about.
     let way = std.num.min(std.num.max(room, thread), LINE * 16.0)
     let ms: i64 = 0

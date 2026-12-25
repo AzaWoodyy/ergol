@@ -167,7 +167,7 @@ pub fn Piece.paint(p: Piece, dark: bool, high: f32) -> Vec<u8> {
 
 pub fn wall(mut v: ui.View<ergol.app.Msg>, w: Wall, l: Look, size: ui.Size) {
     v.stack("wall", ui.Box { w: .Fill, h: .Fill, style: fill(mut v, c(ground_of(l.dark))) }) { mut v =>
-        for i in 0..3u64 { v.image("$i", size, w.piece(l.dark, i)); v.decorative() }
+        for i in 0..3u64 { if spots_of(l.dark)[i].rgb != ground_of(l.dark) { v.image("$i", size, w.piece(l.dark, i)); v.decorative() } }
     }
 }
 

@@ -57,6 +57,7 @@ pub fn Hub.add(mut h: Hub) -> bool {
     s.zone_ms = old.zone_ms
     s.active = old.active
     s.visible = old.visible
+    s.wall = old.wall
     h.servers.push(s)
     h.go(h.servers.len() - 1)
     true

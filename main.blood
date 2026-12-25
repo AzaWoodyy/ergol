@@ -143,21 +143,24 @@ priv fn paste(thread: bool, mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut s: a
     if (try ui.desktop.Host.clipboard_read_png()) is .Ok(.Some(bytes)) { s.hold(thread, "Image collée.png", .Memory { bytes }) }
 }
 
-/// Paints the wall at the first frame, and its ends again when the window has another height.
+/// Paints the wall once the window is there, and its ends again when the window has another height.
 priv fn hang(mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut wall: ergol.view.Wall, mut s: app.State) needs { ui.WindowHost } {
     let high = height(mut r)
     if high <= 0.0 { return }
     if wall.high != high {
         let first = wall.high == 0.0
-        wall.high = high
+        let whole = true
         let _ = r.with_window(ui.app.MAIN) { mut w =>
             for i in 0..ergol.view.PIECES.len {
                 let piece = ergol.view.PIECES[i]
                 if piece is .Spot { .. } && !first { continue }
                 wall.day[i] = w.replace_image(wall.day[i], piece.paint(false, high), ergol.view.WALL_COLS, piece.rows())
                 wall.night[i] = w.replace_image(wall.night[i], piece.paint(true, high), ergol.view.WALL_COLS, piece.rows())
+                if wall.day[i] == ui.ImageId.none() || wall.night[i] == ui.ImageId.none() { whole = false }
             }
         }
+        // A picture the window did not take is painted again on the next turn.
+        wall.high = if whole { high } else { 0.0 }
     }
     if s.wall != wall { s.wall = wall; r.invalidate(ui.app.MAIN) }
 }
