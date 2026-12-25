@@ -62,6 +62,13 @@ test "an open code block is text" {
 
 test "a label cannot pass for another address" {
     assert shown("[https://bank.example](https://evil.example)") == "[https://evil.example]->https://evil.example"
+    assert shown("[bank.example, sign in](https://evil.example)") == "[bank.example, sign in (evil.example)]->https://evil.example"
+    assert shown("[The end. Read on.](https://good.example)") == "[The end. Read on.]->https://good.example"
+}
+
+test "a bracket that leads nowhere does not hide the link after it" {
+    assert shown("[a [b](x) [c](https://good.example)").ends_with("[c]->https://good.example")
+    assert shown("[a [b](https://good.example)").contains("->https://good.example")
 }
 
 test "a long quote is cut" {

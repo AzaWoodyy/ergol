@@ -130,6 +130,8 @@ pub struct Store {
     priv unsent: Vec<rocketchat.model.Message> = []
     /// Changes of a message whose answer has not come: the room, the message and its new text.
     priv edits: Vec<(str, str, str)> = []
+    /// The message that was last taken to be changed, whose thread can be closed since.
+    priv edited: Option<rocketchat.model.Message> = .None
     /// What the unsent messages with a file need for another try.
     priv parcels: Vec<Parcel> = []
     priv signs: Vec<Sign> = []
@@ -334,6 +336,9 @@ priv fn find(s: Store, id: str) -> Option<rocketchat.model.Message> {
     .None
 }
 
+/// Remembers what `m` quotes for the time it is changed.
+pub fn Store.edits_of(mut s: Store, m: rocketchat.model.Message) { s.edited = .Some(m.clone()) }
+
 /// What the server gets for `text`: it reads a quote from an empty link in front.
 priv fn with_quotes(quotes: Vec<rocketchat.model.Quote>, text: str) -> str {
     let out = ""
@@ -421,7 +426,7 @@ pub fn Store.ask(mut s: Store, intent: rocketchat.model.Intent, now: i64, id: st
         }
         // The answers to these three come as events, so the window never shows what the server refused.
         .Edit { room, message, text } => if !text.trim().is_empty() {
-            let quotes: Vec<rocketchat.model.Quote> = if find(s, message) is .Some(m) { m.quotes.clone() } else { [] }
+            let quotes: Vec<rocketchat.model.Quote> = if find(s, message) is .Some(m) { m.quotes.clone() } else if s.edited is .Some(m) && m.id == message { m.quotes.clone() } else { [] }
             s.edits.push((room.clone(), message.clone(), text.trim()))
             s.jobs.push(.Edit { room: room.clone(), message: message.clone(), text: with_quotes(quotes, text.trim()) })
         }

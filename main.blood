@@ -177,6 +177,16 @@ priv fn settle_side(mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut s: app.State
     changed
 }
 
+/// Gives the state the width of the window. Returns whether the keyboard has to move.
+priv fn settle_width(mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut s: app.State) -> bool {
+    let .Some(at) = r.find_slot(ui.app.MAIN) else { return false }
+    let leased = r.take_slot(at)
+    let .Some(slot) = move leased else { return false }
+    let moves = s.settle_width(slot.session.scene.slab.v.vp().w)
+    r.restore_slot(at, move slot)
+    moves
+}
+
 /// What a lane of a server does, by its number.
 priv const READS: u64 = 0
 priv const WRITES: u64 = 1
@@ -267,7 +277,7 @@ pub fn main() -> u8 {
                         h.look(rocketchat.desk.now(), rocketchat.mac.is_active())
                         if msg is .Drain { rocketchat.bell.hush(pipe.read) }
                         while news.try_recv() is .Ok(told) { h.receive(told) }
-                        h.update(msg, mut cmds)
+                        h.hear(msg, mut cmds)
                     })
                 if !going || !r.is_open(ui.app.MAIN) { break }
                 if fresh {
@@ -275,16 +285,19 @@ pub fn main() -> u8 {
                     // Digits of one width: a count that changes does not push what is beside it.
                     let _ = r.with_window(ui.app.MAIN) { mut w => for face in [ui.FACE_REGULAR, ui.FACE_SEMIBOLD] { let _ = w.font_features(face, "tnum") } }
                 }
+                if h.holds() { rocketchat.bell.ring(pipe.write) }
                 let at = h.at
                 let filming = !o.film.is_empty() && rocketchat.desk.now() > opened + o.after * 1000
                 // Between the frame and its heights, as a click would.
                 if filming && turns < o.then.len() && rocketchat.desk.now() >= opened + o.after * 1000 + turns.to_i64() * 500 {
-                    h.servers[at].open_named(o.then[turns])
+                    // "!close" is Escape.
+                    if o.then[turns] == "!close" { let cmds = ui.Cmds.new<app.Msg>(); h.hear(.Escape, mut cmds) } else { h.servers[at].open_named(o.then[turns]) }
                     turns += 1
                 }
                 let moved = settle(mut r, mut h.servers[at].feed, rocketchat.view.feed_id(false))
                 if settle(mut r, mut h.servers[at].thread_feed, rocketchat.view.feed_id(true)) || moved { r.invalidate(ui.app.MAIN) }
                 if settle_side(mut r, mut h.servers[at]) { r.invalidate(ui.app.MAIN); r.wake_now() }
+                if settle_width(mut r, mut h.servers[at]) { rocketchat.bell.ring(pipe.write) }
                 h.servers[at].look_around()
                 if pose(mut o, mut h.servers[at]) { r.invalidate(ui.app.MAIN) }
                 if o.race > 0 && rocketchat.desk.now() > opened + o.after * 1000 {

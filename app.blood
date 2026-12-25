@@ -257,6 +257,11 @@ pub struct State {
     priv seeks: u64 = 0
     /// The composer takes the focus at the next message.
     priv to_composer: bool = false
+    /// How wide the window is, or 0 before its first frame.
+    priv width: f32 = 0.0
+    /// What closes at the next message fades out whole, see [[hub.Hub.hear]]. Only this frame says so: a panel that always
+    /// did would leave each line that goes out of it over those that stay.
+    pub parting: bool = false
     /// Drafts of the rooms and threads that are not open, by [[rocketchat.memory.Kept.place]].
     priv drafts: Map<str, rocketchat.memory.Draft> = []
     /// What was in the composer before an edit took its place, and what it quoted.
@@ -414,6 +419,7 @@ priv fn take_back(mut s: State, id: str) {
     if m.delivery != .Failed { return }
     let in_thread = !m.thread.is_empty()
     if in_thread && m.thread != s.store.screen.thread { return }
+    if !in_thread { uncover(mut s) }
     let d = if in_thread { pack_reply(s) } else { pack(s) }
     if !m.text.is_empty() { d.add(m.text) }
     if in_thread { s.reply.set(d.text) } else { unpack(mut s, d) }
@@ -911,6 +917,34 @@ pub fn State.settle_side(mut s: State, view: f32) -> bool {
     true
 }
 
+/// A thread or a list lies over the composer of the room, which is not drawn then.
+pub fn State.covered(s: State) -> bool { s.width > 0.0 && s.width < rocketchat.view.WIDE && (!s.store.screen.thread.is_empty() || !(s.store.screen.shelf is .Closed)) }
+
+/// Closes what covers the composer of the room.
+priv fn uncover(mut s: State) {
+    if !s.covered() { return }
+    if s.store.screen.thread.is_empty() { intend(mut s, .OpenShelf { shelf: .Closed }) } else { intend(mut s, .CloseThread) }
+}
+
+/// Where the keyboard goes to write, in the open thread or in the room, or to what covers the room's composer.
+pub fn State.pen(s: State, thread: bool) -> ui.Id {
+    let covered = s.covered()
+    if !s.store.screen.thread.is_empty() && (thread || covered) { return rocketchat.view.reply_id() }
+    if !covered { return rocketchat.view.composer_id() }
+    if s.store.screen.shelf is .Found { rocketchat.view.shelf_id() } else { rocketchat.view.shelf_close_id() }
+}
+
+/// Takes the width of the window. Returns whether the next message has to move the keyboard, from a composer that a small
+/// window no longer shows.
+pub fn State.settle_width(mut s: State, width: f32) -> bool {
+    let was = s.covered()
+    s.width = width
+    // What was not drawn has lost the keyboard already, so this asks who else has it.
+    if was || !s.covered() || s.reply.focused || s.menu != .None || s.begins.is_some() { return false }
+    s.to_composer = true
+    true
+}
+
 pub const COMPOSER: str = "composer"
 pub const REPLY: str = "reply"
 pub const FILTER: str = "filter"
@@ -985,7 +1019,7 @@ priv fn seek(mut s: State) {
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) { act(mut s, msg, mut cmds); watch(mut s) }
 
 priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    if s.to_composer { s.to_composer = false; cmds.focus(rocketchat.view.composer_id()) }
+    if s.to_composer { s.to_composer = false; cmds.focus(s.pen(false)) }
     match move msg {
         .Drain => {}
         .Tick => {
@@ -1054,10 +1088,10 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .OfferShut => s.no_offers = true
         .StartQuote { message, thread } => {
-            if thread { s.reply_quoting = message } else { end_edit(mut s); s.quoting = message }
+            if thread { s.reply_quoting = message } else { uncover(mut s); end_edit(mut s); s.quoting = message }
             s.picked = ""
             no_more(mut s)
-            cmds.focus(if thread { rocketchat.view.reply_id() } else { rocketchat.view.composer_id() })
+            cmds.focus(s.pen(thread))
         }
         .StopQuote { thread } => if thread { s.reply_quoting = "" } else { s.quoting = "" }
         // Who scrolls no longer waits for the message that was on its way.
@@ -1080,9 +1114,11 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let d = pack(s)
             d.start_edit(message, m.text)
             unpack(mut s, d)
+            s.store.edits_of(m)
+            uncover(mut s)
             s.picked = ""
             no_more(mut s)
-            cmds.focus(rocketchat.view.composer_id())
+            cmds.focus(s.pen(false))
         }
         .StopEdit => end_edit(mut s)
         .TakeBack { message } => { take_back(mut s, message); s.write(mut cmds) }
@@ -1122,7 +1158,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.shelf_text = ""
             let shows = if s.store.screen.shelf == shelf { rocketchat.model.Shelf.Closed } else { shelf }
             intend(mut s, .OpenShelf { shelf: shows })
-            if shows is .Found { cmds.focus(rocketchat.view.shelf_id()) } else { cmds.focus(rocketchat.view.composer_id()) }
+            cmds.focus(if shows is .Found { rocketchat.view.shelf_id() } else { s.pen(false) })
         }
         .ShelfText { text } => s.shelf_text = text
         .ShelfGo => if s.store.screen.shelf is .Found { let room = s.store.screen.room.clone(); let text = s.shelf_text.clone(); intend(mut s, .Search { room, text }) }

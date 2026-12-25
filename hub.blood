@@ -13,6 +13,8 @@ pub struct Hub {
     priv guest: bool = false
     /// The slots that no server uses. The one left last comes last, because its threads may still be busy.
     priv spare: Vec<u64> = []
+    /// The message that closes a panel, for the next one or the next frame.
+    priv held: Option<rocketchat.app.Msg> = .None
     /// How many servers there were in this run.
     priv made: u64 = 1
     /// What a server that is gone still asked for, with its slot.
@@ -94,6 +96,17 @@ priv fn Hub.has(h: Hub) -> bool {
     let .Good { server } = rocketchat.address.check(f.server) else { return false }
     h.servers.any { s => if s.account is .Some(a) { a.server == server && a.user == f.user.trim() } else { false } }
 }
+
+/// Like [[Hub.update]] for what the window tells. A message that closes a panel waits for one frame, which marks all that
+/// the panel holds as leaving. The main loop then sends a [[app.Msg.Drain]], and any message takes it along.
+pub fn Hub.hear(mut h: Hub, move msg: rocketchat.app.Msg, mut cmds: ui.Cmds<rocketchat.app.Msg>) {
+    let held = std.mem.replace(mut h.held, .None)
+    if held is .Some(m) { h.servers[h.at].parting = false; h.update(m.clone(), mut cmds) }
+    if h.servers[h.at].closes(msg) { h.servers[h.at].parting = true; h.held = .Some(msg) } else { h.update(msg, mut cmds) }
+}
+
+/// A panel waits for a message to close.
+pub fn Hub.holds(h: Hub) -> bool { h.held.is_some() }
 
 pub fn Hub.update(mut h: Hub, move msg: rocketchat.app.Msg, mut cmds: ui.Cmds<rocketchat.app.Msg>) { h.act(msg, mut cmds); h.list() }
 

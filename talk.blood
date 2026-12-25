@@ -140,22 +140,23 @@ priv fn together(a: rocketchat.model.Message, b: rocketchat.model.Message, zone_
 
 priv fn answers(n: u64) -> str { if n == 1 { "1 réponse" } else { "$n réponses" } }
 
-/// A list of messages. `left` and `col` place their column, `above` and `below` keep its ends clear of the controls.
-priv fn messages(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, in_thread: bool, left: f32, col: f32, above: f32, below: f32) {
+/// A list of messages. `left` and `col` place their column, `above` and `below` keep its ends clear of the controls. The
+/// composer reaches `foot` from the bottom of the window.
+priv fn messages(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, in_thread: bool, left: f32, col: f32, above: f32, below: f32, foot: f32) {
     let sc = s.store.screen
     // Handed over as they are: picked with an `if` into a name, the whole conversation would be copied at each frame.
-    if in_thread { rows(mut v, s, l, sc.replies, s.thread_feed, true, left, col, above, below) }
-    else { rows(mut v, s, l, sc.timeline, s.feed, false, left, col, above, below) }
+    if in_thread { rows(mut v, s, l, sc.replies, s.thread_feed, true, left, col, above, below, foot) }
+    else { rows(mut v, s, l, sc.timeline, s.feed, false, left, col, above, below, foot) }
 }
 
-priv fn rows(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, t: rocketchat.model.Timeline, feed: rocketchat.feed.Feed, in_thread: bool, left: f32, col: f32, above: f32, below: f32) {
+priv fn rows(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, t: rocketchat.model.Timeline, feed: rocketchat.feed.Feed, in_thread: bool, left: f32, col: f32, above: f32, below: f32, foot: f32) {
     let sc = s.store.screen
     let at = feed.list.shown()
     // A list that is not steady does not know where its end is. It fades in once it does.
     let seen = v.spring("seen:${if in_thread { sc.thread } else { sc.room }}:${t.messages.is_empty()}", if feed.steady { 1.0 } else { 0.0 }, ui.motion.SNAP)
     v.col("feed", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { clip_children: true, opacity: seen }) }) { mut v =>
         v.list("list", ui.Box { w: .Fill, h: .Fill }, at) { mut v =>
-            for i in at.first..std.num.min(at.end, t.messages.len()) { message(mut v, s, l, t, i, in_thread, left, col, above, below) }
+            for i in at.first..std.num.min(at.end, t.messages.len()) { message(mut v, s, l, t, i, in_thread, left, col, above, below, foot) }
         }
     }
     v.describe(0, if in_thread { "Réponses" } else { "Messages" })
@@ -167,7 +168,7 @@ priv fn rows(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
     } })
 }
 
-priv fn message(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, t: rocketchat.model.Timeline, i: u64, in_thread: bool, left: f32, col: f32, above: f32, below: f32) {
+priv fn message(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, t: rocketchat.model.Timeline, i: u64, in_thread: bool, left: f32, col: f32, above: f32, below: f32, foot: f32) {
     let m = t.messages[i]
     let zone = s.zone_ms
     let last = i + 1 == t.messages.len()
@@ -182,7 +183,9 @@ priv fn message(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: 
     let tail = last || next_new || (rooted && i == 0) || !together(m, t.messages[i + 1], zone)
     let glides = if in_thread { s.thread_glides } else { s.glides }
     let motion: ui.Transition = .Curve(ui.motion.Spring { duration: 0.34, bounce: 0.0 })
-    let st = v.style(ui.Style { animate: glides && !last, transition: if glides { motion } else { .Snap }, fade_enter: glides && last, enter_dy: if glides && last { 56.0 } else { 0.0 } })
+    // A row that scrolls out of the list goes at once. With its whole thread, it fades like the rest.
+    let still: ui.Transition = if in_thread && s.parting { .Inherit } else if glides { motion } else { .Snap }
+    let st = v.style(ui.Style { animate: glides && !last, transition: still, fade_enter: glides && last, enter_dy: if glides && last { 56.0 } else { 0.0 } })
     let row_id = v.scope_id().child(m.id)
     let hot = !m.system && m.delivery == .Sent && (v.hover_within(row_id.child("line").child("body").child("stage")) || s.more_of == m.id || (s.picked == m.id && !v.hover_within(v.scope_id()))) && clears_controls(s, i, in_thread)
     let top = (if new_day { 38.0 } else { 0.0 }) + (if new_part { 34.0 } else { 0.0 }) + (if first_reply { 34.0 } else { 0.0 }) + (if i == 0 { above } else { 0.0 }) + (if head { 34.0 } else { 2.0 })
@@ -202,7 +205,7 @@ priv fn message(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: 
             }
         }
         if m.system { v.row("sys", ui.Box { w: .Fixed(col), h: .Fixed(36.0), align: .Center, justify: .Center }) { mut v => line(mut v, "t", m.text, col, 12.5, ui.FACE_REGULAR, l.soft) } }
-        else { said(mut v, s, l, m, in_thread, head, tail, hot, col, top, i) }
+        else { said(mut v, s, l, m, in_thread, head, tail, hot, col, top, i, foot) }
         if last && !in_thread { writers(mut v, s, l) }
     }
 }
@@ -235,7 +238,7 @@ priv fn writers(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: 
     }
 }
 
-priv fn said(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, m: rocketchat.model.Message, in_thread: bool, head: bool, tail: bool, hot: bool, col: f32, top: f32, i: u64) {
+priv fn said(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, m: rocketchat.model.Message, in_thread: bool, head: bool, tail: bool, hot: bool, col: f32, top: f32, i: u64, foot: f32) {
     let mine = m.author.username == s.store.screen.me.username
     let t = if mine { l.mine } else if in_thread { l.theirs_near } else { l.theirs }
     let most = std.num.min(540.0, std.f32.floor((col - 42.0) * (if in_thread { 0.96 } else { 0.86 })))
@@ -253,7 +256,7 @@ priv fn said(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
                 v.stack("stage", ui.Box { w: .Hug }) { mut v =>
                     v.row("bubble", ui.Box { w: .Hug, h: .Fixed(44.0), align: .Center, pad: ui.Insets.xy(4.0, 0.0) }) { mut v => v.text("t", rocketchat.emoji.show(m.text.trim()), ink(mut v, 34.0, ui.FACE_REGULAR, l.ink)) }
                     v.on_click(.Pick { message: m.id.clone() })
-                    if hot { tools(mut v, s, l, m, in_thread, mine, top, i) }
+                    if hot { tools(mut v, s, l, m, in_thread, mine, top, i, foot) }
                 }
             }
             else {
@@ -264,7 +267,7 @@ priv fn said(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
                 v.stack("stage", ui.Box { w: .Hug }) { mut v =>
                     bubble(mut v, s, l, t, m, laid, head, tail, mine, most)
                     v.on_click(.Pick { message: m.id.clone() })
-                    if hot { tools(mut v, s, l, m, in_thread, mine, top, i) }
+                    if hot { tools(mut v, s, l, m, in_thread, mine, top, i, foot) }
                 }
             }
         }
@@ -426,12 +429,13 @@ priv fn clears_controls(s: rocketchat.app.State, i: u64, in_thread: bool) -> boo
 }
 
 /// What can be done with message `i`, above its bubble, which begins `top` below its row. It takes no room of its own:
-/// more of it opens over what is below, or upward when the window ends too soon.
-priv fn tools(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, m: rocketchat.model.Message, in_thread: bool, mine: bool, top: f32, i: u64) {
+/// more of it opens over what is below, or upward when the composer begins too soon.
+priv fn tools(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, m: rocketchat.model.Message, in_thread: bool, mine: bool, top: f32, i: u64, foot: f32) {
     let y = row_top(s, i, in_thread) + top
     // The controls of the window cover the top of the conversation: there the tools come down over the bubble.
     let down = std.num.max((if in_thread { 0.0 } else { CONTROLS }) + TOOLS_H - LAP - y, 0.0)
-    let up = y + TALL + (if in_thread { 64.0 } else { 0.0 }) > v.vp().h
+    let (from, end) = (y + LAP + down - TOOLS_H, v.vp().h - foot)
+    let up = from + TALL + 4.0 > end && from + TOOLS_H > end - from
     let more: rocketchat.app.More = if s.more_of == m.id { s.more } else { .None }
     let h: f32 = match more { .None => TOOLS_H, .Faces => TOOLS_H + 68.0, .Deeds => TOOLS_H + 8.0 + 32.0 * (if mine { 6.0 } else { 4.0 }) }
     let st = v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true, transition: .Curve(ui.motion.Spring { duration: 0.12, bounce: 0.0 }) })

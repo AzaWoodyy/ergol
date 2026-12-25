@@ -83,7 +83,7 @@ priv fn jump_to(s: State, text: str) -> Menu {
 }
 
 /// Puts the keyboard back where the person wrote last.
-pub fn State.write(s: State, mut cmds: ui.Cmds<Msg>) { cmds.focus(if s.in_thread && !s.store.screen.thread.is_empty() { rocketchat.view.reply_id() } else { rocketchat.view.composer_id() }) }
+pub fn State.write(s: State, mut cmds: ui.Cmds<Msg>) { cmds.focus(s.pen(s.in_thread)) }
 
 /// Opens a menu, or closes it when it is open.
 priv fn open_menu(mut s: State, menu: Menu, mut cmds: ui.Cmds<Msg>) {
@@ -106,7 +106,7 @@ priv fn open_room(mut s: State, room: str, mut cmds: ui.Cmds<Msg>) {
     close_menus(mut s)
     s.begins = .None
     intend(mut s, .OpenRoom { room: room.clone() })
-    cmds.focus(rocketchat.view.composer_id())
+    cmds.focus(s.pen(false))
 }
 
 priv fn jump_move(mut s: State, down: bool) {
@@ -130,19 +130,59 @@ priv fn turn(mut s: State, down: bool, mut cmds: ui.Cmds<Msg>) {
     if !down && at > 0 { open_room(mut s, rooms[at - 1].id, mut cmds) }
 }
 
+/// What Escape can end.
+@derive(Copy, Eq)
+priv enum Layer { None, Picture, Menu, Begin, Doomed, More, Picked, Edit, Quote, ReplyQuote, Filter, Thread, Shelf }
+
+/// The innermost of what is open.
+priv fn State.layer(s: State) -> Layer {
+    // What the composer holds ends only when it is in sight.
+    let covered = s.covered()
+    if s.viewing.is_some() { .Picture }
+    else if s.menu != .None { .Menu }
+    else if s.begins.is_some() { .Begin }
+    else if s.message(s.doomed).is_some() { .Doomed }
+    else if s.more != .None && s.message(s.more_of).is_some() { .More }
+    else if !s.picked.is_empty() { .Picked }
+    else if !s.editing.is_empty() && !covered { .Edit }
+    else if !s.quoting.is_empty() && !covered { .Quote }
+    else if !s.reply_quoting.is_empty() { .ReplyQuote }
+    else if !s.filter.is_empty() { .Filter }
+    else if !s.store.screen.thread.is_empty() { .Thread }
+    else if !(s.store.screen.shelf is .Closed) { .Shelf }
+    else { .None }
+}
+
 /// Closes what is open, the innermost first.
 priv fn escape(mut s: State, mut cmds: ui.Cmds<Msg>) {
-    if s.viewing.is_some() { s.viewing = .None }
-    else if s.menu != .None { s.menu = .None }
-    else if s.begins.is_some() { s.begins = .None }
-    else if s.message(s.doomed).is_some() { s.doomed = "" }
-    else if s.more != .None && s.message(s.more_of).is_some() { no_more(mut s) }
-    else if !s.picked.is_empty() { s.picked = "" }
-    else if !s.editing.is_empty() { end_edit(mut s) }
-    else if !s.quoting.is_empty() { s.quoting = "" }
-    else if !s.reply_quoting.is_empty() { s.reply_quoting = "" }
-    else if !s.filter.is_empty() { s.filter = "" }
-    else if !s.store.screen.thread.is_empty() { intend(mut s, .CloseThread) }
-    else if !(s.store.screen.shelf is .Closed) { intend(mut s, .OpenShelf { shelf: .Closed }) }
+    match s.layer() {
+        .None => {}
+        .Picture => s.viewing = .None
+        .Menu => s.menu = .None
+        .Begin => s.begins = .None
+        .Doomed => s.doomed = ""
+        .More => no_more(mut s)
+        .Picked => s.picked = ""
+        .Edit => end_edit(mut s)
+        .Quote => s.quoting = ""
+        .ReplyQuote => s.reply_quoting = ""
+        .Filter => s.filter = ""
+        .Thread => intend(mut s, .CloseThread)
+        .Shelf => intend(mut s, .OpenShelf { shelf: .Closed })
+    }
     s.write(mut cmds)
+}
+
+/// Whether `msg` closes a panel onto what is behind it. One that gives its place to another, or goes with its room, does
+/// not count: it would show through what comes.
+pub fn State.closes(s: State, msg: Msg) -> bool {
+    match msg {
+        .Escape => s.layer() is .Menu | .Begin | .Thread | .Shelf
+        .Do { intent: .CloseThread } => !s.store.screen.thread.is_empty()
+        .Shelve { shelf } => s.store.screen.shelf == shelf
+        .Open { menu } => menu == s.menu || (menu is .Jump { .. } && s.menu is .Jump { .. })
+        .Begin => s.begins.is_some()
+        .Face { .. } => true
+        _ => false
+    }
 }

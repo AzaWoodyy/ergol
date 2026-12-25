@@ -26,7 +26,7 @@ pub const BUTTON: f32 = 32.0
 pub const SMILE: str = "face.smiling.inverse"
 
 /// From this width on, what opens at the right pushes the conversation instead of covering it.
-priv const WIDE: f32 = 1180.0
+pub const WIDE: f32 = 1180.0
 
 /// Where the panels stand at this window size.
 @derive(Copy)
@@ -89,12 +89,13 @@ pub fn glass(mut v: ui.View<rocketchat.app.Msg>, l: Look, radius: f32, solid: bo
     })
 }
 /// Lies over the window like [[over]], and comes and goes softly from `dy` away. It works only on the outermost node that
-/// is new in a frame: below another new one, nothing fades.
-pub fn arriving(mut v: ui.View<rocketchat.app.Msg>, dy: f32) -> ui.StyleId { v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true, fade_exit: true, enter_dy: dy }) }
+/// is new in a frame: below another new one, nothing fades. What goes out of a node that `leaves` fades too, so a panel
+/// whose lines change says so only in its last frame, see [[app.State.parting]].
+pub fn arriving(mut v: ui.View<rocketchat.app.Msg>, dy: f32, leaves: bool = true) -> ui.StyleId { v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true, fade_exit: leaves, enter_dy: dy }) }
 /// Lies over the window like [[over]] and shows as much as `open`, from 0 to 1. It is for what holds a field: the keyboard
 /// does not go to a field that is not seen at all, so the first frame shows a trace of it.
-pub fn opening(mut v: ui.View<rocketchat.app.Msg>, open: f32) -> ui.StyleId {
-    v.style(ui.Style { overlay: true, blocks_input: false, fade_exit: true, opacity: std.num.clamp(open, 0.02, 1.0), scale: 0.98 + 0.02 * open, anchor_x: 0.5, anchor_y: 0.0 })
+pub fn opening(mut v: ui.View<rocketchat.app.Msg>, open: f32, leaves: bool) -> ui.StyleId {
+    v.style(ui.Style { overlay: true, blocks_input: false, fade_exit: leaves, opacity: std.num.clamp(open, 0.02, 1.0), scale: 0.98 + 0.02 * open, anchor_x: 0.5, anchor_y: 0.0 })
 }
 pub fn over(mut v: ui.View<rocketchat.app.Msg>, opacity: f32 = 1.0) -> ui.StyleId { v.style(ui.Style { overlay: true, blocks_input: false, opacity }) }
 

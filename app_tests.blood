@@ -44,6 +44,7 @@ pub fn Bench.rest(mut b: Bench, mut s: State) {
         let slab = b.scene.slab
         if slab.v.decl.find(rocketchat.view.feed_id(false)) is .Some(node) { let _ = s.feed.settle(slab.v.decl, slab.laid, node) }
         if slab.v.decl.find(rocketchat.view.side_id()) is .Some(node) { let _ = s.settle_side(slab.laid.target[node.to_u64()].h) }
+        let _ = s.settle_width(slab.v.vp().w)
         if slab.v.decl.find(rocketchat.view.feed_id(true)) is .Some(node) { let _ = s.thread_feed.settle(slab.v.decl, slab.laid, node) }
     }
     b.frame(s)

@@ -327,11 +327,11 @@ priv const G_PARTS: [str; 30] = ["*", ":", "[", "_a ", "```x\n", "a", " ", "~a",
 @timeout(ms: 300000)
 test "reading a message ten times longer takes about ten times as long, not a hundred" {
     provide { std.sys.Host } {
-        for part in ["a ", "_a ", "[", "[a](", "```x\n"] {
+        for (part, tail) in [("a ", ""), ("_a ", ""), ("[", ""), ("[a](", ""), ("```x\n", ""), ("[", "](x")] {
             let (short, long): (u64, u64) = (std.u64.MAX, std.u64.MAX)
             for _ in 0..3 {
-                short = std.num.min(short, g_ns() { g_read(g_long(part, 3_000)) })
-                long = std.num.min(long, g_ns() { g_read(g_long(part, 30_000)) })
+                short = std.num.min(short, g_ns() { g_read("${g_long(part, 3_000)}$tail") })
+                long = std.num.min(long, g_ns() { g_read("${g_long(part, 30_000)}$tail") })
             }
             std.sys.Stdio.eprintln("${std.json.encode(part.clone())}: 3000 bytes in ${short / 1_000} us, 30000 in ${long / 1_000} us")
             assert long < 30 * short

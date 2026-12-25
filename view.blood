@@ -54,7 +54,7 @@ priv fn room(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
             hollow(mut v, l, p, if sc.ready { "Choisis une conversation à gauche." } else { "" })
             return
         }
-        messages(mut v, s, l, false, p.left, p.col, ABOVE, reach + 30.0)
+        messages(mut v, s, l, false, p.left, p.col, ABOVE, reach + 30.0, reach)
         // Text fades out before the controls instead of running under them.
         v.stack("fades", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.decorative()
@@ -216,14 +216,14 @@ priv fn broken(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: Plan, again: rock
 }
 
 /// The glass at the right, for a thread or a list. Returns the space around it and how much it shows yet.
-priv fn beside(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: Plan) -> (ui.Insets, f32) {
+priv fn beside(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: Plan, leaves: bool) -> (ui.Insets, f32) {
     let slide = (1.0 - p.open) * 28.0
     let inset = ui.Insets { left: p.size.w - GAP - p.thread + slide, top: GAP, right: GAP - slide, bottom: GAP }
     // The keyboard does not go to a field that is not seen at all, so the first frame shows a trace of it.
     let seen = std.num.clamp(p.open * 1.5, 0.02, 1.0)
     // It stops the pointer: in a small window it lies over the conversation.
     let plate = v.style(ui.Style { overlay: true, frost: seen, radius: PANEL, bg: .Some(if p.right < p.size.w { l.glass } else { l.menu }), border_w: 1.0, border: .Some(l.edge), shadow_blur: 22.0, shadow_dy: 6.0, shadow_alpha: if l.dark { 0.4 } else { 0.14 }, opacity: seen })
-    v.col("thread-plate", ui.Box { w: .Fill, h: .Fill, pad: inset, style: v.style(ui.Style { overlay: true, blocks_input: false, fade_exit: true }) }) { mut v => v.col("p", ui.Box { w: .Fill, h: .Fill, style: plate }) { _ => {} } }
+    v.col("thread-plate", ui.Box { w: .Fill, h: .Fill, pad: inset, style: v.style(ui.Style { overlay: true, blocks_input: false, fade_exit: leaves }) }) { mut v => v.col("p", ui.Box { w: .Fill, h: .Fill, style: plate }) { _ => {} } }
     (ui.Insets { left: inset.left + 10.0, top: inset.top, right: inset.right + 10.0, bottom: inset.bottom + 10.0 }, seen)
 }
 
@@ -241,18 +241,18 @@ priv fn beside_head(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State,
 /// The open thread. Returns how far its composer reaches from the bottom of the window.
 priv fn thread(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan) -> f32 {
     let sc = s.store.screen
-    let (inset, seen) = beside(mut v, l, p)
+    let (inset, seen) = beside(mut v, l, p, s.parting)
     let inner = p.thread - 20.0
     let pen_w = inner - PEN_PLUS - PEN_TOOLS
     let tall = pen_height(mut v, s.reply, pen_w)
     let above = aside_height(s, true)
-    v.col("thread", ui.Box { w: .Fill, h: .Fill, pad: inset, style: v.style(ui.Style { overlay: true, blocks_input: false, opacity: seen, fade_exit: true }) }) { mut v =>
+    v.col("thread", ui.Box { w: .Fill, h: .Fill, pad: inset, style: v.style(ui.Style { overlay: true, blocks_input: false, opacity: seen, fade_exit: s.parting }) }) { mut v =>
         beside_head(mut v, s, l, "Fil", "Fermer le fil", inner, .Do { intent: .CloseThread })
         if sc.replies.broken { v.row("broken", ui.Box { w: .Fill, h: .Fixed(32.0), align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
             v.text("t", "Les réponses manquent.", ink(mut v, 13.0, ui.FACE_REGULAR, l.bad))
             words(mut v, l, "again", "Réessayer", l.accent_ink, .Do { intent: .OpenThread { room: sc.room.clone(), message: sc.thread.clone() } })
         } }
-        messages(mut v, s, l, true, 4.0, inner - 8.0, 2.0, 14.0)
+        messages(mut v, s, l, true, 4.0, inner - 8.0, 2.0, 14.0, GAP + 10.0 + tall + above)
         let ground = v.style(ui.Style { bg: .Some(l.theirs_near.ground), radius: ROUND, border_w: 1.0, border: .Some(l.line) })
         if above > 0.0 { v.col("foot-aside", ui.Box { w: .Fill }) { mut v => aside(mut v, s, l, true, inner) } }
         v.row("foot", ui.Box { w: .Fill, h: .Fixed(tall), style: ground }) { mut v =>

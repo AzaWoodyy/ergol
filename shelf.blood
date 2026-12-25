@@ -5,13 +5,14 @@ namespace rocketchat.view
 priv const QUOTED: u64 = 5
 
 pub fn shelf_id() -> ui.Id { ui.key("root").child("shelf").child("top").child("field") }
+pub fn shelf_close_id() -> ui.Id { ui.key("root").child("shelf").child("head").child("close").child("hit") }
 
 priv fn shelf(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan) {
     let sc = s.store.screen
-    let (inset, seen) = beside(mut v, l, p)
+    let (inset, seen) = beside(mut v, l, p, s.parting)
     let inner = p.thread - 20.0
     let title = match sc.shelf { .Found => "Rechercher", .Pinned => "Messages épinglés", .Starred => "Tes favoris", .Closed => "" }
-    v.col("shelf", ui.Box { w: .Fill, h: .Fill, pad: inset, style: v.style(ui.Style { overlay: true, blocks_input: false, opacity: seen, fade_exit: true }) }) { mut v =>
+    v.col("shelf", ui.Box { w: .Fill, h: .Fill, pad: inset, style: v.style(ui.Style { overlay: true, blocks_input: false, opacity: seen, fade_exit: s.parting }) }) { mut v =>
         beside_head(mut v, s, l, title, "Fermer la liste", inner, .Shelve { shelf: sc.shelf })
         if sc.shelf == .Found {
             v.col("top", ui.Box { w: .Fill, pad: ui.Insets { left: 4.0, top: 0.0, right: 4.0, bottom: 8.0 } }) { mut v =>

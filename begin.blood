@@ -11,7 +11,7 @@ priv fn begin(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Lo
     curtain(mut v, "begin-veil", c(0x0a1420, if l.dark { 0.42 } else { 0.16 }))
     let y = std.num.min(std.f32.round(p.size.h * 0.16), 120.0)
     let h = std.num.min(560.0, p.size.h - y - 24.0)
-    v.stack("begin", ui.Box { w: .Fill, h: .Fill, style: opening(mut v, up) }) { mut v => panel(mut v, l, p.size, std.f32.round((p.size.w - BEGIN_W) / 2.0), y, BEGIN_W, h) { mut v =>
+    v.stack("begin", ui.Box { w: .Fill, h: .Fill, style: opening(mut v, up, s.parting) }) { mut v => panel(mut v, l, p.size, std.f32.round((p.size.w - BEGIN_W) / 2.0), y, BEGIN_W, h) { mut v =>
         v.col("top", ui.Box { w: .Fill, pad: ui.Insets { left: 16.0, top: 10.0, right: 16.0, bottom: 8.0 }, gap: 8.0 }) { mut v =>
             v.row("head", ui.Box { w: .Fill, h: .Fixed(34.0), align: .Center }) { mut v =>
                 v.row("n", ui.Box { w: .Fill }) { mut v => v.text("t", "Nouvelle conversation", ink(mut v, 16.0, ui.FACE_SEMIBOLD, l.ink)) }

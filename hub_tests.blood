@@ -172,3 +172,19 @@ test "a server that ends the sign-in gets a form with other threads" {
     assert h.servers.len() == 2 && h.servers[1].slot == 2 && h.servers[1].form.trouble == "over"
     assert h.errands().any { e => e.0 == 1 && e.1 is .Forget { .. } }
 }
+
+test "what closes a panel waits for one frame, or for whatever comes first" {
+    let h = two()
+    let cmds = ui.Cmds.new<rocketchat.app.Msg>()
+    h.hear(.Open { menu: .Account }, mut cmds)
+    assert !h.holds() && h.servers[h.at].menu is .Account
+    h.hear(.Escape, mut cmds)
+    assert h.holds() && h.servers[h.at].parting && h.servers[h.at].menu is .Account
+    h.hear(.Drain, mut cmds)
+    assert !h.holds() && !h.servers[h.at].parting && h.servers[h.at].menu is .None
+    // A key right after it finds the panel closed.
+    h.hear(.Open { menu: .Account }, mut cmds)
+    h.hear(.Escape, mut cmds)
+    h.hear(.Open { menu: .Jump { text: "", room: "" } }, mut cmds)
+    assert !h.holds() && h.servers[h.at].menu is .Jump { .. }
+}

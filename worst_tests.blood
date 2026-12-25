@@ -180,6 +180,7 @@ priv fn l_turn(mut b: Bench, mut s: State, ms: u64) {
     let slab = b.scene.slab
     if slab.v.decl.find(rocketchat.view.feed_id(false)) is .Some(node) { let _ = s.feed.settle(slab.v.decl, slab.laid, node) }
     if slab.v.decl.find(rocketchat.view.side_id()) is .Some(node) { let _ = s.settle_side(slab.laid.target[node.to_u64()].h) }
+    let _ = s.settle_width(slab.v.vp().w)
     if slab.v.decl.find(rocketchat.view.feed_id(true)) is .Some(node) { let _ = s.thread_feed.settle(slab.v.decl, slab.laid, node) }
 }
 
@@ -344,6 +345,40 @@ test "what opens over the window comes in as softly as it leaves" {
     assert hard.is_empty()
 }
 
+/// Closes a panel as [[rocketchat.hub.Hub.hear]] does: a frame that marks it, then the message.
+priv fn l_close(mut b: Bench, mut s: State, move msg: Msg) {
+    assert s.closes(msg)
+    s.parting = true
+    b.frame(s)
+    s.parting = false
+    update(mut s, msg, mut ui.Cmds.new<Msg>())
+}
+
+/// The bubble of the last reply.
+priv fn l_rows_last(s: State, b: Bench) -> ui.Id {
+    let t = s.store.screen.replies.messages
+    let id = rocketchat.view.feed_id(true).child(t[t.len() - 1].id).child("line").child("body").child("stage").child("bubble")
+    assert l_alpha(b, id) > 0.9
+    id
+}
+
+test "a panel that closes fades with all it holds" {
+    for menu in [Menu.Account, Menu.Jump { text: "", room: "" }, Menu.People { text: "" }] {
+        let (s, b) = busy()
+        tell(mut s, .People { room: "a", people: [person("Bob")], all: true })
+        update(mut s, .Open { menu: menu.clone() }, mut ui.Cmds.new<Msg>())
+        b.rest(mut s)
+        let root = ui.key("root")
+        let inside = if menu is .Account { root.child("account").child("panel").child("box") } else if menu is .People { .. } { root.child("people").child("panel").child("box").child("in").child("p:bob") } else { root.child("jump").child("box").child("found").child("a").child("in").child("n").child("t") }
+        assert l_alpha(b, inside) > 0.9
+        l_close(mut b, mut s, .Escape)
+        l_turn(mut b, mut s, 16)
+        assert s.menu == .None && l_alpha(b, inside) > 0.0
+        b.rest(mut s)
+        assert l_alpha(b, inside) <= 0.0
+    }
+}
+
 test "a thread that closes leaves as it came, not at once" {
     let s = l_worst()
     l_thread(mut s)
@@ -351,9 +386,12 @@ test "a thread that closes leaves as it came, not at once" {
     b.rest(mut s)
     let root = ui.key("root")
     let plate = root.child("thread-plate").child("p")
-    update(mut s, .Do { intent: .CloseThread }, mut ui.Cmds.new<Msg>())
+    let said = l_rows_last(s, b)
+    l_close(mut b, mut s, .Do { intent: .CloseThread })
     l_turn(mut b, mut s, 16)
     assert l_alpha(b, plate) > 0.0
+    // What it holds goes with it: no empty panel is seen.
+    assert l_alpha(b, said) > 0.0
 }
 
 test "the page of a room that was waiting for it never shows at a place it then leaves" {
