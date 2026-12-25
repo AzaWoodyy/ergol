@@ -1,0 +1,42 @@
+namespace rocketchat.link
+
+priv fn heard(stream: str, key: str, args: str) -> Vec<rocketchat.store.News> {
+    let v = std.json.Value.parse(args) catch { std.json.Bad { .. } => .Null }
+    let list: Vec<std.json.Value> = []
+    for i in 0..v.len() { if v.at_view(i) is .Some(a) { list.push(a.to_owned()) } }
+    news(stream, key, list, "u1")
+}
+
+test "the wait grows to half a minute and no further" {
+    assert backoff(0, 0) == 500
+    assert backoff(0, 500) == 1000
+    assert backoff(3, 0) == 4_000
+    assert backoff(60, 15_000) == 30_000
+}
+
+test "a deletion names its room and its message" {
+    let all = heard("stream-notify-room", "r1/deleteMessage", r#"[{"_id":"m1"}]"#)
+    let .Removed { room, message } = all[0] else { assert false; return }
+    assert room == "r1"
+    assert message == "m1"
+}
+
+test "typing starts with the word and stops without it" {
+    assert heard("stream-notify-room", "r1/user-activity", r#"["bob",["user-typing"],{}]"#)[0] is .Typing { on: true, .. }
+    assert heard("stream-notify-room", "r1/user-activity", r#"["bob",[],{}]"#)[0] is .Typing { on: false, .. }
+}
+
+test "leaving a room removes it" {
+    assert heard("stream-notify-user", "u1/subscriptions-changed", r#"["removed",{"_id":"s1","rid":"r1"}]"#)[0] is .RoomGone { .. }
+}
+
+test "a presence comes as a number" {
+    let all = heard("stream-notify-logged", "user-status", r#"[["u2","bob",3,"","Bob Durand",["user"]]]"#)
+    let .People { people } = all[0] else { assert false; return }
+    assert people[0].presence == .Busy
+}
+
+test "an event nobody knows is left alone" {
+    assert heard("stream-notify-all", "x", "[1]").is_empty()
+    assert heard("stream-room-messages", "__my_messages__", "[null]").is_empty()
+}

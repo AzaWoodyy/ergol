@@ -196,8 +196,20 @@ pub fn messages(v: std.json.Value, key: str, me: str) -> Vec<rocketchat.model.Me
 pub fn seats(v: std.json.Value) -> Vec<Seat> { each(v, "update", seat) }
 pub fn places(v: std.json.Value) -> Vec<Place> { each(v, "update", place) }
 
-/// The rooms that ended since the last look.
-pub fn gone_rooms(v: std.json.Value, key: str) -> Vec<str> { each(v, "remove") { r => .Some(text(r, key)) } }
+/// The `_id` of each entry of the list `v.key`.
+pub fn ids(v: std.json.Value, key: str) -> Vec<str> { each(v, key) { e => .Some(text(e, "_id")) } }
+
+pub fn people(v: std.json.Value) -> Vec<rocketchat.model.Person> { each(v, "users") { u => .Some(person(u)) } }
+
+priv fn item(v: std.json.Value, i: u64) -> str { if v.at_view(i) is .Some(f) { f.as_str() ?? "" } else { "" } }
+
+/// The realtime link tells a presence as a list: id, username, a number, a status text and the name.
+pub fn status_change(v: std.json.Value) -> Option<rocketchat.model.Person> {
+    let id = item(v, 0)
+    if id.is_empty() { return .None }
+    let state = if v.at_view(2) is .Some(n) { n.as_u64() ?? 0 } else { 0 }
+    .Some(rocketchat.model.Person { id, username: item(v, 1), name: item(v, 4), presence: match state { 1 => .Online, 2 => .Away, 3 => .Busy, _ => .Offline } })
+}
 
 /// Why the server refused, in its own words when it gives some.
 pub fn refusal(body: str, status: u16) -> str {

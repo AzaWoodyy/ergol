@@ -1,0 +1,32 @@
+/// A pipe that wakes the window from another thread. The window waits for its events, and a byte here is one.
+namespace rocketchat.bell
+
+pub extern service PipeSys {
+    fn pipe(mut fds: std.sys.PipePair) -> i32 fails { std.os.Errno } = "pipe"
+}
+
+priv const F_SETFL: i32 = 4
+priv const O_NONBLOCK: i32 = 4
+
+/// Both ends never wait: a full pipe already wakes the window, and an empty one has nothing to say.
+pub fn open() -> std.sys.PipePair needs { PipeSys, std.os.Libc } fails { std.os.Errno } {
+    let fds = std.sys.PipePair { read: -1, write: -1 }
+    let _ = PipeSys.pipe(mut fds)?
+    let _ = std.os.Libc.fcntl(fds.read, F_SETFL, O_NONBLOCK)?
+    let _ = std.os.Libc.fcntl(fds.write, F_SETFL, O_NONBLOCK)?
+    fds
+}
+
+pub fn ring(write: i32) needs { std.os.Libc } {
+    let one: [u8; 1] = [1]
+    let _ = std.os.Libc.write(write, one) catch { std.os.Errno { .. } => 0 }
+}
+
+/// Empties the pipe. Call it before reading the messages.
+pub fn hush(read: i32) needs { std.os.Libc } {
+    let buf: [u8; 256] = [0; 256]
+    loop {
+        let got = std.os.Libc.read(read, mut buf) catch { std.os.Errno { .. } => 0 }
+        if got < 256 { return }
+    }
+}

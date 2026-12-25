@@ -1,0 +1,41 @@
+namespace rocketchat.rest
+
+priv fn read(json: str) -> std.json.Value { std.json.Value.parse(json) catch { std.json.Bad { .. } => std.json.Value.Null } }
+
+test "a page asks for what comes before its oldest message, that instant included" {
+    let c = call(.Page { room: "r1", kind: .Direct, before: 1_798_200_650_577 })
+    assert c.endpoint == "im.history"
+    assert c.query == "roomId=r1&count=50&showThreadMessages=false&latest=2026-12-25T12%3A10%3A50.578Z"
+    assert !call(.Page { room: "r1", kind: .Private, before: 0 }).query.contains("latest")
+}
+
+test "text cannot leave its place in a call" {
+    let c = call(.Send { room: "r1", thread: "", id: "m1", text: "a\",\"rid\":\"other\n" })
+    assert read(c.body).get("message")?.get("rid")?.as_str() == .Some("r1")
+    assert read(c.body).get("message")?.get("msg")?.as_str() == .Some("a\",\"rid\":\"other\n")
+    assert call(.Thread { room: "r1", thread: "a&b=c" }).query.starts_with("tmid=a%26b%3Dc&")
+}
+
+test "a full page means there may be more" {
+    let one = read(r#"{"messages":[{"_id":"m1","rid":"r1","msg":"hi","ts":"2026-12-25T12:10:50.577Z","u":{"_id":"u2","username":"bob"}}]}"#)
+    let all = news(.Page { room: "r1", kind: .Channel, before: 0 }, one, .Null, "u1")
+    assert all[0] is .Page { more: false, .. }
+}
+
+test "a catch-up tells what changed and what is gone" {
+    let v = read(r#"{"result":{"updated":[{"_id":"m1","rid":"r1","msg":"hi"}],"deleted":[{"_id":"m0","_deletedAt":"2026-12-25T12:17:10.993Z"}]}}"#)
+    let all = news(.Sync { room: "r1", since: 5 }, v, .Null, "u1")
+    let .Synced { messages, removed, .. } = all[0] else { assert false; return }
+    assert messages.len() == 1
+    assert removed == ["m0"]
+}
+
+test "a question that waits is asked once, but every message sent goes out" {
+    let a = rocketchat.desk.Account { number: 1, server: "", user: "", token: "" }
+    let due: Vec<Task> = []
+    for _ in 0..2 {
+        join(mut due, Task { account: a.clone(), job: .Read { room: "r1" } })
+        join(mut due, Task { account: a.clone(), job: .Send { room: "r1", thread: "", id: "m1", text: "hi" } })
+    }
+    assert due.len() == 3
+}

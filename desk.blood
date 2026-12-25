@@ -1,0 +1,20 @@
+/// Where the network threads put their news for the window.
+namespace rocketchat.desk
+
+/// One sign-in. `number` tells it from an earlier one, whose late answers must not show.
+pub struct Account { number: u64, server: str, user: str, token: str }
+
+pub struct Told { number: u64, news: rocketchat.store.News }
+
+pub struct Desk { news: std.sync.Sink<Told>, bell: i32 }
+
+pub fn Desk.tell(d: Desk, number: u64, move news: rocketchat.store.News) needs { std.os.Libc } {
+    let _ = d.news.send(Told { number, news })
+    rocketchat.bell.ring(d.bell)
+}
+
+/// Call it once the threads that hold it have ended.
+pub fn Desk.close(move d: Desk) { let Desk { news, .. } = d; std.sync.Sink.release(move news) }
+
+/// Unix time in milliseconds.
+pub fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }

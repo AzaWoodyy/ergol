@@ -1,0 +1,179 @@
+/// The REST side: each [[store.Job]] is one call, and its answer comes back as [[store.News]].
+namespace rocketchat.rest
+
+pub struct Task { account: rocketchat.desk.Account, job: rocketchat.store.Job }
+
+/// One call. An empty `body` makes it a GET.
+@derive(Eq, Show)
+pub struct Call { endpoint: str, query: str = "", body: str = "" }
+
+pub const PAGE: u64 = 50
+priv const PATIENCE: http.ClientTimeout = http.ClientTimeout { connect_ms: 5_000, headers_ms: 15_000, total_ms: 30_000, idle_ms: 10_000 }
+
+priv fn quoted(s: str) -> str { std.json.encode(s) }
+
+priv fn param(s: str) -> str {
+    let out = ""
+    std.url.encode_component(mut out, s)
+    out
+}
+
+/// The server reads dates as text.
+priv fn date(ms: i64) -> str { param(std.time.format_rfc3339(std.time.Timestamp { ns: ms * 1_000_000 })) }
+
+priv fn family(kind: rocketchat.model.RoomKind) -> str { match kind { .Channel => "channels", .Private => "groups", .Direct => "im" } }
+
+pub fn call(job: rocketchat.store.Job) -> Call {
+    match job {
+        .Me => Call { endpoint: "me" }
+        .Rooms => Call { endpoint: "subscriptions.get" }
+        .People => Call { endpoint: "users.presence" }
+        .Page { room, kind, before } => {
+            // The server leaves out `latest` itself. One more millisecond keeps a message of the same instant, and the one already here comes twice.
+            let until = if before > 0 { "&latest=${date(before + 1)}" } else { "" }
+            Call { endpoint: "${family(kind)}.history", query: "roomId=${param(room)}&count=$PAGE&showThreadMessages=false$until" }
+        }
+        .Sync { room, since } => Call { endpoint: "chat.syncMessages", query: "roomId=${param(room)}&lastUpdate=${date(since)}" }
+        .Thread { thread, .. } => Call { endpoint: "chat.getThreadMessages", query: "tmid=${param(thread)}&count=100&sort=${param("{\"ts\":-1}")}" }
+        .Read { room } => Call { endpoint: "subscriptions.read", body: "{\"rid\":${quoted(room)}}" }
+        .Send { room, thread, id, text } => {
+            let reply = if thread.is_empty() { "" } else { ",\"tmid\":${quoted(thread)}" }
+            Call { endpoint: "chat.sendMessage", body: "{\"message\":{\"_id\":${quoted(id)},\"rid\":${quoted(room)},\"msg\":${quoted(text)}$reply}}" }
+        }
+        .Edit { room, message, text } => Call { endpoint: "chat.update", body: "{\"roomId\":${quoted(room)},\"msgId\":${quoted(message)},\"text\":${quoted(text)}}" }
+        .Delete { room, message } => Call { endpoint: "chat.delete", body: "{\"roomId\":${quoted(room)},\"msgId\":${quoted(message)}}" }
+        .React { message, emoji, on } => Call { endpoint: "chat.react", body: "{\"messageId\":${quoted(message)},\"emoji\":${quoted(emoji)},\"shouldReact\":$on}" }
+    }
+}
+
+/// Whether a person waits to see this happen.
+pub fn is_deed(job: rocketchat.store.Job) -> bool { match job { .Send { .. } | .Edit { .. } | .Delete { .. } | .React { .. } => true, _ => false } }
+
+/// What the server's yes to `job` means. `more` is the second answer that [[store.Job.Rooms]] needs.
+pub fn news(job: rocketchat.store.Job, v: std.json.Value, more: std.json.Value, me: str) -> Vec<rocketchat.store.News> {
+    let out: Vec<rocketchat.store.News> = []
+    match job {
+        .Me => out.push(.Me { person: rocketchat.wire.person(v) })
+        .Rooms => out.push(.Rooms { seats: rocketchat.wire.seats(v), places: rocketchat.wire.places(more) })
+        .People => out.push(.People { people: rocketchat.wire.people(v) })
+        .Page { room, .. } => {
+            let messages = rocketchat.wire.messages(v, "messages", me)
+            let full = messages.len() >= PAGE
+            messages.retain { m => m.in_room }
+            out.push(.Page { room: room.clone(), messages, more: full })
+        }
+        .Sync { room, .. } => if v.get_view("result") is .Some(r) {
+            out.push(.Synced { room: room.clone(), messages: rocketchat.wire.messages(r, "updated", me), removed: rocketchat.wire.ids(r, "deleted") })
+        }
+        .Thread { thread, .. } => out.push(.Thread { thread: thread.clone(), messages: rocketchat.wire.messages(v, "messages", me) })
+        .Send { .. } | .Edit { .. } => if v.get_view("message") is .Some(m) && rocketchat.wire.message(m, me) is .Some(message) { out.push(.Message { message }) }
+        // The server keeps a deleted message that has replies, and only its event tells which of the two it did.
+        .Read { .. } | .React { .. } | .Delete { .. } => {}
+    }
+    out
+}
+
+/// The server sends a header's number as text.
+priv fn number(resp: http.ClientResponse, name: str) -> Option<u64> {
+    let .Some(s) = resp.header(name) else { return .None }
+    .Some(std.num.parse_u64(s) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None })
+}
+
+priv enum Answer {
+    Yes { value: std.json.Value }
+    No { status: u16, why: str }
+    /// The endpoint rests. The job has to wait.
+    Later
+}
+
+priv fn trouble(e: http.ClientError) -> str {
+    match e {
+        .Request { kind: .Timeout { .. }, .. } => "the server took too long to answer"
+        .Request { .. } => "the server does not answer"
+        .Response { .. } => "the server's answer makes no sense"
+    }
+}
+
+priv fn request(a: rocketchat.desk.Account, c: Call) -> http.ClientRequest fails { http.InvalidHeader } {
+    let url = "${a.server}/api/v1/${c.endpoint}${if c.query.is_empty() { "" } else { "?" }}${c.query}"
+    let req = if c.body.is_empty() { http.ClientRequest.get(url) } else { http.ClientRequest.post(url).with_json_body(c.body) }
+    req.with_header("X-User-Id", a.user)?.with_header("X-Auth-Token", a.token)?.with_timeout(PATIENCE)
+}
+
+priv fn ask(a: rocketchat.desk.Account, c: Call, mut limits: rocketchat.limits.Limits) -> Answer needs { http.Client, std.sys.Clock } {
+    let req = request(a, c) catch { _ => return .No { status: 0, why: "the user id or the token holds a letter it cannot have" } }
+    let resp = http.Client.execute(req) catch { e => return .No { status: 0, why: trouble(e) } }
+    limits.note(c.endpoint, resp.status, number(resp, "x-ratelimit-remaining"), number(resp, "x-ratelimit-reset"), rocketchat.desk.now().to_u64())
+    if resp.status == 429 { return .Later }
+    let body = resp.text() catch { e => return .No { status: 0, why: trouble(e) } }
+    if !resp.is_ok() { return .No { status: resp.status, why: rocketchat.wire.refusal(body, resp.status) } }
+    .Yes { value: std.json.Value.parse(body) catch { std.json.Bad { .. } => return .No { status: 0, why: "the server's answer makes no sense" } } }
+}
+
+/// Does one task. False means that the server asked for a break and the task has to be done again.
+priv fn serve(t: Task, desk: rocketchat.desk.Desk, mut limits: rocketchat.limits.Limits) -> bool needs { http.Client, std.sys.Clock, std.os.Libc } {
+    let a = t.account
+    let more = std.json.Value.Null
+    if t.job is .Rooms {
+        match ask(a, Call { endpoint: "rooms.get" }, mut limits) {
+            .Yes { value } => more = value
+            .Later => return false
+            .No { why, .. } => { desk.tell(a.number, .Refused { job: t.job.clone(), why }); return true }
+        }
+    }
+    match ask(a, call(t.job), mut limits) {
+        .Later => false
+        .Yes { value } => { for n in move news(t.job, value, more, a.user) { desk.tell(a.number, n) }; true }
+        .No { status: 401, .. } => { desk.tell(a.number, .SignedOut { why: "The server no longer accepts this sign-in." }); true }
+        .No { status, why } => {
+            // A second try of a message whose first yes got lost: the server refuses its id, because it has it.
+            if status == 400 && t.job is .Send { id, .. } {
+                if ask(a, Call { endpoint: "chat.getMessage", query: "msgId=${param(id)}" }, mut limits) is .Yes { value } {
+                    for n in move news(t.job, value, more, a.user) { desk.tell(a.number, n) }
+                    return true
+                }
+            }
+            desk.tell(a.number, .Refused { job: t.job.clone(), why })
+            true
+        }
+    }
+}
+
+/// How long until `t` may go, in milliseconds.
+priv fn wait(t: Task, limits: rocketchat.limits.Limits, now: u64) -> u64 {
+    let own = limits.wait(call(t.job).endpoint, now)
+    if t.job is .Rooms { std.num.max(own, limits.wait("rooms.get", now)) } else { own }
+}
+
+/// Does the tasks of one lane one at a time until the channel closes. Tasks of one endpoint keep their order. While
+/// an endpoint rests, the others go on.
+pub fn run(tasks: std.sync.Channel<Task>, desk: rocketchat.desk.Desk) needs { http.Client, std.sys.Clock, std.os.Libc } {
+    let due: Vec<Task> = []
+    let limits = rocketchat.limits.Limits.new()
+    loop {
+        while tasks.try_recv() is .Ok(t) { join(mut due, t) }
+        if tasks.is_closed() { return }
+        let now = rocketchat.desk.now().to_u64()
+        let least: u64 = 60_000
+        let ready: Option<u64> = .None
+        for i in 0..due.len() {
+            let ms = wait(due[i], limits, now)
+            if ms == 0 { ready = .Some(i); break }
+            least = std.num.min(least, ms)
+        }
+        if ready is .Some(i) {
+            let t = due[i].clone()
+            if serve(t, desk, mut limits) { let _ = due.remove(i) catch { std.NotFound { .. } => t } }
+            else if is_deed(t.job) { desk.tell(t.account.number, .Paused { secs: limits.wait(call(t.job).endpoint, now) / 1000 + 1 }) }
+            continue
+        }
+        if due.is_empty() { join(mut due, tasks.recv() catch { _ => return }) }
+        else if tasks.recv_timeout(least * 1_000_000) is .Ok(t) { join(mut due, t) }
+    }
+}
+
+/// What only reads is asked once, however often it was wanted while its endpoint rested.
+pub fn join(mut due: Vec<Task>, move t: Task) {
+    if !is_deed(t.job) { due.retain { o => o.account.number != t.account.number || o.job != t.job } }
+    due.push(t)
+}

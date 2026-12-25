@@ -1,0 +1,189 @@
+/// The realtime link: one WebSocket that brings every change, and comes back by itself after a cut.
+namespace rocketchat.link
+
+pub enum Order {
+    Start { account: rocketchat.desk.Account }
+    Stop
+    Do { order: rocketchat.store.Order }
+}
+
+/// How often the thread looks at its orders between two frames.
+priv const LOOK_MS: u64 = 150
+/// After this silence the client asks whether the server is still there.
+priv const QUIET_MS: u64 = 20_000
+/// After this one, it is not.
+priv const DEAD_MS: u64 = 35_000
+priv const HANDSHAKE_MS: u64 = 15_000
+priv const SEND_MS: u64 = 5_000
+
+/// The wait before try number `tries`, in milliseconds: half of it fixed, half by chance, so that a server that comes
+/// back does not meet all its clients at once.
+pub fn backoff(tries: u64, chance: u64) -> u64 {
+    let full: u64 = std.num.min(1000 << std.num.min(tries, 5), 30_000)
+    full / 2 + chance % (full / 2 + 1)
+}
+
+/// What one event of the server means. Events the client has no use for give nothing.
+pub fn news(stream: str, key: str, args: Vec<std.json.Value>, me: str) -> Vec<rocketchat.store.News> {
+    let out: Vec<rocketchat.store.News> = []
+    if args.is_empty() { return out }
+    let (room, topic) = parted(key)
+    match stream {
+        "stream-room-messages" => if rocketchat.wire.message(args[0], me) is .Some(message) { out.push(.Message { message }) }
+        "stream-notify-user" => if args.len() > 1 {
+            let gone = (args[0].as_str() ?? "") == "removed"
+            if topic == "subscriptions-changed" {
+                if gone { out.push(.RoomGone { room: rocketchat.wire.text(args[1], "rid") }) }
+                else if rocketchat.wire.seat(args[1]) is .Some(seat) { out.push(.Seat { seat }) }
+            }
+            if topic == "rooms-changed" && !gone && rocketchat.wire.place(args[1]) is .Some(place) { out.push(.Place { place }) }
+        }
+        "stream-notify-room" => {
+            if topic == "deleteMessage" { out.push(.Removed { room: room.clone(), message: rocketchat.wire.text(args[0], "_id") }) }
+            if topic == "user-activity" && args.len() > 1 {
+                let on = false
+                for i in 0..args[1].len() { if args[1].at_view(i) is .Some(a) && (a.as_str() ?? "") == "user-typing" { on = true } }
+                out.push(.Typing { room, username: args[0].as_str() ?? "", on })
+            }
+        }
+        "stream-notify-logged" => if key == "user-status" && rocketchat.wire.status_change(args[0]) is .Some(p) { out.push(.People { people: [p] }) }
+        _ => {}
+    }
+    out
+}
+
+/// A key such as `<id>/deleteMessage` in its two parts.
+priv fn parted(key: str) -> (str, str) {
+    let at = key.find("/") catch { NotFound { .. } => return (key.clone(), "") }
+    let room: str = key[0..at].clone()
+    let topic: str = key[at + 1..key.len()].clone()
+    (room, topic)
+}
+
+/// How a session ended.
+priv enum End { Cut { why: str }, SignedOut, Stopped, Next { account: rocketchat.desk.Account }, Closed }
+
+priv fn soon(ms: u64) -> u64 needs { std.sys.Clock } { std.sys.Clock.now() + ms * 1_000_000 }
+
+priv const ROOM_TOPICS: [str; 2] = ["deleteMessage", "user-activity"]
+
+priv fn follow(mut conn: http.WsConn, watched: Vec<str>, wanted: Vec<str>) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { http.WsConnError } {
+    for room in watched { if !wanted.contains(room) { for t in ROOM_TOPICS { conn.send_text(rocketchat.ddp.unsubscribe("$room/$t"), soon(SEND_MS))? } } }
+    for room in wanted { if !watched.contains(room) { for t in ROOM_TOPICS { conn.send_text(rocketchat.ddp.subscribe("$room/$t", "stream-notify-room", "$room/$t"), soon(SEND_MS))? } } }
+}
+
+/// One connection, from the handshake to its end. `lived` tells whether it ever worked.
+priv fn session(a: rocketchat.desk.Account, orders: std.sync.Channel<Order>, desk: rocketchat.desk.Desk, mut rooms: Vec<str>, mut lived: bool) -> End
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.os.Libc } fails { http.WsConnError }
+{
+    let address = "ws://${a.server.strip_prefix("http://") ?? ""}/websocket"
+    let conn = http.WsConn.connect(address, [], .None, http.WsDialConfig { allow_insecure: true, allow_private_ips: true })?
+    defer http.WsConn.abort(move conn)
+    conn.send_text(rocketchat.ddp.connect(), soon(SEND_MS))?
+    let me = a.user
+    let streams = [("messages", "stream-room-messages", "__my_messages__"), ("seats", "stream-notify-user", "$me/subscriptions-changed"),
+        ("places", "stream-notify-user", "$me/rooms-changed"), ("people", "stream-notify-logged", "user-status")]
+    let missing = streams.len()
+    let username = ""
+    let begun = std.sys.Clock.now()
+    let last = begun
+    let asked = false
+    let watched: Vec<str> = []
+    loop {
+        while orders.try_recv() is .Ok(order) {
+            match order {
+                .Stop => return .Stopped
+                .Start { account } => return .Next { account }
+                .Do { order: .Watch { rooms: wanted } } => {
+                    rooms = wanted
+                    if missing == 0 { follow(mut conn, watched, rooms)?; watched = rooms.clone() }
+                }
+                .Do { order: .Typing { room, username: who, on } } => if missing == 0 {
+                    let what = if on { "[\"user-typing\"]" } else { "[]" }
+                    conn.send_text(rocketchat.ddp.call("typing", "stream-notify-room", "[${std.json.encode("$room/user-activity")},${std.json.encode(who)},$what,{}]"), soon(SEND_MS))?
+                }
+            }
+        }
+        if orders.is_closed() { return .Closed }
+        let now = std.sys.Clock.now()
+        if missing > 0 && now - begun > HANDSHAKE_MS * 1_000_000 { return .Cut { why: "The server does not finish the connection." } }
+        if now - last > DEAD_MS * 1_000_000 { return .Cut { why: "The server went silent." } }
+        if now - last > QUIET_MS * 1_000_000 && !asked { conn.send_text(rocketchat.ddp.PING, soon(SEND_MS))?; asked = true }
+        let next = try conn.next_event(soon(LOOK_MS))
+        let event = match move next {
+            .Ok(.Some(e)) => e
+            .Ok(.None) => return .Cut { why: "The server closed the connection." }
+            .Err(.Transport(.Timeout)) => continue
+            .Err(e) => fail e
+        }
+        last = std.sys.Clock.now()
+        asked = false
+        let http.WsEvent.Message(.Text(frame)) = event else { continue }
+        match rocketchat.ddp.parse(frame) {
+            .Ping => conn.send_text(rocketchat.ddp.PONG, soon(SEND_MS))?
+            .Connected => conn.send_text(rocketchat.ddp.login("login", a.token), soon(SEND_MS))?
+            .Refused => return .Cut { why: "The server speaks another version of the protocol." }
+            .Result { id, error, .. } => if id == "login" {
+                if error == "403" { return .SignedOut }
+                if !error.is_empty() { return .Cut { why: "The server refused the sign-in for now." } }
+                for (id, stream, key) in streams { conn.send_text(rocketchat.ddp.subscribe(id, stream, key), soon(SEND_MS))? }
+            }
+            .Ready { ids } => {
+                for (id, _, _) in streams { if ids.contains(id) { missing -= 1; if missing == 0 {
+                    lived = true
+                    follow(mut conn, watched, rooms)?
+                    watched = rooms.clone()
+                    desk.tell(a.number, .Live)
+                } } }
+            }
+            .Gone { id, .. } => for (own, _, _) in streams { if own == id { return .Cut { why: "The server refused a subscription." } } }
+            .Event { stream, key, args } => for n in move news(stream, key, args, a.user) { desk.tell(a.number, n) }
+            .Pong | .Other => {}
+        }
+    }
+}
+
+/// Keeps the link of one account at a time up until the channel closes.
+pub fn run(orders: std.sync.Channel<Order>, desk: rocketchat.desk.Desk)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, std.os.Libc }
+{
+    let account: Option<rocketchat.desk.Account> = .None
+    let rooms: Vec<str> = []
+    let tries: u64 = 0
+    loop {
+        let a = if account is .Some(a) { a.clone() } else {
+            let order = orders.recv() catch { _ => return }
+            if order is .Start { account: next } { account = .Some(next.clone()); rooms = []; tries = 0 }
+            continue
+        }
+        desk.tell(a.number, .Connecting)
+        let lived = false
+        let end = session(a, orders, desk, mut rooms, mut lived) catch { _ => .Cut { why: "The server does not answer." } }
+        if lived { tries = 0 }
+        let wait: u64 = 0
+        match end {
+            .Closed => return
+            .Stopped => { account = .None; continue }
+            .Next { account: next } => { account = .Some(next); rooms = []; tries = 0; continue }
+            .SignedOut => { desk.tell(a.number, .SignedOut { why: "The server no longer accepts this sign-in." }); account = .None; continue }
+            .Cut { why } => {
+                desk.tell(a.number, .Offline { why })
+                wait = backoff(tries, std.sys.Clock.now() / 1000)
+                tries += 1
+            }
+        }
+        let until = soon(wait)
+        loop {
+            let now = std.sys.Clock.now()
+            if now >= until { break }
+            match orders.recv_timeout(until - now) {
+                .Ok(.Stop) => { account = .None; break }
+                .Ok(.Start { account: next }) => { account = .Some(next.clone()); rooms = []; tries = 0; break }
+                .Ok(.Do { order: .Watch { rooms: wanted } }) => rooms = wanted.clone()
+                .Ok(_) => {}
+                .Err(.Closed) => return
+                .Err(.Timeout) => break
+            }
+        }
+    }
+}
