@@ -1,8 +1,8 @@
-# Rocket.Chat client
+# Ergol
 
 A native desktop client for Rocket.Chat, written only in Blood. It covers channels, private groups, direct messages and threads. No audio or video calls.
 
-Read `.claude/skills/blood/SKILL.md` before you write Blood. `package.blood` pins the compiler; `~/.blood/bin/blood` switches to it by itself. `~/dev/Perso/systol` is a finished app by the same owner with the same stack: copy its patterns for background work, keychain, demo mode and window screenshots. Do not change it.
+Read `.claude/skills/blood/SKILL.md` before you write Blood. `package.blood` pins the compiler; `~/.blood/bin/blood` switches to it by itself. [Systol](https://github.com/AzaWoodyy/systol) is a finished app by the same owner with the same stack: copy its patterns for background work, keychain and window screenshots.
 
 ## Layout
 
