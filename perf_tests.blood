@@ -235,6 +235,17 @@ pub fn bench_huge_older(mut b: std.perf.Bencher) -> u64 {
     s.store.screen.timeline.messages.len()
 }
 
+/// The same far up: the hundredth page, above 5000 messages.
+pub fn bench_deep_older(mut b: std.perf.Bencher) -> u64 {
+    let s = ready()
+    tell(mut s, .Page { room: "a", messages: many("a", 5_000), more: true })
+    let page: Vec<rocketchat.model.Message> = []
+    for i in 0..50 { let m = msg("old$i", i.to_i64()); page.push(m) }
+    let told = rocketchat.desk.Told { number: SLOTS, news: .Page { room: "a", messages: page, more: true } }
+    while b.step() { s.receive(told) }
+    s.store.screen.timeline.messages.len()
+}
+
 /// The list of rooms comes again, as after each cut of the link.
 pub fn bench_huge_rooms(mut b: std.perf.Bencher) -> u64 {
     let (s, _) = huge()

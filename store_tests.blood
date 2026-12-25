@@ -378,3 +378,20 @@ test "people that did not come are asked for once more at each start, not at eac
     s.ask(.FindPeople { room: "a", text: "" }, 0, "")
     assert s.jobs == [job]
 }
+
+test "many messages put at once end as when each is put in turn" {
+    // Above, below and in the middle of what is there, with times that meet, a message that is there already, one
+    // that comes twice, and one from before the loaded part.
+    let coming: Vec<rocketchat.model.Message> = [msg("m2", 250), msg("n1", 50), msg("n2", 200), msg("n3", 300), msg("n4", 300), msg("n3", 150), msg("n5", 100), msg("m1", 400)]
+    let there: Vec<rocketchat.model.Message> = [msg("m1", 100), msg("m2", 200), msg("m3", 300)]
+    for more in [true, false] {
+        for from in 0..4 {
+            let one = rocketchat.model.Timeline { messages: there[from..3].to_vec(), more }
+            for m in coming { put(mut one, m.clone()) }
+            let all = rocketchat.model.Timeline { messages: there[from..3].to_vec(), more }
+            put_all(mut all, coming.clone())
+            assert all == one
+            assert all.messages.len() > 3
+        }
+    }
+}

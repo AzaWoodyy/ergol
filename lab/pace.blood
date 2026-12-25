@@ -27,7 +27,7 @@ priv fn name(n: rocketchat.store.News) -> str {
         .Presences { .. } => "Presences", .People { .. } => "People", .Shelved { .. } => "Shelved", .Anyone { .. } => "Anyone", .Ready { .. } => "Ready", .Seat { .. } => "Seat"
         .Place { .. } => "Place", .RoomGone { .. } => "RoomGone", .Page { .. } => "Page", .Synced { .. } => "Synced", .Thread { .. } => "Thread", .Message { .. } => "Message"
         .Removed { .. } => "Removed", .Typing { .. } => "Typing", .Alert { .. } => "Alert", .Picture { .. } => "Picture", .Saved { .. } => "Saved", .Uploaded { .. } => "Uploaded"
-        .Refused { .. } => "Refused", .Paused { .. } => "Paused"
+        .Refused { .. } => "Refused", .Paused { .. } => "Paused", .Pinned { .. } => "Pinned"
     }
 }
 

@@ -149,6 +149,11 @@ pub fn put(mut t: rocketchat.model.Timeline, move m: rocketchat.model.Message) {
     let known = index_of(t, m.id).is_some()
     drop(mut t, m.id)
     if !known && t.more && !t.messages.is_empty() && m.at < t.messages[0].at { return }
+    slot(mut t, m)
+}
+
+/// Puts `m` after the messages that are not newer.
+priv fn slot(mut t: rocketchat.model.Timeline, move m: rocketchat.model.Message) {
     let i = t.messages.len()
     t.messages.push(m)
     while i > 0 && t.messages[i - 1].at > t.messages[i].at { t.messages.swap(i - 1, i); i -= 1 }
@@ -158,8 +163,25 @@ pub fn put(mut t: rocketchat.model.Timeline, move m: rocketchat.model.Message) {
 priv fn join(known: rocketchat.model.Timeline, move page: Vec<rocketchat.model.Message>, more: bool) -> rocketchat.model.Timeline {
     let t = rocketchat.model.Timeline { messages: page, more }
     // One of ours whose yes got lost is in the page, and that one is right.
-    for m in known.messages { if m.delivery is .Sent || index_of(t, m.id).is_none() { put(mut t, m.clone()) } }
+    let ids: Set<str> = Set.new()
+    for m in t.messages { let _ = ids.insert(m.id.clone()) }
+    let kept: Vec<rocketchat.model.Message> = []
+    for m in known.messages { if m.delivery is .Sent || !ids.contains(m.id) { kept.push(m.clone()) } }
+    put_all(mut t, kept)
     t
+}
+
+/// The same as [[put]] for each of `many` in turn. It knows the ids that are there, and does not look through the whole
+/// list for each message: a page above a long conversation costs what it holds, not what is below it.
+priv fn put_all(mut t: rocketchat.model.Timeline, move many: Vec<rocketchat.model.Message>) {
+    let ids: Set<str> = Set.new()
+    for m in t.messages { let _ = ids.insert(m.id.clone()) }
+    for m in move many {
+        if ids.contains(m.id) { drop(mut t, m.id) }
+        else if t.more && !t.messages.is_empty() && m.at < t.messages[0].at { continue }
+        else { let _ = ids.insert(m.id.clone()) }
+        slot(mut t, m)
+    }
 }
 
 priv fn index_of(t: rocketchat.model.Timeline, id: str) -> Option<u64> { t.messages.find_index { m => m.id == id } }
