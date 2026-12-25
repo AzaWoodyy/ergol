@@ -45,3 +45,10 @@ test "a long address goes on over several lines" {
     assert set.len() == 3
     for line in set { let w: f32 = 0.0; for r in line { w += r.width }; assert w <= 16.0 }
 }
+
+test "the space after a word of several lines stays" {
+    let set = flow(rocketchat.markup.pieces("*a* bcdefghijklmnopqrst uv"), 16.0, { s, _ => wide(s) })
+    let all = ""
+    for line in set { for r in line { all.push(r.text) } }
+    assert all == "a bcdefghijklmnopqrst uv"
+}

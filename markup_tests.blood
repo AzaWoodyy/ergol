@@ -51,6 +51,11 @@ test "blocks follow the lines" {
     ]
 }
 
+test "a code block can open and close on one line" {
+    assert blocks("```let a = *1*```") == [Block.Code { text: "let a = *1*" }]
+    assert blocks("``````").len() == 1
+}
+
 test "an open code block is text" {
     assert blocks("```\na").len() == 2
 }

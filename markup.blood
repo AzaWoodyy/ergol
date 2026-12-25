@@ -51,7 +51,12 @@ pub fn blocks(text: str) -> Vec<Block> {
     while i < lines.len() {
         let line = lines[i]
         i += 1
-        if line.trim().starts_with("```") {
+        let bare = line.trim()
+        if bare.len() > 6 && bare.starts_with("```") && bare.ends_with("```") {
+            out.push(.Code { text: bare[3..bare.len() - 3].clone() })
+            continue
+        }
+        if bare.starts_with("```") {
             let end = i
             while end < lines.len() && lines[end].trim() != "```" { end += 1 }
             if end < lines.len() {

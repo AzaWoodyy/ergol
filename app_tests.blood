@@ -325,6 +325,36 @@ test "a name after @ is offered, and Enter takes it instead of sending" {
     assert s.offers(false).is_empty()
     b.tap(mut s, .Enter)
     assert s.store.jobs.any({ j => j is .Send { text: "hi @dan @", .. } })
+    b.scene.input_with(mut s, .Commit { text: "@d" }, rocketchat.view.draw, on)
+    assert s.offers(false).map({ o => o.username.clone() }) == ["dan"]
+}
+
+test "a click on an offered name takes it, and typing goes on" {
+    let s = ready()
+    let b = show(s)
+    b.type_in(mut s, rocketchat.view.composer_id(), "hi @bo")
+    assert s.offers(false).map({ o => o.username.clone() }) == ["bob"]
+    b.press(mut s, ui.key("root").child("room").child("foot").child("offers").index(0).child("hit"))
+    assert s.draft.text == "hi @bob "
+    b.scene.input_with(mut s, .Commit { text: "you" }, rocketchat.view.draw, on)
+    assert s.draft.text == "hi @bob you"
+    b.scene.input_with(mut s, .Commit { text: " @bo" }, rocketchat.view.draw, on)
+    b.press(mut s, row("m1").child("body"))
+    assert s.offers(false).is_empty()
+}
+
+test "a room that goes away takes the reply in its thread along" {
+    let s = ready()
+    let b = show(s)
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .Do { intent: .OpenThread { room: "a", message: "m1" } }, mut cmds)
+    b.frame(s)
+    b.type_in(mut s, rocketchat.view.reply_id(), "half")
+    s.reply_quoting = "m1"
+    tell(mut s, .RoomGone { room: "a" })
+    assert s.store.screen.room == ""
+    assert s.reply.text == ""
+    assert s.reply_quoting == ""
 }
 
 test "a quote goes out with the next message only" {

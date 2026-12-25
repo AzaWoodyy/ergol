@@ -72,11 +72,11 @@ pub fn clean(text: str) -> str {
     out
 }
 
-/// The line that holds `at`, without its end.
+/// The line that holds `at`, without its end. A place past the text counts as its end.
 pub fn line_of(text: str, at: u64) -> (u64, u64) {
-    let start = at
+    let start = std.num.min(at, text.len())
     while start > 0 && text.byte(start - 1) != '\n' { start -= 1 }
-    let end = at
+    let end = std.num.min(at, text.len())
     while end < text.len() && text.byte(end) != '\n' { end += 1 }
     (start, end)
 }
@@ -126,7 +126,11 @@ pub fn Editor.step(mut e: Editor, step: Step, now: i64) {
             if !extend { e.anchor = e.caret }
             e.held = hold
         }
-        .Span { from, to } => { e.anchor = from; e.caret = to; e.held = false }
+        .Span { from, to } => {
+            e.anchor = ui.edit_snap(e.text, 0, e.text.len(), from)
+            e.caret = ui.edit_snap(e.text, 0, e.text.len(), to)
+            e.held = false
+        }
         .Drag { at } => if e.held { e.caret = ui.edit_snap(e.text, 0, e.text.len(), at) }
         .Release => e.held = false
         .Go { unit, right, extend } => {

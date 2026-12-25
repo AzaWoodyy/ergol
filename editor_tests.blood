@@ -81,3 +81,11 @@ test "a held mouse selects, and a loose one does not" {
     e.step(.Drag { at: 5 }, 0)
     assert e.selected() == "one"
 }
+
+test "a place past the end or inside a letter is brought back" {
+    let e = with("né")
+    assert line_of(e.text, 9) == (0, 3)
+    e.step(.Span { from: 2, to: 9 }, 0)
+    assert e.end() == 3
+    assert e.selected() == "é"
+}

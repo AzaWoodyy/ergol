@@ -135,7 +135,7 @@ pub fn flow(pieces: Vec<rocketchat.markup.Piece>, width: f32, measure: |str, roc
                     // An address of several lines: letters by handfuls that surely fit.
                     let n = text.floor_char_boundary(std.num.min(i + 8, stop))
                     if n <= i { n = stop }
-                    atoms.push(Atom { piece: p, text: text[i..n].clone(), width: measure(text[i..n].clone(), marks), spaces: 0, gap })
+                    atoms.push(Atom { piece: p, text: text[i..n].clone(), width: measure(text[i..n].clone(), marks), spaces: if n == stop { next - stop } else { 0 }, gap })
                     i = n
                 }
             }

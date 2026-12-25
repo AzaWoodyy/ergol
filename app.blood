@@ -76,8 +76,10 @@ pub struct State {
     pub reply_quoting: str = ""
     /// Which name on offer Enter takes.
     pub choice: u64 = 0
-    /// Escape put the names away for this word.
+    /// Escape, or a click on a message, put the names away for this word.
     priv no_offers: bool = false
+    /// The composer used last is that of the thread.
+    priv in_thread: bool = false
     pub filter: str = ""
     /// The message whose actions show, or "".
     pub picked: str = ""
@@ -202,7 +204,7 @@ pub fn State.receive(mut s: State, told: rocketchat.desk.Told) {
     let room = s.store.screen.room.clone()
     s.store.hear(told.news.clone(), s.now)
     // The room can be gone.
-    if s.store.screen.room != room { s.draft.set(""); s.aside = ""; s.editing = ""; s.picked = ""; s.quoting = "" }
+    if s.store.screen.room != room { s.draft.set(""); s.aside = ""; s.editing = ""; s.picked = ""; s.quoting = ""; s.reply = rocketchat.editor.Editor.new(); s.reply_quoting = "" }
     refresh(mut s)
 }
 
@@ -264,11 +266,12 @@ priv const OFFERS: u64 = 6
 /// Whether one of the words of `name` starts with `wanted`.
 priv fn starts(name: str, wanted: str) -> bool { name.lower().split(" ").any { w => w.starts_with(wanted) } }
 
-/// The people whose name starts like the word after the @ at the caret.
+/// The people whose name starts like the word after the @ at the caret, in the composer used last. A press on a name
+/// takes the focus from the composer, so the list cannot depend on it.
 pub fn State.offers(s: State, thread: bool) -> Vec<Offer> {
     let out: Vec<Offer> = []
+    if s.no_offers || s.in_thread != thread { return out }
     let e = if thread { s.reply } else { s.draft }
-    if s.no_offers || !e.focused { return out }
     let .Some((_, typed)) = e.word_after('@') else { return out }
     let wanted = typed.lower()
     let all = s.store.screen.people.clone()
@@ -301,11 +304,13 @@ pub fn State.paste(mut s: State, thread: bool, text: str) { edit(mut s, thread, 
 
 priv fn edit(mut s: State, thread: bool, step: rocketchat.editor.Step) {
     let e = lift(mut s, thread)
+    let fresh = e.word_after('@').is_none()
     e.step(step, s.now)
+    if e.focused { s.in_thread = thread }
     let typed = e.word_after('@')
     let empty = e.text.trim().is_empty()
     if thread { s.reply = e } else { s.draft = e }
-    if typed.is_none() { s.no_offers = false }
+    if fresh || typed.is_none() { s.no_offers = false }
     if !(step is .Type { .. } | .Erase { .. } | .Cut) { return }
     s.choice = 0
     if typed is .Some((_, text)) { let room = s.store.screen.room.clone(); intend(mut s, .FindPeople { room, text }) }
@@ -401,7 +406,10 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let n = s.offers(thread).len()
             if n > 0 { s.choice = (s.choice + (if down { 1 } else { n - 1 })) % n }
         }
-        .OfferTake { thread, index } => take_offer(mut s, thread, index)
+        .OfferTake { thread, index } => {
+            take_offer(mut s, thread, index)
+            cmds.focus(if thread { rocketchat.view.reply_id() } else { rocketchat.view.composer_id() })
+        }
         .OfferShut => s.no_offers = true
         .StartQuote { message, thread } => {
             if thread { s.reply_quoting = message } else { end_edit(mut s); s.quoting = message }
@@ -411,7 +419,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .StopQuote { thread } => if thread { s.reply_quoting = "" } else { s.quoting = "" }
         .Wheel { thread, dy } => if thread { let _ = s.thread_feed.wheel(dy) } else { let _ = s.feed.wheel(dy) }
         .ToEnd { thread } => if thread { s.thread_feed.to_end() } else { s.feed.to_end() }
-        .Pick { message } => { s.picked = if s.picked == message { "" } else { message }; s.doomed = "" }
+        .Pick { message } => { s.no_offers = true; s.picked = if s.picked == message { "" } else { message }; s.doomed = "" }
         .StartEdit { message } => if s.message(message) is .Some(m) {
             if s.editing.is_empty() { s.aside = s.draft.text.clone() }
             s.draft.set(m.text)
