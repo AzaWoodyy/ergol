@@ -1,6 +1,6 @@
 /// The composer: a field of several lines. The toolkit's own field holds one line, so this one breaks its lines, draws
 /// its caret and turns keys and clicks into [[editor.Step]]s.
-namespace rocketchat.view
+namespace ergol.view
 
 priv const PEN_LINE: f32 = 22.0
 priv const PEN_X: f32 = 12.0
@@ -16,7 +16,7 @@ priv struct Sheet {
     text: str
     caret: u64
     held: bool
-    lines: Vec<rocketchat.wrap.Line>
+    lines: Vec<ergol.wrap.Line>
     /// The first line in sight, and the line and distance of the caret.
     top: u64
     row: u64
@@ -28,7 +28,7 @@ priv struct Sheet {
     choice: u64
 }
 
-priv fn Sheet.edit(s: Sheet, move step: rocketchat.editor.Step) -> ui.Reply<rocketchat.app.Msg> { .Send(.Edit { thread: s.thread, step, top: s.top }) }
+priv fn Sheet.edit(s: Sheet, move step: ergol.editor.Step) -> ui.Reply<ergol.app.Msg> { .Send(.Edit { thread: s.thread, step, top: s.top }) }
 
 /// The place under a point of the field.
 priv fn Sheet.at(s: Sheet, x: f32, y: f32) -> u64 {
@@ -39,17 +39,17 @@ priv fn Sheet.at(s: Sheet, x: f32, y: f32) -> u64 {
 
 priv fn Sheet.on_line(s: Sheet, row: u64, x: f32) -> u64 {
     if row < s.first || row - s.first >= s.stops.len() { return s.lines[row].start }
-    rocketchat.wrap.nearest(s.stops[row - s.first], x)
+    ergol.wrap.nearest(s.stops[row - s.first], x)
 }
 
-priv fn Sheet.up_down(s: Sheet, down: bool, mods: ui.Mods) -> ui.Reply<rocketchat.app.Msg> {
+priv fn Sheet.up_down(s: Sheet, down: bool, mods: ui.Mods) -> ui.Reply<ergol.app.Msg> {
     let last = s.lines.len() - 1
     let at = if mods.cmd || (down && s.row == last) || (!down && s.row == 0) { if down { s.text.len() } else { 0 } }
         else { s.on_line(if down { s.row + 1 } else { s.row - 1 }, s.x) }
     s.edit(.Place { at, extend: mods.shift, hold: false })
 }
 
-priv fn Sheet.key(s: Sheet, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<rocketchat.app.Msg> {
+priv fn Sheet.key(s: Sheet, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<ergol.app.Msg> {
     let bare = mods == ui.Mods {}
     if s.offers > 0 && bare {
         match key {
@@ -80,7 +80,7 @@ priv fn Sheet.key(s: Sheet, key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<rocketchat
     }
 }
 
-priv fn Sheet.hear(s: Sheet, e: ui.InputEvent) -> ui.Reply<rocketchat.app.Msg> {
+priv fn Sheet.hear(s: Sheet, e: ui.InputEvent) -> ui.Reply<ergol.app.Msg> {
     match e.kind {
         .Key { key, .. } => s.key(key, e.mods)
         .Text { text } => s.edit(.Type { text: text.clone() })
@@ -90,7 +90,7 @@ priv fn Sheet.hear(s: Sheet, e: ui.InputEvent) -> ui.Reply<rocketchat.app.Msg> {
         .Down { clicks, .. } => {
             let at = s.at(e.x, e.y)
             if clicks == 1 { return s.edit(.Place { at, extend: e.mods.shift, hold: true }) }
-            let (from, to) = if clicks == 2 { ui.edit_run(s.text, 0, s.text.len(), at) } else { rocketchat.editor.line_of(s.text, at) }
+            let (from, to) = if clicks == 2 { ui.edit_run(s.text, 0, s.text.len(), at) } else { ergol.editor.line_of(s.text, at) }
             s.edit(.Span { from, to })
         }
         .Move if s.held => s.edit(.Drag { at: s.at(e.x, e.y) })
@@ -102,35 +102,35 @@ priv fn Sheet.hear(s: Sheet, e: ui.InputEvent) -> ui.Reply<rocketchat.app.Msg> {
 priv fn pen_font() -> ui.Font { ui.Font.sized(15.0, ui.FACE_REGULAR) }
 
 /// The text with the letters an input method still works on.
-priv fn pen_text(e: rocketchat.editor.Editor) -> str { if e.composing.is_empty() { e.text.clone() } else { "${e.text[0..e.start()]}${e.composing}${e.text[e.end()..e.text.len()]}" } }
+priv fn pen_text(e: ergol.editor.Editor) -> str { if e.composing.is_empty() { e.text.clone() } else { "${e.text[0..e.start()]}${e.composing}${e.text[e.end()..e.text.len()]}" } }
 
 /// How tall the composer is for what it holds. `width` is that of its text and the space around it.
-pub fn pen_height(mut v: ui.View<rocketchat.app.Msg>, e: rocketchat.editor.Editor, width: f32) -> f32 {
+pub fn pen_height(mut v: ui.View<ergol.app.Msg>, e: ergol.editor.Editor, width: f32) -> f32 {
     let font = pen_font()
-    let n = rocketchat.wrap.lines(pen_text(e), width - 2.0 * PEN_X, { w => v.measure_text(w, font) }).len()
+    let n = ergol.wrap.lines(pen_text(e), width - 2.0 * PEN_X, { w => v.measure_text(w, font) }).len()
     std.num.min(n, PEN_LINES).to_f32() * PEN_LINE + 2.0 * PEN_Y
 }
 
-pub fn pen(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, label: str, e: rocketchat.editor.Editor, width: f32, thread: bool, offers: u64, choice: u64) {
+pub fn pen(mut v: ui.View<ergol.app.Msg>, l: Look, key: str, label: str, e: ergol.editor.Editor, width: f32, thread: bool, offers: u64, choice: u64) {
     let font = pen_font()
     let text = pen_text(e)
     let caret = if e.composing.is_empty() { e.caret } else { e.start() + e.composing.len() }
     let (from, to) = if e.composing.is_empty() { (e.start(), e.end()) } else { (e.start(), caret) }
-    let lines = rocketchat.wrap.lines(text, width - 2.0 * PEN_X, { w => v.measure_text(w, font) })
-    let row = rocketchat.wrap.line_at(lines, caret)
+    let lines = ergol.wrap.lines(text, width - 2.0 * PEN_X, { w => v.measure_text(w, font) })
+    let row = ergol.wrap.line_at(lines, caret)
     let shown = std.num.min(lines.len(), PEN_LINES)
     let top = std.num.min(std.num.clamp(e.top, (row + 1).saturating_sub(PEN_LINES), row), lines.len() - shown)
     let first = top.saturating_sub(1)
     let stops: Vec<Vec<(u64, f32)>> = []
-    for i in first..std.num.min(top + shown + 1, lines.len()) { stops.push(rocketchat.wrap.stops(text, lines[i], { w => v.measure_text(w, font) })) }
-    let x = rocketchat.wrap.x_of(text, lines[row], caret, { w => v.measure_text(w, font) })
+    for i in first..std.num.min(top + shown + 1, lines.len()) { stops.push(ergol.wrap.stops(text, lines[i], { w => v.measure_text(w, font) })) }
+    let x = ergol.wrap.x_of(text, lines[row], caret, { w => v.measure_text(w, font) })
     // From where to where each line in sight is selected.
     let marked: Vec<(f32, f32)> = []
     for i in top..top + shown {
         let line = lines[i]
         if from >= to || from > line.end || to <= line.start { marked.push((0.0, 0.0)); continue }
-        let a = rocketchat.wrap.x_of(text, line, std.num.max(from, line.start), { w => v.measure_text(w, font) })
-        let b = rocketchat.wrap.x_of(text, line, std.num.min(to, line.end), { w => v.measure_text(w, font) })
+        let a = ergol.wrap.x_of(text, line, std.num.max(from, line.start), { w => v.measure_text(w, font) })
+        let b = ergol.wrap.x_of(text, line, std.num.min(to, line.end), { w => v.measure_text(w, font) })
         marked.push((a, std.num.max(b, a + 4.0)))
     }
     let ink = v.style(ui.Style { font, color: .Some(if text.is_empty() { l.soft } else { l.ink }) })

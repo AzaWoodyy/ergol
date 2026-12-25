@@ -1,16 +1,16 @@
 /// Finding one's way: rooms, threads, lists and the keyboard, then a random walk through all of it.
-namespace rocketchat.app
+namespace ergol.app
 
 priv fn many_rooms(mut s: State, n: u64) {
     for i in 0..n {
-        tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "r$i", kind: .Channel, name: "room $i" } })
-        tell(mut s, .Place { place: rocketchat.wire.Place { room: "r$i", last_at: 900_000 - i.to_i64(), last_text: "x" } })
+        tell(mut s, .Seat { seat: ergol.wire.Seat { room: "r$i", kind: .Channel, name: "room $i" } })
+        tell(mut s, .Place { place: ergol.wire.Place { room: "r$i", last_at: 900_000 - i.to_i64(), last_text: "x" } })
     }
 }
 
 priv fn do_it(mut s: State, move m: Msg) { update(mut s, m, mut ui.Cmds.new<Msg>()) }
 
-priv fn reply_of(id: str, at: i64, root: str) -> rocketchat.model.Message {
+priv fn reply_of(id: str, at: i64, root: str) -> ergol.model.Message {
     let m = msg(id, at)
     m.thread = root.clone()
     m.in_room = false
@@ -23,7 +23,7 @@ test "the filter shows its first rooms, also when the open one is far down among
     do_it(mut s, .Do { intent: .OpenRoom { room: "r250" } })
     let b = show(s)
     b.rest(mut s)
-    let rows = rocketchat.view.side_id()
+    let rows = ergol.view.side_id()
     let list = b.at(rows)
     do_it(mut s, .Filter { text: "room" })
     b.rest(mut s)
@@ -38,7 +38,7 @@ test "a reply half typed in a thread is there again when the thread opens again"
     let b = show(s)
     do_it(mut s, .Do { intent: .OpenThread { room: "a", message: "m1" } })
     b.rest(mut s)
-    b.type_in(mut s, rocketchat.view.reply_id(), "half a reply")
+    b.type_in(mut s, ergol.view.reply_id(), "half a reply")
     assert s.reply.text == "half a reply"
     b.tap(mut s, .Escape)
     assert s.store.screen.thread == ""
@@ -63,7 +63,7 @@ test "a press on the empty conversation closes the panel of a message" {
     b.press(mut s, bubble("m2"))
     b.press(mut s, tool("m2", "deeds"))
     assert s.more == .Deeds
-    let r = b.at(rocketchat.view.feed_id(false))
+    let r = b.at(ergol.view.feed_id(false))
     b.press_at(mut s, r.x + r.w / 2.0, r.y + 200.0)
     assert s.more == .None
 }
@@ -84,7 +84,7 @@ test "a room hidden elsewhere while it is open leaves no thread behind" {
     let b = show(s)
     do_it(mut s, .Do { intent: .OpenThread { room: "a", message: "m1" } })
     b.rest(mut s)
-    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha", open: false } })
+    tell(mut s, .Seat { seat: ergol.wire.Seat { room: "a", kind: .Channel, name: "alpha", open: false } })
     b.rest(mut s)
     assert s.store.room("a") is .None
     assert b.scene.rect_of(ui.key("root").child("thread")).is_none()
@@ -107,7 +107,7 @@ test "a found reply opens its thread, and the keyboard is somewhere" {
     let s = ready()
     let b = show(s)
     b.press(mut s, plate().child("find").child("hit"))
-    b.scene.input_with(mut s, .Commit { text: "old" }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Commit { text: "old" }, ergol.view.draw, on)
     b.tap(mut s, .Enter)
     tell(mut s, .Shelved { room: "a", shelf: .Found, text: "old", messages: [reply_of("r1", 1_500, "m1")] })
     b.rest(mut s)
@@ -122,7 +122,7 @@ test "Escape in the filter empties the filter, and leaves the message being chan
     let b = show(s)
     do_it(mut s, .StartEdit { message: "m2" })
     b.rest(mut s)
-    b.type_in(mut s, rocketchat.view.composer_id(), " and more")
+    b.type_in(mut s, ergol.view.composer_id(), " and more")
     assert s.editing == "m2"
     let typed = s.draft.text.clone()
     b.type_in(mut s, ui.key("root").child("side").child("top").child(FILTER), "be")
@@ -142,7 +142,7 @@ test "a room in the list that has the keyboard is still there after the wheel" {
     b.rest(mut s)
     let f = b.scene.focused()
     assert b.scene.rect_of(f).is_some()
-    b.scene.input_with(mut s, .Wheel { x: 100.0, y: 300.0, dy: 5_000.0 }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Wheel { x: 100.0, y: 300.0, dy: 5_000.0 }, ergol.view.draw, on)
     b.rest(mut s)
     assert b.scene.rect_of(b.scene.focused()).is_some()
 }
@@ -176,7 +176,7 @@ test "back in the app, a line tells where the new messages of the open room begi
     b.rest(mut s)
     s.active = false
     for i in 0..3 { tell(mut s, .Message { message: msg("n$i", 5_000 + i.to_i64()) }) }
-    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 3, alert: true, seen_at: 2_500 } })
+    tell(mut s, .Seat { seat: ergol.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 3, alert: true, seen_at: 2_500 } })
     b.rest(mut s)
     s.look_around()
     s.active = true
@@ -194,7 +194,7 @@ test "a thread whose first message is not loaded does not show its first reply a
     tell(mut s, .Thread { thread: "m0", messages: [reply_of("r1", 1_500, "m0"), reply_of("r2", 1_600, "m0"), reply_of("r3", 1_700, "m0")] })
     b.rest(mut s)
     // Three replies came: the line that counts them says three, and stands above the first.
-    let list = rocketchat.view.feed_id(true)
+    let list = ergol.view.feed_id(true)
     assert b.scene.rect_of(list.child("r1").child("cut")).is_some() || b.scene.rect_of(list.child("m0")).is_some()
 }
 
@@ -205,7 +205,7 @@ test "a room that is gone from the list after a cut leaves nothing open" {
     b.rest(mut s)
     tell(mut s, .Offline { why: "coupé" })
     tell(mut s, .Live)
-    tell(mut s, .Rooms { seats: [rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta" }], places: [] })
+    tell(mut s, .Rooms { seats: [ergol.wire.Seat { room: "b", kind: .Channel, name: "beta" }], places: [] })
     b.rest(mut s)
     assert s.store.room("a") is .None
     assert s.store.screen.room == "" && s.store.screen.thread == ""
@@ -220,12 +220,12 @@ test "under the switcher, Tab does not take the keyboard to what the veil covers
         b.tap(mut s, .Tab)
         b.rest(mut s)
         let f = b.scene.focused()
-        assert f != rocketchat.view.composer_id()
+        assert f != ergol.view.composer_id()
         assert f != ui.key("root").child("side").child("top").child(FILTER)
-        for id in ["a", "b", "général", "atelier", "gestion"] { assert f != rocketchat.view.side_id().child(id).child("hit") }
+        for id in ["a", "b", "général", "atelier", "gestion"] { assert f != ergol.view.side_id().child(id).child("hit") }
         let _ = jump
     }
-    b.scene.input_with(mut s, .Commit { text: "zz" }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Commit { text: "zz" }, ergol.view.draw, on)
     assert s.draft.text == ""
 }
 
@@ -234,9 +234,9 @@ test "twelve rooms opened one after the other end in the last one, at rest, with
     many_rooms(mut s, 30)
     do_it(mut s, .Do { intent: .OpenRoom { room: "r0" } })
     let b = show(s)
-    b.press(mut s, rocketchat.view.composer_id())
+    b.press(mut s, ergol.view.composer_id())
     for _ in 0..12 {
-        b.scene.input_with(mut s, .Key { key: .Down, mods: ui.Mods { opt: true } }, rocketchat.view.draw, on)
+        b.scene.input_with(mut s, .Key { key: .Down, mods: ui.Mods { opt: true } }, ergol.view.draw, on)
         late(b, mut s)
         b.frame(s)
     }
@@ -245,17 +245,17 @@ test "twelve rooms opened one after the other end in the last one, at rest, with
     assert at == 12
     b.rest(mut s)
     assert s.feed.steady && !s.feed.due
-    assert b.scene.focused() == rocketchat.view.composer_id()
+    assert b.scene.focused() == ergol.view.composer_id()
     // The open room is in sight in the list.
-    let list = b.at(rocketchat.view.side_id())
-    let r = b.at(rocketchat.view.side_id().child(s.store.screen.room).child("hit"))
+    let list = b.at(ergol.view.side_id())
+    let r = b.at(ergol.view.side_id().child(s.store.screen.room).child("hit"))
     assert r.y >= list.y && r.y + r.h <= list.y + list.h + 3.0
 }
 
 test "Enter in a switcher or a filter that found nothing does nothing, and Escape leaves them" {
     let (s, b) = busy()
     b.tap(mut s, .Char { ch: 'k' }, ui.Mods { cmd: true })
-    b.scene.input_with(mut s, .Commit { text: "zzzz" }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Commit { text: "zzzz" }, ergol.view.draw, on)
     b.frame(s)
     b.tap(mut s, .Enter)
     assert s.menu is .Jump { .. } && s.store.screen.room == "a"
@@ -268,27 +268,27 @@ test "Enter in a switcher or a filter that found nothing does nothing, and Escap
     b.tap(mut s, .Enter)
     assert s.store.screen.room == "a" && s.filter == "zzzz"
     b.tap(mut s, .Escape)
-    assert s.filter == "" && b.scene.focused() == rocketchat.view.composer_id()
+    assert s.filter == "" && b.scene.focused() == ergol.view.composer_id()
 }
 
 test "the wheel over a short list of rooms moves nothing, and over a filtered long one it stops at its end" {
     let s = ready()
     let b = show(s)
     b.rest(mut s)
-    let rows = rocketchat.view.side_id()
+    let rows = ergol.view.side_id()
     let was = b.at(rows.child("a").child("hit"))
-    b.scene.input_with(mut s, .Wheel { x: 100.0, y: 300.0, dy: 500.0 }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Wheel { x: 100.0, y: 300.0, dy: 500.0 }, ergol.view.draw, on)
     b.rest(mut s)
     assert b.at(rows.child("a").child("hit")) == was
     many_rooms(mut s, 500)
     b.rest(mut s)
-    b.scene.input_with(mut s, .Wheel { x: 100.0, y: 300.0, dy: 20_000.0 }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Wheel { x: 100.0, y: 300.0, dy: 20_000.0 }, ergol.view.draw, on)
     b.rest(mut s)
     do_it(mut s, .Filter { text: "room 49" })
     b.rest(mut s)
     let list = b.at(rows)
     assert b.at(rows.child("r49").child("hit")).y == list.y
-    b.scene.input_with(mut s, .Wheel { x: 100.0, y: 300.0, dy: 90_000.0 }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Wheel { x: 100.0, y: 300.0, dy: 90_000.0 }, ergol.view.draw, on)
     b.rest(mut s)
     // Eleven rooms are left: 49 and 490 to 499. They all fit.
     assert s.rooms().len() == 11
@@ -302,7 +302,7 @@ test "a room that goes away while its picture, its people or its thread show lea
     let (s, b) = busy()
     do_it(mut s, .Do { intent: .OpenThread { room: "a", message: "m1" } })
     do_it(mut s, .Open { menu: .People { text: "" } })
-    s.viewing = .Some(rocketchat.model.Attachment { title: "p.png", url: "/file-upload/1/p.png", is_image: true, thumb: "/file-upload/1/p.png" })
+    s.viewing = .Some(ergol.model.Attachment { title: "p.png", url: "/file-upload/1/p.png", is_image: true, thumb: "/file-upload/1/p.png" })
     do_it(mut s, .More { message: "m1", more: .Deeds })
     b.rest(mut s)
     tell(mut s, .RoomGone { room: "a" })
@@ -315,7 +315,7 @@ test "a room that goes away while its picture, its people or its thread show lea
 
 test "a found message far up in what is loaded comes in sight below the controls, and the arrow leads back to the end" {
     let s = ready()
-    let many: Vec<rocketchat.model.Message> = []
+    let many: Vec<ergol.model.Message> = []
     for i in 0..80 { many.push(msg("n$i", 3_000 + i.to_i64() * 400_000)) }
     tell(mut s, .Synced { room: "a", messages: many, removed: [] })
     let b = show(s)
@@ -329,9 +329,9 @@ test "a found message far up in what is loaded comes in sight below the controls
     for _ in 0..6 { w_turn(mut b, mut s) }
     b.rest(mut s)
     assert s.picked == "n3" && !s.feed.follows
-    let list = b.at(rocketchat.view.feed_id(false))
+    let list = b.at(ergol.view.feed_id(false))
     let r = b.at(bubble("n3"))
-    assert r.y >= rocketchat.view.ABOVE - 1.0 && r.y + r.h <= list.y + list.h
+    assert r.y >= ergol.view.ABOVE - 1.0 && r.y + r.h <= list.y + list.h
     b.press(mut s, ui.key("root").child("room").child("latest").child("b").child("go").child("hit"))
     for _ in 0..6 { w_turn(mut b, mut s) }
     b.rest(mut s)
@@ -364,19 +364,19 @@ priv fn Walk.note(mut k: Walk, what: str) {
 priv fn w_turn(mut b: Bench, mut s: State) {
     b.frame(s)
     let slab = b.scene.slab
-    if slab.v.decl.find(rocketchat.view.feed_id(false)) is .Some(node) { let _ = s.feed.settle(slab.v.decl, slab.laid, node) } else { s.feed.due = false }
-    if slab.v.decl.find(rocketchat.view.feed_id(true)) is .Some(node) { let _ = s.thread_feed.settle(slab.v.decl, slab.laid, node) } else { s.thread_feed.due = false }
-    if slab.v.decl.find(rocketchat.view.side_id()) is .Some(node) { let _ = s.settle_side(slab.laid.target[node.to_u64()].h) }
+    if slab.v.decl.find(ergol.view.feed_id(false)) is .Some(node) { let _ = s.feed.settle(slab.v.decl, slab.laid, node) } else { s.feed.due = false }
+    if slab.v.decl.find(ergol.view.feed_id(true)) is .Some(node) { let _ = s.thread_feed.settle(slab.v.decl, slab.laid, node) } else { s.thread_feed.due = false }
+    if slab.v.decl.find(ergol.view.side_id()) is .Some(node) { let _ = s.settle_side(slab.laid.target[node.to_u64()].h) }
     let _ = s.settle_width(slab.v.vp().w)
     let _ = s.look_around()
 }
 
-priv fn w_fresh(mut k: Walk, room: str, at: i64) -> rocketchat.model.Message {
+priv fn w_fresh(mut k: Walk, room: str, at: i64) -> ergol.model.Message {
     k.made += 1
     let m = msg("x${k.made}", at, if k.r.pick(3) == 0 { "alice" } else { "bob" })
     m.room = room.clone()
     if k.r.pick(5) == 0 { m.replies = 2; m.last_reply_at = at + 5 }
-    if k.r.pick(9) == 0 { m.attachments = [rocketchat.model.Attachment { title: "p.png", url: "/file-upload/${k.made}/p.png", is_image: true, thumb: "/file-upload/${k.made}/p.png", width: 300, height: 200 }] }
+    if k.r.pick(9) == 0 { m.attachments = [ergol.model.Attachment { title: "p.png", url: "/file-upload/${k.made}/p.png", is_image: true, thumb: "/file-upload/${k.made}/p.png", width: 300, height: 200 }] }
     if k.r.pick(7) == 0 { m.text = "a longer text that takes more than one line in its bubble, so that rows do not all have one height, number ${k.made}, and some more words to be sure of it" }
     m
 }
@@ -392,14 +392,14 @@ priv fn w_serve(mut s: State, mut k: Walk) {
         match j {
             .Root { thread } => { let m = w_fresh(mut k, s.store.screen.room, 1); m.id = thread.clone(); m.replies = 2; tell(mut s, .Message { message: m }) }
             .Page { room, before, .. } => {
-                let all: Vec<rocketchat.model.Message> = []
+                let all: Vec<ergol.model.Message> = []
                 let n = k.r.pick(30)
                 let top = if before > 0 { before } else { 5_000_000 }
                 for i in 0..n { all.push(w_fresh(mut k, room, std.num.max(top - 1 - (n - i).to_i64() * 1_000, 1))) }
                 tell(mut s, .Page { room: room.clone(), messages: all, more: n > 20 })
             }
             .Thread { thread, room } => {
-                let all: Vec<rocketchat.model.Message> = []
+                let all: Vec<ergol.model.Message> = []
                 for i in 0..k.r.pick(40) { let m = w_fresh(mut k, room, 6_000_000 + i.to_i64()); m.thread = thread.clone(); m.in_room = false; m.replies = 0; all.push(m) }
                 tell(mut s, .Thread { thread: thread.clone(), messages: all })
             }
@@ -413,7 +413,7 @@ priv fn w_serve(mut s: State, mut k: Walk) {
             }
             .Pinned { room } => tell(mut s, .Shelved { room: room.clone(), shelf: .Pinned, text: "", messages: [w_fresh(mut k, room, 300)] })
             .Starred { room } => tell(mut s, .Shelved { room: room.clone(), shelf: .Starred, text: "", messages: [] })
-            .Anyone { text } => tell(mut s, .Anyone { text: text.clone(), people: [person("Zoé")], rooms: [rocketchat.model.Room { id: "j1", kind: .Channel, name: "joinable" }] })
+            .Anyone { text } => tell(mut s, .Anyone { text: text.clone(), people: [person("Zoé")], rooms: [ergol.model.Room { id: "j1", kind: .Channel, name: "joinable" }] })
             .Send { room, thread, id, text } => {
                 let m = msg(id, s.now + 1, "alice")
                 m.room = room.clone()
@@ -425,7 +425,7 @@ priv fn w_serve(mut s: State, mut k: Walk) {
             .Direct { .. } | .Join { .. } | .Create { .. } => {
                 k.made += 1
                 let id = "new${k.made}"
-                tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: id.clone(), kind: .Channel, name: id.clone() } })
+                tell(mut s, .Seat { seat: ergol.wire.Seat { room: id.clone(), kind: .Channel, name: id.clone() } })
                 tell(mut s, .Ready { room: id })
             }
             _ => {}
@@ -437,32 +437,32 @@ priv fn w_news(mut s: State, mut k: Walk) {
     let rooms = s.store.screen.rooms.map { r => r.id.clone() }
     let open = s.store.screen.room.clone()
     let any = if rooms.is_empty() { "a" } else { rooms[k.r.pick(rooms.len())].clone() }
-    let kind: rocketchat.model.RoomKind = if s.store.room(any) is .Some(r) { r.kind } else { .Channel }
+    let kind: ergol.model.RoomKind = if s.store.room(any) is .Some(r) { r.kind } else { .Channel }
     let name = if s.store.room(any) is .Some(r) { r.name.clone() } else { any.clone() }
     let dice = k.r.pick(16)
     k.tag = "news $dice"
     if dice < 4 {
         let room = if dice < 2 && !open.is_empty() { open } else { any }
         let m = w_fresh(mut k, room, s.now + k.made.to_i64())
-        tell(mut s, .Place { place: rocketchat.wire.Place { room: room.clone(), last_at: m.at, last_text: m.text.clone(), last_by: m.author.clone() } })
+        tell(mut s, .Place { place: ergol.wire.Place { room: room.clone(), last_at: m.at, last_text: m.text.clone(), last_by: m.author.clone() } })
         tell(mut s, .Message { message: m })
     }
-    else if dice == 4 { tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: any, kind, name: if k.r.pick(3) == 0 { "renamed ${k.made}" } else { name }, unread: k.r.pick(5), mentions: k.r.pick(2), alert: true, muted: k.r.pick(2) == 0, favorite: k.r.pick(2) == 0, seen_at: 1_500 } }) }
-    else if dice == 5 { tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: any, kind, name, open: false } }) }
+    else if dice == 4 { tell(mut s, .Seat { seat: ergol.wire.Seat { room: any, kind, name: if k.r.pick(3) == 0 { "renamed ${k.made}" } else { name }, unread: k.r.pick(5), mentions: k.r.pick(2), alert: true, muted: k.r.pick(2) == 0, favorite: k.r.pick(2) == 0, seen_at: 1_500 } }) }
+    else if dice == 5 { tell(mut s, .Seat { seat: ergol.wire.Seat { room: any, kind, name, open: false } }) }
     else if dice == 6 { tell(mut s, .RoomGone { room: any }) }
-    else if dice == 7 { k.made += 1; tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "s${k.made}", kind: if k.r.pick(3) == 0 { .Direct } else { .Channel }, name: "seat ${k.made}" } }) }
+    else if dice == 7 { k.made += 1; tell(mut s, .Seat { seat: ergol.wire.Seat { room: "s${k.made}", kind: if k.r.pick(3) == 0 { .Direct } else { .Channel }, name: "seat ${k.made}" } }) }
     else if dice == 8 { if !open.is_empty() { tell(mut s, .Typing { room: open, username: "bob", on: k.r.pick(3) > 0 }) } }
     else if dice == 9 {
         let all = s.store.screen.timeline.messages.map { m => m.id.clone() }
         if !all.is_empty() { tell(mut s, .Removed { room: open, message: all[k.r.pick(all.len())].clone() }) }
     }
     else if dice == 10 {
-        let seats: Vec<rocketchat.wire.Seat> = []
-        for r in s.store.screen.rooms { if k.r.pick(4) > 0 { seats.push(rocketchat.wire.Seat { room: r.id.clone(), kind: r.kind, name: r.name.clone() }) } }
+        let seats: Vec<ergol.wire.Seat> = []
+        for r in s.store.screen.rooms { if k.r.pick(4) > 0 { seats.push(ergol.wire.Seat { room: r.id.clone(), kind: r.kind, name: r.name.clone() }) } }
         tell(mut s, .Rooms { seats, places: [] })
     }
     else if dice == 11 { tell(mut s, .Offline { why: "coupé" }) }
-    else if dice == 12 { tell(mut s, .Live); tell(mut s, .Me { person: rocketchat.model.Person { id: "alice", username: "alice", name: "Alice" } }) }
+    else if dice == 12 { tell(mut s, .Live); tell(mut s, .Me { person: ergol.model.Person { id: "alice", username: "alice", name: "Alice" } }) }
     else if dice == 13 {
         let root = s.store.screen.thread.clone()
         if !root.is_empty() { tell(mut s, .Removed { room: open, message: root }) }
@@ -471,7 +471,7 @@ priv fn w_news(mut s: State, mut k: Walk) {
         let root = s.store.screen.thread.clone()
         if !root.is_empty() { let m = w_fresh(mut k, open, s.now + k.made.to_i64()); m.thread = root; m.in_room = false; m.replies = 0; tell(mut s, .Message { message: m }) }
     }
-    else { for id in rooms { if k.r.pick(2) == 0 { tell(mut s, .Place { place: rocketchat.wire.Place { room: id.clone(), last_at: s.now + k.r.pick(1000).to_i64(), last_text: "x" } }) } } }
+    else { for id in rooms { if k.r.pick(2) == 0 { tell(mut s, .Place { place: ergol.wire.Place { room: id.clone(), last_at: s.now + k.r.pick(1000).to_i64(), last_text: "x" } }) } } }
 }
 
 /// Something on screen that answers a press, by a name for the report.
@@ -481,7 +481,7 @@ priv fn w_target(s: State, mut k: Walk) -> (str, ui.Id) {
     let all = s.store.screen.timeline.messages
     let one = if all.is_empty() { "" } else { all[all.len() - 1 - k.r.pick(std.num.min(all.len(), 8))].id.clone() }
     let dice = k.r.pick(44)
-    if dice < 6 && !rooms.is_empty() { return ("room", rocketchat.view.side_id().child(s.store.screen.rooms[rooms[k.r.pick(std.num.min(rooms.len(), 14))]].id).child("hit")) }
+    if dice < 6 && !rooms.is_empty() { return ("room", ergol.view.side_id().child(s.store.screen.rooms[rooms[k.r.pick(std.num.min(rooms.len(), 14))]].id).child("hit")) }
     if dice == 6 { return ("new", root.child("side").child("bar").child("new").child("hit")) }
     if dice == 7 { return ("me", root.child("side").child("self").child("me").child("hit")) }
     if dice == 8 { return ("filter", root.child("side").child("top").child(FILTER)) }
@@ -496,8 +496,8 @@ priv fn w_target(s: State, mut k: Walk) -> (str, ui.Id) {
     if dice == 20 { return ("tada", tool(one, ":tada:")) }
     if dice == 21 { let names = ["copy", "quote", "pin", "star", "edit", "delete", "sure"]; let n = names[k.r.pick(7)].clone(); return ("deed $n", deed(if s.more_of.is_empty() { one } else { s.more_of.clone() }, n)) }
     if dice == 22 { return ("replies", row(one).child("under").child("replies").child("open")) }
-    if dice == 23 { return ("composer", rocketchat.view.composer_id()) }
-    if dice == 24 { return ("reply", rocketchat.view.reply_id()) }
+    if dice == 23 { return ("composer", ergol.view.composer_id()) }
+    if dice == 24 { return ("reply", ergol.view.reply_id()) }
     if dice == 25 { return ("smile", root.child("room").child("foot").child("tools").child("smile").child("hit")) }
     if dice == 26 { return ("send", root.child("room").child("foot").child("tools").child("send").child("go").child("hit")) }
     if dice == 27 { return ("latest", root.child("room").child("latest").child("b").child("go").child("hit")) }
@@ -519,9 +519,9 @@ priv fn w_target(s: State, mut k: Walk) -> (str, ui.Id) {
 }
 
 priv fn w_click(mut b: Bench, mut s: State, x: f32, y: f32) {
-    b.scene.input_with(mut s, .Move { x, y }, rocketchat.view.draw, on)
-    b.scene.input_with(mut s, .Down { x, y }, rocketchat.view.draw, on)
-    b.scene.input_with(mut s, .Up { x, y }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Move { x, y }, ergol.view.draw, on)
+    b.scene.input_with(mut s, .Down { x, y }, ergol.view.draw, on)
+    b.scene.input_with(mut s, .Up { x, y }, ergol.view.draw, on)
 }
 
 priv fn w_act_once(mut b: Bench, mut s: State, mut k: Walk) {
@@ -551,14 +551,14 @@ priv fn w_act_once(mut b: Bench, mut s: State, mut k: Walk) {
             else if n == 9 { (.Up, ui.Mods {}) }
             else if n == 10 { (.Down, ui.Mods {}) }
             else { (.Backspace, ui.Mods {}) }
-        b.scene.input_with(mut s, .Key { key, mods }, rocketchat.view.draw, on)
+        b.scene.input_with(mut s, .Key { key, mods }, ergol.view.draw, on)
     }
     else if dice < 16 {
         let sizes: [f32; 6] = [-10.0, 10.0, -300.0, 300.0, -90_000.0, 90_000.0]
         let dy = sizes[k.r.pick(6)]
         let (x, y) = (k.r.pick(k.w.to_u64()).to_f32(), k.r.pick(k.h.to_u64()).to_f32())
         k.tag = "wheel $dy at ${x > 310.0}"
-        b.scene.input_with(mut s, .Wheel { x, y, dy }, rocketchat.view.draw, on)
+        b.scene.input_with(mut s, .Wheel { x, y, dy }, ergol.view.draw, on)
     }
     else if dice < 20 { w_news(mut s, mut k) }
     else if dice == 20 {
@@ -567,12 +567,12 @@ priv fn w_act_once(mut b: Bench, mut s: State, mut k: Walk) {
         k.w = w
         k.h = h
         k.tag = "size $w"
-        b.scene.input_with(mut s, .Resize { width: w, height: h }, rocketchat.view.draw, on)
+        b.scene.input_with(mut s, .Resize { width: w, height: h }, ergol.view.draw, on)
     }
     else if dice == 21 {
         let words = ["a", "room", "@b", " ", "é"]
         k.tag = "type"
-        b.scene.input_with(mut s, .Commit { text: words[k.r.pick(5)].clone() }, rocketchat.view.draw, on)
+        b.scene.input_with(mut s, .Commit { text: words[k.r.pick(5)].clone() }, ergol.view.draw, on)
     }
     else if dice == 22 { k.tag = "tick"; s.now += 1_000 * k.r.pick(20).to_i64(); update(mut s, .Tick, mut ui.Cmds.new<Msg>()) }
     else { k.tag = "front"; s.active = !s.active }
@@ -598,7 +598,7 @@ priv fn w_check(b: Bench, s: State, mut k: Walk) {
     if s.feed.list.len() != sc.timeline.messages.len() { k.note("the list and the messages differ") }
     if s.thread_feed.list.len() != sc.replies.messages.len() { k.note("the thread list and the replies differ") }
     // The list of rooms covers its place.
-    let rows = rocketchat.view.side_id()
+    let rows = ergol.view.side_id()
     let listed = s.listed()
     if !listed.is_empty() {
         if b.scene.rect_of(rows) is .Some(list) {
@@ -614,7 +614,7 @@ priv fn w_check(b: Bench, s: State, mut k: Walk) {
     }
     // The conversation shows something when it has something.
     if here && s.feed.steady && !sc.timeline.messages.is_empty() && s.viewing.is_none() {
-        if b.scene.rect_of(rocketchat.view.feed_id(false)) is .Some(list) {
+        if b.scene.rect_of(ergol.view.feed_id(false)) is .Some(list) {
             let any = false
             for m in sc.timeline.messages { if b.scene.rect_of(row(m.id)) is .Some(r) { if r.y < list.y + list.h && r.y + r.h > list.y { any = true } } }
             if !any { k.note("messages, and none in sight") }
@@ -629,7 +629,7 @@ priv fn w_check(b: Bench, s: State, mut k: Walk) {
 /// Escape closes everything, one thing at each press.
 priv fn w_way_out(mut b: Bench, mut s: State, mut k: Walk) {
     k.tag = "escapes"
-    for _ in 0..14 { b.scene.input_with(mut s, .Key { key: .Escape }, rocketchat.view.draw, on); w_turn(mut b, mut s) }
+    for _ in 0..14 { b.scene.input_with(mut s, .Key { key: .Escape }, ergol.view.draw, on); w_turn(mut b, mut s) }
     let sc = s.store.screen
     if s.account.is_none() { return }
     if s.menu != .None || s.begins.is_some() || s.viewing.is_some() { k.note("Escape leaves something above the window") }
@@ -645,10 +645,10 @@ priv fn w_walk(seed: u64, rooms: u64, steps: u64) -> Vec<str> {
     if rooms == 0 { tell(mut s, .Rooms { seats: [], places: [] }) }
     if rooms == 1 { tell(mut s, .RoomGone { room: "b" }) }
     for i in 2..rooms {
-        tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "r$i", kind: if i % 5 == 0 { .Direct } else if i % 3 == 0 { .Private } else { .Channel }, name: "salon $i", unread: if i % 4 == 0 { i % 7 } else { 0 }, muted: i % 11 == 0, favorite: i % 13 == 0 } })
-        tell(mut s, .Place { place: rocketchat.wire.Place { room: "r$i", last_at: 1_000 + i.to_i64(), last_text: "Le dernier mot du salon $i" } })
+        tell(mut s, .Seat { seat: ergol.wire.Seat { room: "r$i", kind: if i % 5 == 0 { .Direct } else if i % 3 == 0 { .Private } else { .Channel }, name: "salon $i", unread: if i % 4 == 0 { i % 7 } else { 0 }, muted: i % 11 == 0, favorite: i % 13 == 0 } })
+        tell(mut s, .Place { place: ergol.wire.Place { room: "r$i", last_at: 1_000 + i.to_i64(), last_text: "Le dernier mot du salon $i" } })
     }
-    let first: Vec<rocketchat.model.Message> = []
+    let first: Vec<ergol.model.Message> = []
     for i in 0..40 { first.push(w_fresh(mut k, "a", 3_000 + i.to_i64() * 100_000)) }
     if rooms > 0 { tell(mut s, .Synced { room: "a", messages: first, removed: [] }) }
     s.store.jobs = []
@@ -658,7 +658,7 @@ priv fn w_walk(seed: u64, rooms: u64, steps: u64) -> Vec<str> {
     for step in 0..steps {
         k.step = step
         b.now += 120_000_000
-        b.scene.input_with(mut s, .Tick { now_ns: b.now }, rocketchat.view.draw, on)
+        b.scene.input_with(mut s, .Tick { now_ns: b.now }, ergol.view.draw, on)
         b.frame(s)
         w_act_once(mut b, mut s, mut k)
         if TRACE { dbg("$seed/$rooms step $step ${k.tag}") }
@@ -668,7 +668,7 @@ priv fn w_walk(seed: u64, rooms: u64, steps: u64) -> Vec<str> {
         while !w_calm(s) && n < 8 { w_turn(mut b, mut s); n += 1 }
         if !w_calm(s) { k.note("the lists do not come to rest") }
         // What glides or fades comes to its place before the checks.
-        for _ in 0..4 { b.now += 700_000_000; b.scene.input_with(mut s, .Tick { now_ns: b.now }, rocketchat.view.draw, on); w_turn(mut b, mut s) }
+        for _ in 0..4 { b.now += 700_000_000; b.scene.input_with(mut s, .Tick { now_ns: b.now }, ergol.view.draw, on); w_turn(mut b, mut s) }
         if !w_calm(s) { k.note("the lists move again once they rested") }
         b.frame(s)
         w_check(b, s, mut k)

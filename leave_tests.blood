@@ -1,10 +1,10 @@
 /// What leaves the window, where the keyboard goes when a small window covers the composer, and what a message offers near
 /// the foot.
-namespace rocketchat.app
+namespace ergol.app
 
-priv fn f_key(mut b: Bench, mut s: State, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) { b.scene.input_with(mut s, .Key { key, mods }, rocketchat.view.draw, on) }
+priv fn f_key(mut b: Bench, mut s: State, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) { b.scene.input_with(mut s, .Key { key, mods }, ergol.view.draw, on) }
 
-priv fn f_type(mut b: Bench, mut s: State, text: str) { b.scene.input_with(mut s, .Commit { text: text.clone() }, rocketchat.view.draw, on) }
+priv fn f_type(mut b: Bench, mut s: State, text: str) { b.scene.input_with(mut s, .Commit { text: text.clone() }, ergol.view.draw, on) }
 
 priv fn f_fade(mut b: Bench, mut s: State, id: ui.Id, n: u64, what: str) -> f32 {
     let (line, most): (str, f32) = ("", 0.0)
@@ -12,16 +12,16 @@ priv fn f_fade(mut b: Bench, mut s: State, id: ui.Id, n: u64, what: str) -> f32 
     most
 }
 
-priv fn f_reply(id: str, at: i64, by: str = "bob") -> rocketchat.model.Message { let m = msg(id, at, by); m.thread = "m1"; m.in_room = false; m }
+priv fn f_reply(id: str, at: i64, by: str = "bob") -> ergol.model.Message { let m = msg(id, at, by); m.thread = "m1"; m.in_room = false; m }
 
 priv fn f_tbubble(id: str) -> ui.Id { f_trow(id).child("line").child("body").child("stage").child("bubble") }
 
-priv fn f_trow(id: str) -> ui.Id { rocketchat.view.feed_id(true).child(id) }
+priv fn f_trow(id: str) -> ui.Id { ergol.view.feed_id(true).child(id) }
 
 priv fn f_threaded(w: f32, h: f32) -> (State, Bench) {
     let s = ready()
     let b = show(s, w, h)
-    b.press(mut s, rocketchat.view.composer_id())
+    b.press(mut s, ergol.view.composer_id())
     b.press(mut s, bubble("m1"))
     b.press(mut s, tool("m1", "thread"))
     tell(mut s, .Thread { thread: "m1", messages: [msg("m1", 1_000), f_reply("r1", 3_000), f_reply("r2", 400_000, "chloe"), f_reply("r3", 800_000)] })
@@ -66,10 +66,10 @@ test "a name the people panel drops leaves no ghost" {
 
 test "the caret of a reply is at one place when it changes line" {
     let (s, b) = f_threaded(1280.0, 800.0)
-    b.press(mut s, rocketchat.view.reply_id())
+    b.press(mut s, ergol.view.reply_id())
     f_type(mut b, mut s, "abc")
     b.rest(mut s)
-    let old = rocketchat.view.reply_id().index(0).child("caret").child("r")
+    let old = ergol.view.reply_id().index(0).child("caret").child("r")
     assert l_alpha(b, old) == 1.0
     f_key(mut b, mut s, .Enter, ui.Mods { shift: true })
     assert f_fade(mut b, mut s, old, 12, "reply caret of the line left") <= 0.0
@@ -82,7 +82,7 @@ test "a list that takes the place of a thread does not show through it" {
     let new = root.child("shelf").child("head").child("t").child("a")
     b.press_at(mut s, 0.0, 0.0)
     let r = b.at(plate().child("pinned").child("hit"))
-    for e in [ui.Input.Move { x: r.x + 4.0, y: r.y + 4.0 }, ui.Input.Down { x: r.x + 4.0, y: r.y + 4.0 }, ui.Input.Up { x: r.x + 4.0, y: r.y + 4.0 }] { b.scene.input_with(mut s, e, rocketchat.view.draw, on) }
+    for e in [ui.Input.Move { x: r.x + 4.0, y: r.y + 4.0 }, ui.Input.Down { x: r.x + 4.0, y: r.y + 4.0 }, ui.Input.Up { x: r.x + 4.0, y: r.y + 4.0 }] { b.scene.input_with(mut s, e, ergol.view.draw, on) }
     assert s.store.screen.shelf == .Pinned
     let (line, both): (str, u64) = ("", 0)
     for _ in 0..12u64 { l_turn(mut b, mut s, 16); let (a, c) = (l_alpha(b, old), l_alpha(b, new)); line.push(" $a/$c"); if a > 0.1 && c > 0.1 { both += 1 } }
@@ -96,14 +96,14 @@ test "what fades out takes no click" {
     f_key(mut b, mut s, .Escape)
     l_turn(mut b, mut s, 16)
     let r = b.at(ui.key("root").child("side").child("rooms").child("rows").child("b").child("hit"))
-    for e in [ui.Input.Move { x: r.x + 9.0, y: r.y + 9.0 }, ui.Input.Down { x: r.x + 9.0, y: r.y + 9.0 }, ui.Input.Up { x: r.x + 9.0, y: r.y + 9.0 }] { b.scene.input_with(mut s, e, rocketchat.view.draw, on) }
+    for e in [ui.Input.Move { x: r.x + 9.0, y: r.y + 9.0 }, ui.Input.Down { x: r.x + 9.0, y: r.y + 9.0 }, ui.Input.Up { x: r.x + 9.0, y: r.y + 9.0 }] { b.scene.input_with(mut s, e, ergol.view.draw, on) }
     assert s.store.screen.room == "b"
 }
 
 test "in a small window the pinned list leaves the keyboard somewhere that shows" {
     let s = ready()
     let b = show(s, 860.0, 520.0)
-    b.press(mut s, rocketchat.view.composer_id())
+    b.press(mut s, ergol.view.composer_id())
     b.press(mut s, plate().child("pinned").child("hit"))
     assert s.store.screen.shelf == .Pinned
     b.rest(mut s)
@@ -121,31 +121,31 @@ test "in a small window a quote of a message of the room beside a thread shows s
     b.rest(mut s)
     f_type(mut b, mut s, "x")
     b.rest(mut s)
-    assert s.quoting.is_empty() || b.scene.rect_of(rocketchat.view.composer_id()).is_some()
+    assert s.quoting.is_empty() || b.scene.rect_of(ergol.view.composer_id()).is_some()
 }
 
 test "a window that gets small with a thread open keeps the keyboard somewhere that shows" {
     let (s, b) = f_threaded(1280.0, 800.0)
-    b.press(mut s, rocketchat.view.composer_id())
-    assert !s.settle_width(1280.0) && b.scene.focused() == rocketchat.view.composer_id()
+    b.press(mut s, ergol.view.composer_id())
+    assert !s.settle_width(1280.0) && b.scene.focused() == ergol.view.composer_id()
     // The main loop asks after each frame, and sends a message when the keyboard has to move.
     assert s.settle_width(1100.0) && !s.settle_width(1100.0)
     let cmds = ui.Cmds.new<Msg>()
     update(mut s, .Drain, mut cmds)
-    assert !cmds.is_empty() && s.pen(false) == rocketchat.view.reply_id()
+    assert !cmds.is_empty() && s.pen(false) == ergol.view.reply_id()
 }
 
 test "in a small window Escape closes the thread that shows, not the edit that does not" {
     let s = ready()
     let b = show(s, 1000.0, 700.0)
-    b.press(mut s, rocketchat.view.composer_id())
+    b.press(mut s, ergol.view.composer_id())
     update(mut s, .StartEdit { message: "m2" }, mut ui.Cmds.new<Msg>())
     f_type(mut b, mut s, " and more")
     b.rest(mut s)
     b.press(mut s, bubble("m1"))
     b.press(mut s, tool("m1", "thread"))
     b.rest(mut s)
-    assert s.store.screen.thread == "m1" && b.scene.rect_of(rocketchat.view.composer_id()).is_none()
+    assert s.store.screen.thread == "m1" && b.scene.rect_of(ergol.view.composer_id()).is_none()
     b.tap(mut s, .Escape)
     b.rest(mut s)
     assert s.store.screen.thread.is_empty() && s.editing == "m2"
@@ -167,14 +167,14 @@ test "the wait of the page where a talk starts leaves no ghost over what was fou
 
 test "a reply of three lines that leaves takes its lines along at once" {
     let (s, b) = f_threaded(1280.0, 800.0)
-    b.press(mut s, rocketchat.view.reply_id())
+    b.press(mut s, ergol.view.reply_id())
     f_type(mut b, mut s, "one")
     f_key(mut b, mut s, .Enter, ui.Mods { shift: true })
     f_type(mut b, mut s, "two")
     f_key(mut b, mut s, .Enter, ui.Mods { shift: true })
     f_type(mut b, mut s, "three")
     b.rest(mut s)
-    let old = rocketchat.view.reply_id().index(2).child("t")
+    let old = ergol.view.reply_id().index(2).child("t")
     f_key(mut b, mut s, .Enter)
     assert s.reply.text.is_empty()
     let most = f_fade(mut b, mut s, old, 12, "third line of a reply that left")
@@ -194,7 +194,7 @@ test "the menu of a message near the composer does not open under it" {
         let d = 800.0 - r.y
         if d < 236.0 || d >= 270.0 { continue }
         seen += 1
-        b.scene.input_with(mut s, .Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }, rocketchat.view.draw, on)
+        b.scene.input_with(mut s, .Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 }, ergol.view.draw, on)
         b.rest(mut s)
         update(mut s, .More { message: "me", more: .Deeds }, mut ui.Cmds.new<Msg>())
         b.rest(mut s)
@@ -208,12 +208,12 @@ test "in a small window the list that covers the composer gives the keyboard bac
     for by_key in [true, false] {
         let s = ready()
         let b = show(s, 860.0, 520.0)
-        b.press(mut s, rocketchat.view.composer_id())
+        b.press(mut s, ergol.view.composer_id())
         b.press(mut s, plate().child("starred").child("hit"))
-        assert b.scene.focused() == rocketchat.view.shelf_close_id()
-        if by_key { b.tap(mut s, .Escape) } else { b.press(mut s, rocketchat.view.shelf_close_id()) }
+        assert b.scene.focused() == ergol.view.shelf_close_id()
+        if by_key { b.tap(mut s, .Escape) } else { b.press(mut s, ergol.view.shelf_close_id()) }
         b.rest(mut s)
-        assert s.store.screen.shelf is .Closed && b.scene.focused() == rocketchat.view.composer_id()
+        assert s.store.screen.shelf is .Closed && b.scene.focused() == ergol.view.composer_id()
         f_type(mut b, mut s, "x")
         assert s.draft.text == "x"
     }
@@ -222,13 +222,13 @@ test "in a small window the list that covers the composer gives the keyboard bac
 test "a change of a reply that quotes keeps its quote, also when its thread has closed meanwhile" {
     let (s, b) = f_threaded(1000.0, 700.0)
     let r = f_reply("r9", 900_000, "alice")
-    r.quotes = [rocketchat.model.Quote { author: "Bob", text: "what he said", link: "http://localhost:3300/channel/a?msg=m1" }]
+    r.quotes = [ergol.model.Quote { author: "Bob", text: "what he said", link: "http://localhost:3300/channel/a?msg=m1" }]
     tell(mut s, .Message { message: r })
     b.rest(mut s)
     update(mut s, .StartEdit { message: "r9" }, mut ui.Cmds.new<Msg>())
     b.rest(mut s)
     // The room's composer takes changes, so what covers it goes.
-    assert s.store.screen.thread.is_empty() && b.scene.rect_of(rocketchat.view.composer_id()).is_some()
+    assert s.store.screen.thread.is_empty() && b.scene.rect_of(ergol.view.composer_id()).is_some()
     s.store.jobs = []
     f_key(mut b, mut s, .Enter)
     update(mut s, .Submit { thread: false }, mut ui.Cmds.new<Msg>())
@@ -244,7 +244,7 @@ test "a notification that is clicked leads the keyboard to where the answer goes
         let cmds = ui.Cmds.new<Msg>()
         update(mut s, .Drain, mut cmds)
         b.rest(mut s)
-        assert !cmds.is_empty() && s.pen(s.in_thread) == (if thread.is_empty() { rocketchat.view.composer_id() } else { rocketchat.view.reply_id() })
+        assert !cmds.is_empty() && s.pen(s.in_thread) == (if thread.is_empty() { ergol.view.composer_id() } else { ergol.view.reply_id() })
         assert b.scene.rect_of(s.pen(s.in_thread)).is_some()
     } }
 }

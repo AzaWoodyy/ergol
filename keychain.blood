@@ -1,13 +1,13 @@
 /// The sign-ins, in one entry of the macOS keychain. Apple's `security` program keeps it, and not this app: macOS knows an app that no
 /// Apple certificate signs by its exact bytes, so each new build would be a stranger to the entry of the last one.
-namespace rocketchat.keychain
+namespace ergol.keychain
 
 @derive(Eq, std.Json)
 pub struct SignIn { pub server: str, pub user: str, pub token: str }
 
 priv const TOOL: str = "/usr/bin/security"
 /// Where the app keeps its own entry.
-pub const SERVICE: str = "blood-rocketchat"
+pub const SERVICE: str = "ergol"
 priv const ACCOUNT: str = "sign-in"
 /// What `security` answers when there is no such entry.
 priv const ABSENT: u8 = 44

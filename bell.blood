@@ -1,5 +1,5 @@
 /// A pipe that wakes the window from another thread. The window waits for its events, and a byte here is one.
-namespace rocketchat.bell
+namespace ergol.bell
 
 pub extern service PipeSys {
     fn pipe(mut fds: std.sys.PipePair) -> i32 fails { std.os.Errno } = "pipe"

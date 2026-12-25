@@ -1,6 +1,6 @@
 /// Where a list of messages is scrolled. Only the rows near the window are drawn, and a row on screen stays where it is
 /// when older ones come above it.
-namespace rocketchat.feed
+namespace ergol.feed
 
 /// A guess for a row not drawn yet, in points.
 priv const GUESS: f32 = 48.0
@@ -30,7 +30,7 @@ pub struct Feed {
 pub fn Feed.new() -> Feed { Feed { list: ui.VList.from(0, 0, [], [], 0.0, OVER), keys: [], heights: [], view: 0.0, wide: 0.0, follows: true, steady: false, due: true } }
 
 /// The list shows these messages and no other.
-pub fn Feed.holds(f: Feed, messages: Vec<rocketchat.model.Message>) -> bool {
+pub fn Feed.holds(f: Feed, messages: Vec<ergol.model.Message>) -> bool {
     if f.keys.len() != messages.len() { return false }
     for i in 0..messages.len() { if f.keys[i] != messages[i].id { return false } }
     true

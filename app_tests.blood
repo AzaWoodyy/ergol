@@ -1,7 +1,7 @@
-namespace rocketchat.app
+namespace ergol.app
 
-priv fn msg(id: str, at: i64, author: str = "bob") -> rocketchat.model.Message {
-    rocketchat.model.Message { id: id.clone(), room: "a", author: rocketchat.model.Person { id: author.clone(), username: author.clone(), name: author.clone() }, text: "text of $id", at }
+priv fn msg(id: str, at: i64, author: str = "bob") -> ergol.model.Message {
+    ergol.model.Message { id: id.clone(), room: "a", author: ergol.model.Person { id: author.clone(), username: author.clone(), name: author.clone() }, text: "text of $id", at }
 }
 
 priv fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
@@ -9,15 +9,15 @@ priv fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     cmds
 }
 
-priv fn tell(mut s: State, move news: rocketchat.store.News) { s.receive(rocketchat.desk.Told { number: SLOTS, news }) }
+priv fn tell(mut s: State, move news: ergol.store.News) { s.receive(ergol.desk.Told { number: SLOTS, news }) }
 
 /// Alice is signed in, and room a is open with two messages, the second one hers.
 priv fn ready() -> State {
     let s = State.new("t")
-    s.enter(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, false)
+    s.enter(ergol.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, false)
     tell(mut s, .Live)
-    tell(mut s, .Me { person: rocketchat.model.Person { id: "alice", username: "alice", name: "Alice" } })
-    tell(mut s, .Rooms { seats: [rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha" }, rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta" }], places: [] })
+    tell(mut s, .Me { person: ergol.model.Person { id: "alice", username: "alice", name: "Alice" } })
+    tell(mut s, .Rooms { seats: [ergol.wire.Seat { room: "a", kind: .Channel, name: "alpha" }, ergol.wire.Seat { room: "b", kind: .Channel, name: "beta" }], places: [] })
     let cmds = ui.Cmds.new<Msg>()
     update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
     tell(mut s, .Page { room: "a", messages: [msg("m1", 1_000), msg("m2", 2_000, "alice")], more: false })
@@ -33,19 +33,19 @@ priv fn show(s: State, w: f32 = 1280.0, h: f32 = 800.0) -> Bench {
     b
 }
 
-pub fn Bench.frame(mut b: Bench, s: State) { b.scene.invalidate(); let _ = b.scene.step_with(s, mut b.shell, ui.OutlineText {}, rocketchat.view.draw) }
+pub fn Bench.frame(mut b: Bench, s: State) { b.scene.invalidate(); let _ = b.scene.step_with(s, mut b.shell, ui.OutlineText {}, ergol.view.draw) }
 
 /// Frames until every row has its height, as the main loop does, and what fades or grows is done.
 pub fn Bench.rest(mut b: Bench, mut s: State) {
     for _ in 0..8 {
         b.frame(s)
         b.now += 500_000_000
-        b.scene.input_with(mut s, .Tick { now_ns: b.now }, rocketchat.view.draw, on)
+        b.scene.input_with(mut s, .Tick { now_ns: b.now }, ergol.view.draw, on)
         let slab = b.scene.slab
-        if slab.v.decl.find(rocketchat.view.feed_id(false)) is .Some(node) { let _ = s.feed.settle(slab.v.decl, slab.laid, node) }
-        if slab.v.decl.find(rocketchat.view.side_id()) is .Some(node) { let _ = s.settle_side(slab.laid.target[node.to_u64()].h) }
+        if slab.v.decl.find(ergol.view.feed_id(false)) is .Some(node) { let _ = s.feed.settle(slab.v.decl, slab.laid, node) }
+        if slab.v.decl.find(ergol.view.side_id()) is .Some(node) { let _ = s.settle_side(slab.laid.target[node.to_u64()].h) }
         let _ = s.settle_width(slab.v.vp().w)
-        if slab.v.decl.find(rocketchat.view.feed_id(true)) is .Some(node) { let _ = s.thread_feed.settle(slab.v.decl, slab.laid, node) }
+        if slab.v.decl.find(ergol.view.feed_id(true)) is .Some(node) { let _ = s.thread_feed.settle(slab.v.decl, slab.laid, node) }
     }
     b.frame(s)
 }
@@ -57,9 +57,9 @@ pub fn Bench.at(b: Bench, id: ui.Id) -> ui.Rect {
 }
 
 pub fn Bench.press_at(mut b: Bench, mut s: State, x: f32, y: f32) {
-    b.scene.input_with(mut s, .Move { x, y }, rocketchat.view.draw, on)
-    b.scene.input_with(mut s, .Down { x, y }, rocketchat.view.draw, on)
-    b.scene.input_with(mut s, .Up { x, y }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Move { x, y }, ergol.view.draw, on)
+    b.scene.input_with(mut s, .Down { x, y }, ergol.view.draw, on)
+    b.scene.input_with(mut s, .Up { x, y }, ergol.view.draw, on)
     b.rest(mut s)
 }
 
@@ -69,7 +69,7 @@ pub fn Bench.press(mut b: Bench, mut s: State, id: ui.Id) {
     b.press_at(mut s, r.x + r.w / 2.0, r.y + r.h / 2.0)
 }
 
-priv fn row(id: str) -> ui.Id { rocketchat.view.feed_id(false).child(id) }
+priv fn row(id: str) -> ui.Id { ergol.view.feed_id(false).child(id) }
 priv fn bubble(id: str) -> ui.Id { row(id).child("line").child("body").child("stage").child("bubble") }
 priv fn panel(id: str) -> ui.Id { row(id).child("line").child("body").child("stage").child("side").child("above").child("tools").child("plate").child("in") }
 priv fn tool(id: str, key: str) -> ui.Id { panel(id).child("bar").child(key).child("hit") }
@@ -99,7 +99,7 @@ test "a click on a message offers what can be done with it, and deleting asks tw
     b.press(mut s, deed("m2", "delete"))
     assert s.store.jobs.is_empty()
     b.press(mut s, deed("m2", "sure"))
-    assert s.store.jobs == [rocketchat.store.Job.Delete { room: "a", message: "m2" }]
+    assert s.store.jobs == [ergol.store.Job.Delete { room: "a", message: "m2" }]
     b.press(mut s, bubble("m1"))
     b.press(mut s, tool("m1", "deeds"))
     assert b.scene.rect_of(deed("m1", "edit")).is_none()
@@ -107,7 +107,7 @@ test "a click on a message offers what can be done with it, and deleting asks tw
     b.press(mut s, tool("m1", "deeds"))
     b.press(mut s, deed("m1", "star"))
     b.press(mut s, tool("m1", ":tada:"))
-    assert s.store.jobs[1..4].to_vec() == [rocketchat.store.Job.Pin { message: "m1", on: true }, rocketchat.store.Job.Star { message: "m1", on: true }, rocketchat.store.Job.React { message: "m1", emoji: ":tada:", on: true }]
+    assert s.store.jobs[1..4].to_vec() == [ergol.store.Job.Pin { message: "m1", on: true }, ergol.store.Job.Star { message: "m1", on: true }, ergol.store.Job.React { message: "m1", emoji: ":tada:", on: true }]
 }
 
 test "an edit fills the composer and goes out as an edit" {
@@ -118,7 +118,7 @@ test "an edit fills the composer and goes out as an edit" {
     update(mut s, .Edit { thread: false, step: .All, top: 0 }, mut cmds)
     update(mut s, .Edit { thread: false, step: .Type { text: "better" }, top: 0 }, mut cmds)
     update(mut s, .Submit { thread: false }, mut cmds)
-    assert s.store.jobs == [rocketchat.store.Job.Edit { room: "a", message: "m2", text: "better" }]
+    assert s.store.jobs == [ergol.store.Job.Edit { room: "a", message: "m2", text: "better" }]
     assert s.draft.text == ""
 }
 
@@ -137,10 +137,10 @@ test "a token never shows, whatever is typed, pasted or deleted" {
 }
 
 test "the first yes of the server keeps the sign-in, and a guest leaves no trace" {
-    let me = rocketchat.model.Person { id: "alice", username: "alice", name: "Alice" }
+    let me = ergol.model.Person { id: "alice", username: "alice", name: "Alice" }
     for guest in [false, true] {
         let s = State.new("t")
-        s.enter(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, guest)
+        s.enter(ergol.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, guest)
         s.errands = []
         tell(mut s, .Me { person: me.clone() })
         assert s.errands.len() == if guest { 0 } else { 1 }
@@ -153,7 +153,7 @@ test "the first yes of the server keeps the sign-in, and a guest leaves no trace
 
 test "news of an earlier sign-in is dropped" {
     let s = ready()
-    s.receive(rocketchat.desk.Told { number: 0, news: .SignedOut { why: "late" } })
+    s.receive(ergol.desk.Told { number: 0, news: .SignedOut { why: "late" } })
     assert s.account.is_some()
 }
 
@@ -167,7 +167,7 @@ test "a link must be a page on the web" {
 
 test "a room is read only while its end is in sight" {
     let s = ready()
-    let many: Vec<rocketchat.model.Message> = []
+    let many: Vec<ergol.model.Message> = []
     for i in 0..60 { many.push(msg("n$i", 3_000 + i.to_i64())) }
     let b = show(s)
     tell(mut s, .Synced { room: "a", messages: many, removed: [] })
@@ -176,18 +176,18 @@ test "a room is read only while its end is in sight" {
     let cmds = ui.Cmds.new<Msg>()
     update(mut s, .Wheel { thread: false, dy: -500.0 }, mut cmds)
     assert !s.feed.follows
-    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 1 } })
+    tell(mut s, .Seat { seat: ergol.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 1 } })
     s.store.jobs = []
     s.look_around()
     assert s.store.jobs.is_empty()
     update(mut s, .ToEnd { thread: false }, mut cmds)
     s.look_around()
-    assert s.store.jobs == [rocketchat.store.Job.Read { room: "a" }]
+    assert s.store.jobs == [ergol.store.Job.Read { room: "a" }]
 }
 
 test "older messages above do not move the one on screen" {
     let s = ready()
-    let many: Vec<rocketchat.model.Message> = []
+    let many: Vec<ergol.model.Message> = []
     for i in 0..60 { many.push(msg("n$i", 100_000 + i.to_i64())) }
     tell(mut s, .Synced { room: "a", messages: many, removed: [] })
     let b = show(s)
@@ -197,7 +197,7 @@ test "older messages above do not move the one on screen" {
     b.rest(mut s)
     assert b.scene.rect_of(row("n50")).is_some()
     let before = (b.scene.rect_of(row("n50")) ?? ui.Rect.zero()).y
-    let older: Vec<rocketchat.model.Message> = []
+    let older: Vec<ergol.model.Message> = []
     for i in 0..50 { older.push(msg("o$i", 10_000 + i.to_i64())) }
     tell(mut s, .Synced { room: "a", messages: older, removed: [] })
     b.rest(mut s)
@@ -206,34 +206,34 @@ test "older messages above do not move the one on screen" {
 
 pub fn Bench.type_in(mut b: Bench, mut s: State, id: ui.Id, text: str) {
     b.press(mut s, id)
-    b.scene.input_with(mut s, .Commit { text: text.clone() }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Commit { text: text.clone() }, ergol.view.draw, on)
     b.frame(s)
 }
 
 test "what is typed leaves with Enter, in the room and in the thread" {
     let s = ready()
     let b = show(s)
-    b.type_in(mut s, rocketchat.view.composer_id(), "hello all")
+    b.type_in(mut s, ergol.view.composer_id(), "hello all")
     assert s.draft.text == "hello all"
-    b.scene.input_with(mut s, .Key { key: .Enter }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Key { key: .Enter }, ergol.view.draw, on)
     assert s.draft.text == ""
     assert s.store.jobs.any({ j => j is .Send { thread: "", text: "hello all", .. } })
     b.press(mut s, bubble("m1"))
     b.press(mut s, tool("m1", "thread"))
     assert s.store.screen.thread == "m1"
-    b.type_in(mut s, rocketchat.view.reply_id(), "hello you")
-    b.scene.input_with(mut s, .Key { key: .Enter }, rocketchat.view.draw, on)
+    b.type_in(mut s, ergol.view.reply_id(), "hello you")
+    b.scene.input_with(mut s, .Key { key: .Enter }, ergol.view.draw, on)
     assert s.store.jobs.any({ j => j is .Send { thread: "m1", text: "hello you", .. } })
 }
 
 test "the wheel over the messages scrolls them" {
     let s = ready()
-    let many: Vec<rocketchat.model.Message> = []
+    let many: Vec<ergol.model.Message> = []
     for i in 0..60 { many.push(msg("n$i", 3_000 + i.to_i64())) }
     tell(mut s, .Synced { room: "a", messages: many, removed: [] })
     let b = show(s)
     b.rest(mut s)
-    b.scene.input_with(mut s, .Wheel { x: 600.0, y: 300.0, dy: -300.0 }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Wheel { x: 600.0, y: 300.0, dy: -300.0 }, ergol.view.draw, on)
     assert !s.feed.follows
 }
 
@@ -244,7 +244,7 @@ test "the form signs in with what was typed, and never in clear outside this Mac
     b.type_in(mut s, form.child("server"), "http://chat.example.com")
     b.type_in(mut s, form.child("user"), "u1")
     b.type_in(mut s, form.child("token"), "tok-1")
-    b.scene.input_with(mut s, .Key { key: .Enter }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Key { key: .Enter }, ergol.view.draw, on)
     assert s.account.is_none()
     assert s.form.trouble.starts_with("Sans https")
     s.form.server = "localhost:3300"
@@ -279,36 +279,36 @@ test "an edit gives the half-typed message back" {
 
 test "a saved sign-in survives a server that stumbles, and asks again" {
     let s = State.new("t")
-    assert s.resume(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, false)
+    assert s.resume(ergol.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, false)
     s.store.jobs = []
     tell(mut s, .Refused { job: .Me, why: "le serveur met trop de temps à répondre" })
     assert s.account.is_some()
     s.now = 10_000
     let cmds = ui.Cmds.new<Msg>()
     update(mut s, .Tick, mut cmds)
-    assert s.store.jobs == [rocketchat.store.Job.Me]
+    assert s.store.jobs == [ergol.store.Job.Me]
 }
 
 test "a saved address that would show the token to others gets nothing" {
     let s = State.new("t")
-    assert !s.resume(rocketchat.keychain.SignIn { server: "http://chat.example.com", user: "alice", token: "secret" }, false)
+    assert !s.resume(ergol.keychain.SignIn { server: "http://chat.example.com", user: "alice", token: "secret" }, false)
     assert s.account.is_none()
     assert s.errands.is_empty()
 }
 
 pub fn Bench.tap(mut b: Bench, mut s: State, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
-    b.scene.input_with(mut s, .Key { key, mods }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Key { key, mods }, ergol.view.draw, on)
     b.frame(s)
 }
 
 test "Shift and Enter starts a line, and the composer grows with it" {
     let s = ready()
     let b = show(s)
-    let id = rocketchat.view.composer_id()
+    let id = ergol.view.composer_id()
     b.type_in(mut s, id, "one")
     let before = (b.scene.rect_of(id) ?? ui.Rect.zero()).h
     b.tap(mut s, .Enter, ui.Mods { shift: true })
-    b.scene.input_with(mut s, .Commit { text: "two" }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Commit { text: "two" }, ergol.view.draw, on)
     b.frame(s)
     assert s.draft.text == "one\ntwo"
     assert (b.scene.rect_of(id) ?? ui.Rect.zero()).h > before
@@ -326,51 +326,51 @@ test "Shift and Enter starts a line, and the composer grows with it" {
 test "the mouse puts the caret and selects" {
     let s = ready()
     let b = show(s)
-    let id = rocketchat.view.composer_id()
+    let id = ergol.view.composer_id()
     b.type_in(mut s, id, "hello all")
     let r = b.scene.rect_of(id) ?? ui.Rect.zero()
     let y = r.y + r.h / 2.0
-    b.scene.input_with(mut s, .Down { x: r.x + 13.0, y }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Down { x: r.x + 13.0, y }, ergol.view.draw, on)
     b.frame(s)
     assert s.draft.caret == 0
-    b.scene.input_with(mut s, .Move { x: r.x + r.w - 5.0, y }, rocketchat.view.draw, on)
-    b.scene.input_with(mut s, .Up { x: r.x + r.w - 5.0, y }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Move { x: r.x + r.w - 5.0, y }, ergol.view.draw, on)
+    b.scene.input_with(mut s, .Up { x: r.x + r.w - 5.0, y }, ergol.view.draw, on)
     assert s.draft.selected() == "hello all"
 }
 
 test "a name after @ is offered, and Enter takes it instead of sending" {
     let s = ready()
     let b = show(s)
-    b.type_in(mut s, rocketchat.view.composer_id(), "hi @c")
+    b.type_in(mut s, ergol.view.composer_id(), "hi @c")
     assert s.store.jobs.any({ j => j is .People { room: "a", text: "", .. } })
     assert s.offers(false).is_empty()
-    tell(mut s, .People { room: "a", people: [rocketchat.model.Person { id: "u3", username: "chloe", name: "Chloé Petit" }, rocketchat.model.Person { id: "u4", username: "dan", name: "Dan Costa" }], all: true })
+    tell(mut s, .People { room: "a", people: [ergol.model.Person { id: "u3", username: "chloe", name: "Chloé Petit" }, ergol.model.Person { id: "u4", username: "dan", name: "Dan Costa" }], all: true })
     b.frame(s)
     assert s.offers(false).map({ o => o.username.clone() }) == ["chloe", "dan"]
     b.tap(mut s, .Down)
     b.tap(mut s, .Enter)
     assert s.draft.text == "hi @dan "
     assert !s.store.jobs.any({ j => j is .Send { .. } })
-    b.scene.input_with(mut s, .Commit { text: "@" }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Commit { text: "@" }, ergol.view.draw, on)
     b.frame(s)
     b.tap(mut s, .Escape)
     assert s.offers(false).is_empty()
     b.tap(mut s, .Enter)
     assert s.store.jobs.any({ j => j is .Send { text: "hi @dan @", .. } })
-    b.scene.input_with(mut s, .Commit { text: "@d" }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Commit { text: "@d" }, ergol.view.draw, on)
     assert s.offers(false).map({ o => o.username.clone() }) == ["dan"]
 }
 
 test "a click on an offered name takes it, and typing goes on" {
     let s = ready()
     let b = show(s)
-    b.type_in(mut s, rocketchat.view.composer_id(), "hi @bo")
+    b.type_in(mut s, ergol.view.composer_id(), "hi @bo")
     assert s.offers(false).map({ o => o.username.clone() }) == ["bob"]
     b.press(mut s, ui.key("root").child("room").child("offers").child("box").child("bob").child("hit"))
     assert s.draft.text == "hi @bob "
-    b.scene.input_with(mut s, .Commit { text: "you" }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Commit { text: "you" }, ergol.view.draw, on)
     assert s.draft.text == "hi @bob you"
-    b.scene.input_with(mut s, .Commit { text: " @bo" }, rocketchat.view.draw, on)
+    b.scene.input_with(mut s, .Commit { text: " @bo" }, ergol.view.draw, on)
     b.press(mut s, bubble("m1"))
     assert s.offers(false).is_empty()
 }
@@ -381,7 +381,7 @@ test "a room that goes away takes the reply in its thread along" {
     let cmds = ui.Cmds.new<Msg>()
     update(mut s, .Do { intent: .OpenThread { room: "a", message: "m1" } }, mut cmds)
     b.frame(s)
-    b.type_in(mut s, rocketchat.view.reply_id(), "half")
+    b.type_in(mut s, ergol.view.reply_id(), "half")
     s.reply_quoting = "m1"
     tell(mut s, .RoomGone { room: "a" })
     assert s.store.screen.room == ""
@@ -396,7 +396,7 @@ test "a quote goes out with the next message only" {
     b.press(mut s, tool("m1", "deeds"))
     b.press(mut s, deed("m1", "quote"))
     assert s.quoting == "m1"
-    b.type_in(mut s, rocketchat.view.composer_id(), "yes")
+    b.type_in(mut s, ergol.view.composer_id(), "yes")
     b.tap(mut s, .Enter)
     assert s.store.jobs.any({ j => j is .Send { text: "[ ](http://localhost:3300/channel/a?msg=m1) yes", .. } })
     assert s.quoting == ""
@@ -414,9 +414,9 @@ test "a link in a message opens on a click, and only a page" {
     assert s.errands.len() == 1
 }
 
-priv fn photo(id: str, at: i64, url: str) -> rocketchat.model.Message {
+priv fn photo(id: str, at: i64, url: str) -> ergol.model.Message {
     let m = msg(id, at)
-    m.attachments = [rocketchat.model.Attachment { title: "$id.png", url: url.clone(), is_image: true, thumb: url.clone(), width: 400, height: 200 }]
+    m.attachments = [ergol.model.Attachment { title: "$id.png", url: url.clone(), is_image: true, thumb: url.clone(), width: 400, height: 200 }]
     m
 }
 
@@ -475,7 +475,7 @@ test "held files leave with the text of their own room only" {
     assert s.holds(false).is_empty() && s.draft.text == ""
 }
 
-priv fn alert(room: str, thread: str = "") -> rocketchat.store.News { .Alert { alert: rocketchat.wire.Alert { room: room.clone(), thread: thread.clone(), message: "m9", title: "#beta", text: "bob: hey" } } }
+priv fn alert(room: str, thread: str = "") -> ergol.store.News { .Alert { alert: ergol.wire.Alert { room: room.clone(), thread: thread.clone(), message: "m9", title: "#beta", text: "bob: hey" } } }
 
 priv fn noted(s: State) -> u64 { s.errands.count { e => e is .Notify { .. } } }
 
@@ -500,21 +500,21 @@ test "a notification shows only when another app is in front, leads to its threa
 test "a message is not read while another app is in front" {
     let s = ready()
     s.active = false
-    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 2 } })
+    tell(mut s, .Seat { seat: ergol.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 2 } })
     s.look_around()
     assert s.store.jobs.is_empty() && badge(s.waiting().0, false) == "2"
     s.active = true
     s.look_around()
-    assert s.store.jobs == [rocketchat.store.Job.Read { room: "a" }] && s.waiting() == (0, false)
+    assert s.store.jobs == [ergol.store.Job.Read { room: "a" }] && s.waiting() == (0, false)
 }
 
 test "the Dock counts what is not muted, and a dot tells of the rest" {
     let s = ready()
-    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 200, muted: true, alert: true } })
+    tell(mut s, .Seat { seat: ergol.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 200, muted: true, alert: true } })
     assert s.waiting() == (0, false)
-    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta", alert: true } })
+    tell(mut s, .Seat { seat: ergol.wire.Seat { room: "b", kind: .Channel, name: "beta", alert: true } })
     assert s.waiting() == (0, true) && badge(0, true) == "•"
-    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta", unread: 120 } })
+    tell(mut s, .Seat { seat: ergol.wire.Seat { room: "b", kind: .Channel, name: "beta", unread: 120 } })
     assert s.waiting().0 == 120 && badge(120, false) == "99+"
 }
 
@@ -530,7 +530,7 @@ test "a found message further back loads its page and shows, picked" {
     let b = show(s)
     b.press(mut s, ui.key("root").child("shelf").child("list").child("m0"))
     s.look_around()
-    assert s.store.jobs == [rocketchat.store.Job.Page { room: "a", kind: .Channel, before: 1_000 }]
+    assert s.store.jobs == [ergol.store.Job.Page { room: "a", kind: .Channel, before: 1_000 }]
     tell(mut s, .Page { room: "a", messages: [msg("m0", 500)], more: false })
     s.look_around()
     assert s.picked == "m0" && !s.feed.follows
@@ -574,7 +574,7 @@ test "a room that is read shows it at once, and only once" {
     let s = ready()
     let b = show(s)
     b.rest(mut s)
-    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 1 } })
+    tell(mut s, .Seat { seat: ergol.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 1 } })
     assert s.look_around() && !s.look_around()
 }
 
@@ -590,8 +590,8 @@ test "a search for people waits until the typing rests, and the room is made wit
     assert s.store.jobs.is_empty() && s.hurries()
     s.now = 10_500
     update(mut s, .Tick, mut cmds)
-    assert s.store.jobs == [rocketchat.store.Job.Anyone { text: "bo" }] && !s.hurries()
-    let bob = rocketchat.model.Person { id: "bob", username: "bob", name: "Bob" }
+    assert s.store.jobs == [ergol.store.Job.Anyone { text: "bo" }] && !s.hurries()
+    let bob = ergol.model.Person { id: "bob", username: "bob", name: "Bob" }
     tell(mut s, .Anyone { text: "bo", people: [bob], rooms: [] })
     let b = show(s)
     b.press(mut s, ui.key("root").child("begin").child("panel").child("box").child("reach").child("r:bob").child("add").child("hit"))
@@ -600,13 +600,13 @@ test "a search for people waits until the typing rests, and the room is made wit
     update(mut s, .BeginGo, mut cmds)
     update(mut s, .BeginEdit { step: .Private { on: false } }, mut cmds)
     update(mut s, .BeginGo, mut cmds)
-    assert s.store.jobs == [rocketchat.store.Job.Create { name: "plans", private: false, usernames: ["bob"] }]
+    assert s.store.jobs == [ergol.store.Job.Create { name: "plans", private: false, usernames: ["bob"] }]
     // After a no, the person can press again.
     tell(mut s, .Refused { job: s.store.jobs[0].clone(), why: "no" })
     update(mut s, .BeginGo, mut cmds)
     assert s.store.jobs.len() == 2
     // The page closes when the room is there, and the draft of the other room waits for its return.
-    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "p", kind: .Channel, name: "plans" } })
+    tell(mut s, .Seat { seat: ergol.wire.Seat { room: "p", kind: .Channel, name: "plans" } })
     tell(mut s, .Ready { room: "p" })
     assert s.store.screen.room == "p" && s.begins is .None && s.draft.text == ""
     update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)

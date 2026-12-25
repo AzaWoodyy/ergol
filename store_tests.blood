@@ -1,19 +1,19 @@
-namespace rocketchat.store
+namespace ergol.store
 
-priv fn msg(id: str, at: i64, room: str = "a", thread: str = "") -> rocketchat.model.Message {
-    rocketchat.model.Message { id: id.clone(), room: room.clone(), author: rocketchat.model.Person { id: "u2", username: "bob", name: "Bob" }, text: id.clone(), at, thread: thread.clone(), in_room: thread.is_empty() }
+priv fn msg(id: str, at: i64, room: str = "a", thread: str = "") -> ergol.model.Message {
+    ergol.model.Message { id: id.clone(), room: room.clone(), author: ergol.model.Person { id: "u2", username: "bob", name: "Bob" }, text: id.clone(), at, thread: thread.clone(), in_room: thread.is_empty() }
 }
 
-priv fn seat(room: str, unread: u64 = 0, kind: rocketchat.model.RoomKind = .Channel, favorite: bool = false) -> rocketchat.wire.Seat {
-    rocketchat.wire.Seat { room: room.clone(), kind, name: room.clone(), unread, favorite, seen_at: 50 }
+priv fn seat(room: str, unread: u64 = 0, kind: ergol.model.RoomKind = .Channel, favorite: bool = false) -> ergol.wire.Seat {
+    ergol.wire.Seat { room: room.clone(), kind, name: room.clone(), unread, favorite, seen_at: 50 }
 }
 
 /// Alice is signed in, knows rooms a and b, and has a open with the messages at 100 and 200.
 priv fn ready() -> Store {
     let s = Store.new("http://localhost:3300")
-    s.hear(.Me { person: rocketchat.model.Person { id: "u1", username: "alice", name: "Alice" } }, 0)
+    s.hear(.Me { person: ergol.model.Person { id: "u1", username: "alice", name: "Alice" } }, 0)
     s.hear(.Live, 0)
-    s.hear(.Rooms { seats: [seat("a", 2), seat("b")], places: [rocketchat.wire.Place { room: "a", last_at: 200 }, rocketchat.wire.Place { room: "b", last_at: 100 }] }, 0)
+    s.hear(.Rooms { seats: [seat("a", 2), seat("b")], places: [ergol.wire.Place { room: "a", last_at: 200 }, ergol.wire.Place { room: "b", last_at: 100 }] }, 0)
     s.ask(.OpenRoom { room: "a" }, 0, "")
     s.hear(.Page { room: "a", messages: [msg("m1", 100_000), msg("m2", 200_000)], more: true }, 0)
     s.jobs = []
@@ -21,7 +21,7 @@ priv fn ready() -> Store {
     s
 }
 
-priv fn ids(t: rocketchat.model.Timeline) -> str {
+priv fn ids(t: ergol.model.Timeline) -> str {
     let all = ""
     for m in t.messages { all = if all.is_empty() { m.id.clone() } else { "$all ${m.id}" } }
     all
@@ -42,7 +42,7 @@ test "opening an unread room loads it, follows it and marks it read" {
 
 test "the room spoken in last comes first, whatever its kind" {
     let s = Store.new("")
-    let places: Vec<rocketchat.wire.Place> = [rocketchat.wire.Place { room: "old", last_at: 1 }, rocketchat.wire.Place { room: "new", last_at: 2 }, rocketchat.wire.Place { room: "dm", last_at: 3 }]
+    let places: Vec<ergol.wire.Place> = [ergol.wire.Place { room: "old", last_at: 1 }, ergol.wire.Place { room: "new", last_at: 2 }, ergol.wire.Place { room: "dm", last_at: 3 }]
     s.hear(.Rooms { seats: [seat("silent", 0, .Private, true), seat("old"), seat("dm", 0, .Direct), seat("new")], places }, 0)
     assert s.screen.rooms.map({ r => r.id.clone() }) == ["dm", "new", "old", "silent"]
 }
@@ -213,7 +213,7 @@ test "a quote shows at once, goes out as a link, and stays through an edit" {
 
 test "the people of a room are asked for once, and those of a big one again by their first letters" {
     let s = ready()
-    let person = rocketchat.model.Person { id: "u3", username: "chloe", name: "Chloé" }
+    let person = ergol.model.Person { id: "u3", username: "chloe", name: "Chloé" }
     s.ask(.FindPeople { room: "a", text: "c" }, 0, "")
     s.ask(.FindPeople { room: "a", text: "chl" }, 0, "")
     s.ask(.FindPeople { room: "a", text: "chlo" }, 0, "")
@@ -228,7 +228,7 @@ test "the people of a room are asked for once, and those of a big one again by t
 
 test "a file shows at once, and the server's message takes its place" {
     let s = ready()
-    let source: rocketchat.model.Source = .Disk { path: "/tmp/a.png" }
+    let source: ergol.model.Source = .Disk { path: "/tmp/a.png" }
     s.ask(.SendFile { room: "a", thread: "", name: "a.png", source: source.clone(), text: " look ", quote: "m2" }, 5, "mine")
     assert ids(s.screen.timeline) == "m1 m2 mine"
     assert s.screen.timeline.messages[2].attachments[0].title == "a.png"
@@ -315,7 +315,7 @@ test "only the answer to the last text typed counts" {
     let s = ready()
     s.ask(.FindAnyone { text: "ch" }, 0, "")
     s.ask(.FindAnyone { text: "chl" }, 0, "")
-    let chloe = rocketchat.model.Person { id: "u3", username: "chloe", name: "Chloé" }
+    let chloe = ergol.model.Person { id: "u3", username: "chloe", name: "Chloé" }
     s.hear(.Anyone { text: "ch", people: [chloe.clone(), chloe.clone()], rooms: [] }, 0)
     assert s.screen.reach.loading && s.screen.reach.people.is_empty()
     s.hear(.Anyone { text: "chl", people: [chloe], rooms: [] }, 0)
@@ -382,13 +382,13 @@ test "people that did not come are asked for once more at each start, not at eac
 test "many messages put at once end as when each is put in turn" {
     // Above, below and in the middle of what is there, with times that meet, a message that is there already, one
     // that comes twice, and one from before the loaded part.
-    let coming: Vec<rocketchat.model.Message> = [msg("m2", 250), msg("n1", 50), msg("n2", 200), msg("n3", 300), msg("n4", 300), msg("n3", 150), msg("n5", 100), msg("m1", 400)]
-    let there: Vec<rocketchat.model.Message> = [msg("m1", 100), msg("m2", 200), msg("m3", 300)]
+    let coming: Vec<ergol.model.Message> = [msg("m2", 250), msg("n1", 50), msg("n2", 200), msg("n3", 300), msg("n4", 300), msg("n3", 150), msg("n5", 100), msg("m1", 400)]
+    let there: Vec<ergol.model.Message> = [msg("m1", 100), msg("m2", 200), msg("m3", 300)]
     for more in [true, false] {
         for from in 0..4 {
-            let one = rocketchat.model.Timeline { messages: there[from..3].to_vec(), more }
+            let one = ergol.model.Timeline { messages: there[from..3].to_vec(), more }
             for m in coming { put(mut one, m.clone()) }
-            let all = rocketchat.model.Timeline { messages: there[from..3].to_vec(), more }
+            let all = ergol.model.Timeline { messages: there[from..3].to_vec(), more }
             put_all(mut all, coming.clone())
             assert all == one
             assert all.messages.len() > 3

@@ -1,5 +1,5 @@
 /// The lists at the right of the open room: what a search found, what is pinned, what the person starred.
-namespace rocketchat.view
+namespace ergol.view
 
 /// How many lines of a message show in a list.
 priv const QUOTED: u64 = 5
@@ -7,7 +7,7 @@ priv const QUOTED: u64 = 5
 pub fn shelf_id() -> ui.Id { ui.key("root").child("shelf").child("top").child("field") }
 pub fn shelf_close_id() -> ui.Id { ui.key("root").child("shelf").child("head").child("close").child("hit") }
 
-priv fn shelf(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan) {
+priv fn shelf(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look, p: Plan) {
     let sc = s.store.screen
     let (inset, seen) = beside(mut v, l, p, s.parting)
     let inner = p.thread - 20.0
@@ -24,7 +24,7 @@ priv fn shelf(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Lo
     }
 }
 
-priv fn shelved(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, inner: f32) {
+priv fn shelved(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look, inner: f32) {
     let sc = s.store.screen
     let t = sc.shelved
     if t.loading { quiet(mut v, l, "wait", if sc.shelf == .Found { "Recherche…" } else { "Chargement…" }); return }
@@ -44,12 +44,12 @@ priv fn shelved(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: 
         v.row(m.id, ui.Box { w: .Fill, gap: 10.0, pad: ui.Insets.all(9.0), style: ground }) { mut v =>
             face(mut v, l, "f", m.author.id, m.author.name, 30.0, .None)
             v.col("t", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
-                let time = rocketchat.clock.short(m.at, s.now, s.zone_ms)
+                let time = ergol.clock.short(m.at, s.now, s.zone_ms)
                 v.row("head", ui.Box { w: .Fill, align: .Baseline, justify: .SpaceBetween }) { mut v =>
                     line(mut v, "who", m.author.name, inner - 66.0 - wide(mut v, time, 12.0, ui.FACE_REGULAR), 13.0, ui.FACE_SEMIBOLD, l.ink)
                     v.text("at", time, ink(mut v, 12.0, ui.FACE_REGULAR, l.soft))
                 }
-                v.text_box("said", rocketchat.emoji.show(rocketchat.markup.some(rocketchat.markup.flat(rocketchat.wire.summary(m)), QUOTED)), .Fill, .Hug, ink(mut v, 14.0, ui.FACE_REGULAR, l.ink))
+                v.text_box("said", ergol.emoji.show(ergol.markup.some(ergol.markup.flat(ergol.wire.summary(m)), QUOTED)), .Fill, .Hug, ink(mut v, 14.0, ui.FACE_REGULAR, l.ink))
                 if !m.in_room { v.text("thread", "Dans un fil", ink(mut v, 12.0, ui.FACE_REGULAR, l.soft)) }
             }
         }

@@ -1,4 +1,4 @@
-namespace rocketchat.address
+namespace ergol.address
 
 priv fn good(typed: str) -> str { match check(typed) { .Good { server } => server, .Bad { .. } => "" } }
 

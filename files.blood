@@ -1,6 +1,6 @@
 /// The files of the server: pictures to show, files to save and files to send. They have threads of their own, so a
 /// large one delays no message.
-namespace rocketchat.files
+namespace ergol.files
 
 /// The token goes along with each download, so only the addresses where the server keeps its files get one: a message
 /// must not make this client call another part of the server.
@@ -104,7 +104,7 @@ pub fn halve(p: image.Image) -> image.Image {
 }
 
 /// The message of `room` that holds the file `file`, among what changed there.
-pub fn holder(messages: Vec<rocketchat.model.Message>, file: str) -> Option<rocketchat.model.Message> {
+pub fn holder(messages: Vec<ergol.model.Message>, file: str) -> Option<ergol.model.Message> {
     messages.find { m => m.attachments.any { a => a.url.starts_with("/file-upload/$file/") } }
 }
 
@@ -120,51 +120,51 @@ priv const LONGEST_S: u64 = 3_600
 priv enum Trouble { No { why: str }, SignedOut, Stopped }
 
 /// `most` is how many bytes the answer may hold.
-priv fn call(session: rocketchat.web.Obj, tasks: std.sync.Channel<rocketchat.rest.Task>, desk: rocketchat.desk.Desk, a: rocketchat.desk.Account, path: str, name: str, move body: Vec<u8>, kind: str, most: u64, mut limits: rocketchat.limits.Limits) -> Vec<u8>
-    needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc, std.tasks.Tasks } fails { Trouble }
+priv fn call(session: ergol.web.Obj, tasks: std.sync.Channel<ergol.rest.Task>, desk: ergol.desk.Desk, a: ergol.desk.Account, path: str, name: str, move body: Vec<u8>, kind: str, most: u64, mut limits: ergol.limits.Limits) -> Vec<u8>
+    needs { ergol.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc, std.tasks.Tasks } fails { Trouble }
 {
-    let r = rocketchat.web.Request { url: "${a.server}$path", headers: [("X-User-Id", a.user.clone()), ("X-Auth-Token", a.token.clone())], body, secs: SILENT_S, most_secs: LONGEST_S, most }
+    let r = ergol.web.Request { url: "${a.server}$path", headers: [("X-User-Id", a.user.clone()), ("X-Auth-Token", a.token.clone())], body, secs: SILENT_S, most_secs: LONGEST_S, most }
     if !kind.is_empty() { r.method = "POST"; r.headers.push(("Content-Type", kind.clone())) }
     // A server that compresses a file tells no length, and macOS takes one that was cut for a whole one.
     else if is_file(path) { r.headers.push(("Accept-Encoding", "identity")) }
-    let place = rocketchat.rest.place(a, name)
+    let place = ergol.rest.place(a, name)
     loop {
         rest(tasks, desk, a, place, limits)?
-        let answer = rocketchat.web.fetch(session, r) { !tasks.is_closed() } catch { rocketchat.web.Trouble.Stopped if tasks.is_closed() => fail .Stopped, e => fail .No { why: e.why() } }
-        let now = rocketchat.desk.now().to_u64()
+        let answer = ergol.web.fetch(session, r) { !tasks.is_closed() } catch { ergol.web.Trouble.Stopped if tasks.is_closed() => fail .Stopped, e => fail .No { why: e.why() } }
+        let now = ergol.desk.now().to_u64()
         limits.note(place, answer.status, answer.left, answer.reset, now)
         if answer.status == 429 { continue }
         if answer.status == 401 { fail .SignedOut }
         if answer.status >= 200 && answer.status <= 299 { return answer.body }
         if answer.status == 413 { fail .No { why: "le fichier est trop lourd pour le serveur" } }
-        fail .No { why: rocketchat.wire.refusal(std.text.from_utf8_lossy(answer.body), answer.status) }
+        fail .No { why: ergol.wire.refusal(std.text.from_utf8_lossy(answer.body), answer.status) }
     }
 }
 
 /// Waits until the endpoint may be called again.
-priv fn rest(tasks: std.sync.Channel<rocketchat.rest.Task>, desk: rocketchat.desk.Desk, a: rocketchat.desk.Account, name: str, limits: rocketchat.limits.Limits) needs { std.sys.Clock, std.os.Libc, std.tasks.Tasks } fails { Trouble } {
-    let ms = limits.wait(name, rocketchat.desk.now().to_u64())
+priv fn rest(tasks: std.sync.Channel<ergol.rest.Task>, desk: ergol.desk.Desk, a: ergol.desk.Account, name: str, limits: ergol.limits.Limits) needs { std.sys.Clock, std.os.Libc, std.tasks.Tasks } fails { Trouble } {
+    let ms = limits.wait(name, ergol.desk.now().to_u64())
     if ms > 0 { desk.tell(a.number, .Paused { secs: ms / 1000 + 1, list: false }) }
-    while limits.wait(name, rocketchat.desk.now().to_u64()) > 0 {
+    while limits.wait(name, ergol.desk.now().to_u64()) > 0 {
         if tasks.is_closed() { fail .Stopped }
         std.tasks.sleep(std.time.millis(200)) catch { std.tasks.Cancelled { .. } => fail .Stopped }
     }
 }
 
 priv fn json(bytes: Vec<u8>) -> std.json.Value fails { Trouble } {
-    let words = std.text.from_utf8(bytes) catch { std.Malformed { .. } => fail .No { why: rocketchat.web.Trouble.Garbled.why() } }
-    std.json.Value.parse(words) catch { std.json.Bad { .. } => fail .No { why: rocketchat.web.Trouble.Garbled.why() } }
+    let words = std.text.from_utf8(bytes) catch { std.Malformed { .. } => fail .No { why: ergol.web.Trouble.Garbled.why() } }
+    std.json.Value.parse(words) catch { std.json.Bad { .. } => fail .No { why: ergol.web.Trouble.Garbled.why() } }
 }
 
-priv fn bytes_of(source: rocketchat.model.Source) -> Vec<u8> needs { std.sys.Fs } fails { Trouble } {
+priv fn bytes_of(source: ergol.model.Source) -> Vec<u8> needs { std.sys.Fs } fails { Trouble } {
     let path = match source { .Memory { bytes } => return bytes.clone(), .Disk { path } => path }
     let about = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => fail .No { why: "ce Mac n’arrive pas à lire le fichier" } }
-    if about.len > rocketchat.web.LARGEST { fail .No { why: "le fichier dépasse ${size_of(rocketchat.web.LARGEST)}" } }
+    if about.len > ergol.web.LARGEST { fail .No { why: "le fichier dépasse ${size_of(ergol.web.LARGEST)}" } }
     std.sys.Fs.read(path) catch { std.sys.IoError { .. } => fail .No { why: "ce Mac n’arrive pas à lire le fichier" } }
 }
 
-priv fn serve(session: rocketchat.web.Obj, tasks: std.sync.Channel<rocketchat.rest.Task>, desk: rocketchat.desk.Desk, t: rocketchat.rest.Task, mut limits: rocketchat.limits.Limits, mut puts: Map<str, Put>)
-    needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc, std.sys.Fs, std.tasks.Tasks } fails { Trouble }
+priv fn serve(session: ergol.web.Obj, tasks: std.sync.Channel<ergol.rest.Task>, desk: ergol.desk.Desk, t: ergol.rest.Task, mut limits: ergol.limits.Limits, mut puts: Map<str, Put>)
+    needs { ergol.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc, std.sys.Fs, std.tasks.Tasks } fails { Trouble }
 {
     let a = t.account
     match t.job {
@@ -179,7 +179,7 @@ priv fn serve(session: rocketchat.web.Obj, tasks: std.sync.Channel<rocketchat.re
         }
         .Save { url, path } => {
             if !is_file(url) { fail .No { why: "ce n’est pas un fichier du serveur" } }
-            let bytes = call(session, tasks, desk, a, url, "file", [], "", rocketchat.web.LARGEST, mut limits)?
+            let bytes = call(session, tasks, desk, a, url, "file", [], "", ergol.web.LARGEST, mut limits)?
             std.sys.Fs.write(path, bytes) catch { std.sys.IoError { .. } => fail .No { why: "ce Mac ne peut pas écrire à cet endroit" } }
             desk.tell(a.number, .Saved { url: url.clone(), path: path.clone() })
         }
@@ -187,24 +187,24 @@ priv fn serve(session: rocketchat.web.Obj, tasks: std.sync.Channel<rocketchat.re
             let file = ""
             if puts.get_view(id) is .Some(p) {
                 // The answer of the last try got lost. The message may be in the room.
-                let since = rocketchat.rest.call(.Sync { room: room.clone(), since: p.at - 600_000 })
-                let changed = json(call(session, tasks, desk, a, "/api/v1/${since.endpoint}?${since.query}", since.endpoint, [], "", rocketchat.web.LARGEST, mut limits)?)?
-                let there: Option<rocketchat.model.Message> = if changed.get_view("result") is .Some(r) { holder(rocketchat.wire.messages(r, "updated", a.user), p.file) } else { .None }
+                let since = ergol.rest.call(.Sync { room: room.clone(), since: p.at - 600_000 })
+                let changed = json(call(session, tasks, desk, a, "/api/v1/${since.endpoint}?${since.query}", since.endpoint, [], "", ergol.web.LARGEST, mut limits)?)?
+                let there: Option<ergol.model.Message> = if changed.get_view("result") is .Some(r) { holder(ergol.wire.messages(r, "updated", a.user), p.file) } else { .None }
                 if there is .Some(message) { let _ = puts.remove(id); desk.tell(a.number, .Uploaded { id: id.clone(), message }); return }
                 file = p.file.clone()
             } else {
-                let edge = "rocketchat-$id"
+                let edge = "ergol-$id"
                 let body = form(name, bytes_of(source)?, edge)
-                let put = json(call(session, tasks, desk, a, "/api/v1/rooms.media/$room", "rooms.media", body, "multipart/form-data; boundary=$edge", rocketchat.web.LARGEST, mut limits)?)?
-                file = if put.get_view("file") is .Some(f) { rocketchat.wire.text(f, "_id") } else { "" }
-                if file.is_empty() { fail .No { why: rocketchat.web.Trouble.Garbled.why() } }
-                puts.insert(id.clone(), Put { file: file.clone(), at: rocketchat.desk.now() })
+                let put = json(call(session, tasks, desk, a, "/api/v1/rooms.media/$room", "rooms.media", body, "multipart/form-data; boundary=$edge", ergol.web.LARGEST, mut limits)?)?
+                file = if put.get_view("file") is .Some(f) { ergol.wire.text(f, "_id") } else { "" }
+                if file.is_empty() { fail .No { why: ergol.web.Trouble.Garbled.why() } }
+                puts.insert(id.clone(), Put { file: file.clone(), at: ergol.desk.now() })
             }
             let reply = if thread.is_empty() { "" } else { ",\"tmid\":${std.json.encode(thread)}" }
             let words = std.bytes.of_str("{\"msg\":${std.json.encode(text)}$reply}")
-            let told = json(call(session, tasks, desk, a, "/api/v1/rooms.mediaConfirm/$room/$file", "rooms.mediaConfirm", words, "application/json", rocketchat.web.LARGEST, mut limits)?)?
-            let made: Option<rocketchat.model.Message> = if told.get_view("message") is .Some(m) { rocketchat.wire.message(m, a.user) } else { .None }
-            let .Some(message) = made else { fail .No { why: rocketchat.web.Trouble.Garbled.why() } }
+            let told = json(call(session, tasks, desk, a, "/api/v1/rooms.mediaConfirm/$room/$file", "rooms.mediaConfirm", words, "application/json", ergol.web.LARGEST, mut limits)?)?
+            let made: Option<ergol.model.Message> = if told.get_view("message") is .Some(m) { ergol.wire.message(m, a.user) } else { .None }
+            let .Some(message) = made else { fail .No { why: ergol.web.Trouble.Garbled.why() } }
             let _ = puts.remove(id)
             desk.tell(a.number, .Uploaded { id: id.clone(), message })
         }
@@ -213,10 +213,10 @@ priv fn serve(session: rocketchat.web.Obj, tasks: std.sync.Channel<rocketchat.re
 }
 
 /// Does the tasks of one lane one at a time, in their order, until the channel closes.
-pub fn run(session: rocketchat.web.Obj, tasks: std.sync.Channel<rocketchat.rest.Task>, desk: rocketchat.desk.Desk)
-    needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc, std.sys.Fs, std.tasks.Tasks }
+pub fn run(session: ergol.web.Obj, tasks: std.sync.Channel<ergol.rest.Task>, desk: ergol.desk.Desk)
+    needs { ergol.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc, std.sys.Fs, std.tasks.Tasks }
 {
-    let limits = rocketchat.limits.Limits.new()
+    let limits = ergol.limits.Limits.new()
     // By message: files whose message was not confirmed.
     let puts: Map<str, Put> = Map.new()
     loop {

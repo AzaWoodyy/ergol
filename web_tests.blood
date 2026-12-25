@@ -1,4 +1,4 @@
-namespace rocketchat.web
+namespace ergol.web
 
 test "a certificate this Mac does not trust has its own words" {
     let refused: [i64; 5] = [-1200, -1201, -1202, -1203, -1204]

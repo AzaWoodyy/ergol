@@ -1,10 +1,10 @@
 /// Files, pictures and notifications, as a person meets them.
-namespace rocketchat.app
+namespace ergol.app
 
-priv fn d_photo(id: str, at: i64, w: u64, h: u64) -> rocketchat.model.Message {
+priv fn d_photo(id: str, at: i64, w: u64, h: u64) -> ergol.model.Message {
     let m = msg(id, at)
     let url = "/file-upload/$id/$id.png"
-    m.attachments = [rocketchat.model.Attachment { title: "$id.png", url: url.clone(), is_image: true, thumb: url.clone(), width: w, height: h }]
+    m.attachments = [ergol.model.Attachment { title: "$id.png", url: url.clone(), is_image: true, thumb: url.clone(), width: w, height: h }]
     m
 }
 
@@ -26,12 +26,12 @@ test "a very wide picture and a very tall one still show and can be pressed" {
 test "a notification goes when its room is read on another device" {
     let s = ready()
     s.active = false
-    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta", unread: 1 } })
+    tell(mut s, .Seat { seat: ergol.wire.Seat { room: "b", kind: .Channel, name: "beta", unread: 1 } })
     tell(mut s, alert("b"))
     assert noted(s) == 1
     s.errands = []
     // The phone read it: the server says that nothing waits in the room.
-    tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta", unread: 0 } })
+    tell(mut s, .Seat { seat: ergol.wire.Seat { room: "b", kind: .Channel, name: "beta", unread: 0 } })
     assert s.errands.any { e => e is .Unnotify { .. } }
 }
 
@@ -69,16 +69,16 @@ test "a file that did not leave no longer says that it is leaving" {
 
 test "a photo of 48 million pixels is small enough to shrink once it is halved" {
     let whole = image.Image { w: 8001, h: 6000, pixels: Vec.filled<u8>(8001 * 6000 * 4, 200) }
-    let half = rocketchat.files.halve(whole)
+    let half = ergol.files.halve(whole)
     assert half.w == 4000 && half.h == 3000 && half.pixels.len() == 4000 * 3000 * 4
     assert half.pixels[0] == 200 && half.pixels[half.pixels.len() - 1] == 200
-    let (w, h) = rocketchat.files.within(4000, 3000, LARGE)
+    let (w, h) = ergol.files.within(4000, 3000, LARGE)
     let small = try image.resample(half, w.to_u32(), h.to_u32(), .Box)
     assert small.is_ok()
 }
 
 test "a second try finds the file that the first one left in the room" {
     let (one, two) = (d_photo("one", 1_000, 10, 10), d_photo("two", 2_000, 10, 10))
-    assert rocketchat.files.holder([one.clone(), two], "one") == .Some(one)
-    assert rocketchat.files.holder([msg("m", 3_000)], "one") is .None
+    assert ergol.files.holder([one.clone(), two], "one") == .Some(one)
+    assert ergol.files.holder([msg("m", 3_000)], "one") is .None
 }

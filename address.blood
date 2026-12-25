@@ -1,5 +1,5 @@
 /// The server address a person types, checked before anything is sent to it.
-namespace rocketchat.address
+namespace ergol.address
 
 pub enum Checked { Good { server: str }, Bad { why: str } }
 

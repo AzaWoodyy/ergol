@@ -1,7 +1,7 @@
 /// The REST side: each [[store.Job]] is one call, and its answer comes back as [[store.News]].
-namespace rocketchat.rest
+namespace ergol.rest
 
-pub struct Task { account: rocketchat.desk.Account, job: rocketchat.store.Job }
+pub struct Task { account: ergol.desk.Account, job: ergol.store.Job }
 
 /// One call. An empty `body` makes it a GET.
 @derive(Eq, Show)
@@ -20,11 +20,11 @@ priv fn param(s: str) -> str {
 }
 
 /// The server reads dates as text.
-priv fn date(ms: i64) -> str { param(std.time.format_rfc3339(std.time.Timestamp { ns: std.num.clamp(ms, 0, rocketchat.wire.LATEST) * 1_000_000 })) }
+priv fn date(ms: i64) -> str { param(std.time.format_rfc3339(std.time.Timestamp { ns: std.num.clamp(ms, 0, ergol.wire.LATEST) * 1_000_000 })) }
 
-priv fn family(kind: rocketchat.model.RoomKind) -> str { match kind { .Channel => "channels", .Private => "groups", .Direct => "im" } }
+priv fn family(kind: ergol.model.RoomKind) -> str { match kind { .Channel => "channels", .Private => "groups", .Direct => "im" } }
 
-pub fn call(job: rocketchat.store.Job) -> Call {
+pub fn call(job: ergol.store.Job) -> Call {
     match job {
         .Me => Call { endpoint: "me" }
         .Rooms => Call { endpoint: "subscriptions.get" }
@@ -62,45 +62,45 @@ pub fn call(job: rocketchat.store.Job) -> Call {
 }
 
 /// Whether it fills the conversation. The others can wait, and never hold these.
-pub fn is_talk(job: rocketchat.store.Job) -> bool { match job { .Page { .. } | .Sync { .. } | .Thread { .. } | .Root { .. } => true, _ => false } }
+pub fn is_talk(job: ergol.store.Job) -> bool { match job { .Page { .. } | .Sync { .. } | .Thread { .. } | .Root { .. } => true, _ => false } }
 
 /// Whether a person waits to see this happen.
-pub fn is_deed(job: rocketchat.store.Job) -> bool { match job { .Send { .. } | .Edit { .. } | .Delete { .. } | .React { .. } | .Pin { .. } | .Star { .. } | .Direct { .. } | .Join { .. } | .Create { .. } | .Unhide { .. } => true, _ => false } }
+pub fn is_deed(job: ergol.store.Job) -> bool { match job { .Send { .. } | .Edit { .. } | .Delete { .. } | .React { .. } | .Pin { .. } | .Star { .. } | .Direct { .. } | .Join { .. } | .Create { .. } | .Unhide { .. } => true, _ => false } }
 
 /// What the server's yes to `job` means. `more` is the second answer that [[store.Job.Rooms]] needs.
-pub fn news(job: rocketchat.store.Job, v: std.json.Value, more: std.json.Value, me: str) -> Vec<rocketchat.store.News> {
-    let out: Vec<rocketchat.store.News> = []
+pub fn news(job: ergol.store.Job, v: std.json.Value, more: std.json.Value, me: str) -> Vec<ergol.store.News> {
+    let out: Vec<ergol.store.News> = []
     match job {
-        .Me => out.push(.Me { person: rocketchat.wire.person(v) })
-        .Rooms => out.push(.Rooms { seats: rocketchat.wire.seats(v), places: rocketchat.wire.places(more) })
-        .Presences => out.push(.Presences { people: rocketchat.wire.people(v, "users") })
+        .Me => out.push(.Me { person: ergol.wire.person(v) })
+        .Rooms => out.push(.Rooms { seats: ergol.wire.seats(v), places: ergol.wire.places(more) })
+        .Presences => out.push(.Presences { people: ergol.wire.people(v, "users") })
         .People { room, text, .. } => {
-            let people = rocketchat.wire.people(v, "members")
+            let people = ergol.wire.people(v, "members")
             out.push(.People { room: room.clone(), all: text.is_empty() && people.len() < PEOPLE, people })
         }
         .Page { room, .. } => {
-            let messages = rocketchat.wire.messages(v, "messages", me)
+            let messages = ergol.wire.messages(v, "messages", me)
             let full = messages.len() >= PAGE
             messages.retain { m => m.in_room }
             out.push(.Page { room: room.clone(), messages, more: full })
         }
         .Sync { room, .. } => if v.get_view("result") is .Some(r) {
-            out.push(.Synced { room: room.clone(), messages: rocketchat.wire.messages(r, "updated", me), removed: rocketchat.wire.ids(r, "deleted") })
+            out.push(.Synced { room: room.clone(), messages: ergol.wire.messages(r, "updated", me), removed: ergol.wire.ids(r, "deleted") })
         }
-        .Thread { thread, .. } => out.push(.Thread { thread: thread.clone(), messages: rocketchat.wire.messages(v, "messages", me) })
-        .Root { .. } | .Send { .. } | .Edit { .. } => if v.get_view("message") is .Some(m) && rocketchat.wire.message(m, me) is .Some(message) { out.push(.Message { message }) }
-        .Search { room, text } => out.push(.Shelved { room: room.clone(), shelf: .Found, text: text.clone(), messages: rocketchat.wire.messages(v, "messages", me) })
-        .Pinned { room } => out.push(.Shelved { room: room.clone(), shelf: .Pinned, text: "", messages: rocketchat.wire.messages(v, "messages", me) })
-        .Starred { room } => out.push(.Shelved { room: room.clone(), shelf: .Starred, text: "", messages: rocketchat.wire.messages(v, "messages", me) })
-        .Anyone { text } => out.push(.Anyone { text: text.clone(), people: rocketchat.wire.people(v, "users"), rooms: rocketchat.wire.rooms(v, "rooms") })
+        .Thread { thread, .. } => out.push(.Thread { thread: thread.clone(), messages: ergol.wire.messages(v, "messages", me) })
+        .Root { .. } | .Send { .. } | .Edit { .. } => if v.get_view("message") is .Some(m) && ergol.wire.message(m, me) is .Some(message) { out.push(.Message { message }) }
+        .Search { room, text } => out.push(.Shelved { room: room.clone(), shelf: .Found, text: text.clone(), messages: ergol.wire.messages(v, "messages", me) })
+        .Pinned { room } => out.push(.Shelved { room: room.clone(), shelf: .Pinned, text: "", messages: ergol.wire.messages(v, "messages", me) })
+        .Starred { room } => out.push(.Shelved { room: room.clone(), shelf: .Starred, text: "", messages: ergol.wire.messages(v, "messages", me) })
+        .Anyone { text } => out.push(.Anyone { text: text.clone(), people: ergol.wire.people(v, "users"), rooms: ergol.wire.rooms(v, "rooms") })
         .Direct { username } => if v.get_view("room") is .Some(r) {
             // For a name it does not know the server makes a talk of the person with nobody.
-            let there = rocketchat.wire.strings(r, "usernames")
-            if there.is_empty() || there.contains(username) { out.push(.Ready { room: rocketchat.wire.text(r, "_id") }) }
+            let there = ergol.wire.strings(r, "usernames")
+            if there.is_empty() || there.contains(username) { out.push(.Ready { room: ergol.wire.text(r, "_id") }) }
             else { out.push(.Refused { job: job.clone(), why: "le serveur ne connaît personne du nom de $username" }) }
         }
         .Join { .. } | .Create { .. } => for name in ["room", "channel", "group"] {
-            if v.get_view(name) is .Some(r) { out.push(.Ready { room: rocketchat.wire.text(r, "_id") }) }
+            if v.get_view(name) is .Some(r) { out.push(.Ready { room: ergol.wire.text(r, "_id") }) }
         }
         // The server keeps a deleted message that has replies, and only its event tells which of the two it did.
         .Pin { message, on } => out.push(.Pinned { message: message.clone(), on })
@@ -116,9 +116,9 @@ priv enum Answer {
     Later
 }
 
-priv fn request(a: rocketchat.desk.Account, c: Call) -> rocketchat.web.Request {
+priv fn request(a: ergol.desk.Account, c: Call) -> ergol.web.Request {
     let url = "${a.server}/api/v1/${c.endpoint}${if c.query.is_empty() { "" } else { "?" }}${c.query}"
-    let r = rocketchat.web.Request { url, headers: [("X-User-Id", a.user.clone()), ("X-Auth-Token", a.token.clone())] }
+    let r = ergol.web.Request { url, headers: [("X-User-Id", a.user.clone()), ("X-Auth-Token", a.token.clone())] }
     // A read that does not answer holds those behind it.
     if c.body.is_empty() { r.secs = 12 }
     else { r.method = "POST"; r.headers.push(("Content-Type", "application/json")); r.body = std.bytes.of_str(c.body) }
@@ -126,26 +126,26 @@ priv fn request(a: rocketchat.desk.Account, c: Call) -> rocketchat.web.Request {
 }
 
 /// What the server sends back for one call. `tasks` tells when to give up: it closes when the app quits.
-priv fn get(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, a: rocketchat.desk.Account, c: Call) -> Result<rocketchat.web.Reply, rocketchat.web.Trouble> needs { rocketchat.web.Cocoa, objc.BlockSys } {
-    try rocketchat.web.fetch(session, request(a, c)) { !tasks.is_closed() }
+priv fn get(session: ergol.web.Obj, tasks: std.sync.Channel<Task>, a: ergol.desk.Account, c: Call) -> Result<ergol.web.Reply, ergol.web.Trouble> needs { ergol.web.Cocoa, objc.BlockSys } {
+    try ergol.web.fetch(session, request(a, c)) { !tasks.is_closed() }
 }
 
-priv fn ask(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, a: rocketchat.desk.Account, c: Call, mut limits: rocketchat.limits.Limits) -> Answer needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock } {
+priv fn ask(session: ergol.web.Obj, tasks: std.sync.Channel<Task>, a: ergol.desk.Account, c: Call, mut limits: ergol.limits.Limits) -> Answer needs { ergol.web.Cocoa, objc.BlockSys, std.sys.Clock } {
     weigh(get(session, tasks, a, c), a, c, mut limits)
 }
 
 /// What an answer means, and what it says about the next call.
-priv fn weigh(got: Result<rocketchat.web.Reply, rocketchat.web.Trouble>, a: rocketchat.desk.Account, c: Call, mut limits: rocketchat.limits.Limits) -> Answer needs { std.sys.Clock } {
+priv fn weigh(got: Result<ergol.web.Reply, ergol.web.Trouble>, a: ergol.desk.Account, c: Call, mut limits: ergol.limits.Limits) -> Answer needs { std.sys.Clock } {
     let r = match got { .Ok(r) => r, .Err(e) => return .No { status: 0, why: e.why() } }
-    limits.note(place(a, c.endpoint), r.status, r.left, r.reset, rocketchat.desk.now().to_u64())
+    limits.note(place(a, c.endpoint), r.status, r.left, r.reset, ergol.desk.now().to_u64())
     if r.status == 429 { return .Later }
-    let body = std.text.from_utf8(r.body) catch { std.Malformed { .. } => return .No { status: 0, why: rocketchat.web.Trouble.Garbled.why() } }
-    if r.status < 200 || r.status > 299 { return .No { status: r.status, why: rocketchat.wire.refusal(body, r.status) } }
-    .Yes { value: std.json.Value.parse(body) catch { std.json.Bad { .. } => return .No { status: 0, why: rocketchat.web.Trouble.Garbled.why() } } }
+    let body = std.text.from_utf8(r.body) catch { std.Malformed { .. } => return .No { status: 0, why: ergol.web.Trouble.Garbled.why() } }
+    if r.status < 200 || r.status > 299 { return .No { status: r.status, why: ergol.wire.refusal(body, r.status) } }
+    .Yes { value: std.json.Value.parse(body) catch { std.json.Bad { .. } => return .No { status: 0, why: ergol.web.Trouble.Garbled.why() } } }
 }
 
 /// Does one task. False means that the server asked for a break and the task has to be done again.
-priv fn serve(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, t: Task, desk: rocketchat.desk.Desk, mut limits: rocketchat.limits.Limits) -> bool needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc, std.tasks.Tasks } {
+priv fn serve(session: ergol.web.Obj, tasks: std.sync.Channel<Task>, t: Task, desk: ergol.desk.Desk, mut limits: ergol.limits.Limits) -> bool needs { ergol.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc, std.tasks.Tasks } {
     let a = t.account
     let more = std.json.Value.Null
     let answer = if t.job is .Rooms {
@@ -184,23 +184,23 @@ priv fn serve(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, t: Tas
 }
 
 /// Each server counts the calls to its own endpoints.
-pub fn place(a: rocketchat.desk.Account, endpoint: str) -> str { "${a.server} $endpoint" }
+pub fn place(a: ergol.desk.Account, endpoint: str) -> str { "${a.server} $endpoint" }
 
 /// How long until `t` may go, in milliseconds.
-priv fn wait(t: Task, limits: rocketchat.limits.Limits, now: u64) -> u64 {
+priv fn wait(t: Task, limits: ergol.limits.Limits, now: u64) -> u64 {
     let own = limits.wait(place(t.account, call(t.job).endpoint), now)
     if t.job is .Rooms { std.num.max(own, limits.wait(place(t.account, "rooms.get"), now)) } else { own }
 }
 
 /// Does the tasks of one lane one at a time until the channel closes. Tasks of one endpoint keep their order. While
 /// an endpoint rests, the others go on.
-pub fn run(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, desk: rocketchat.desk.Desk) needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc, std.tasks.Tasks } {
+pub fn run(session: ergol.web.Obj, tasks: std.sync.Channel<Task>, desk: ergol.desk.Desk) needs { ergol.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc, std.tasks.Tasks } {
     let due: Vec<Task> = []
-    let limits = rocketchat.limits.Limits.new()
+    let limits = ergol.limits.Limits.new()
     loop {
         while tasks.try_recv() is .Ok(t) { take(mut due, t, desk, limits) }
         if tasks.is_closed() { return }
-        let now = rocketchat.desk.now().to_u64()
+        let now = ergol.desk.now().to_u64()
         let least: u64 = 60_000
         let ready: Option<u64> = .None
         for i in 0..due.len() {
@@ -220,11 +220,11 @@ pub fn run(session: rocketchat.web.Obj, tasks: std.sync.Channel<Task>, desk: roc
 }
 
 /// Whether a person waits for it, and hears of a pause.
-priv fn tells(job: rocketchat.store.Job) -> bool { job is .Rooms || is_deed(job) }
+priv fn tells(job: ergol.store.Job) -> bool { job is .Rooms || is_deed(job) }
 
 /// Adds a task. What a person waits for says so at once when its endpoint rests already.
-priv fn take(mut due: Vec<Task>, move t: Task, desk: rocketchat.desk.Desk, limits: rocketchat.limits.Limits) needs { std.sys.Clock, std.os.Libc } {
-    let ms = if tells(t.job) { wait(t, limits, rocketchat.desk.now().to_u64()) } else { 0 }
+priv fn take(mut due: Vec<Task>, move t: Task, desk: ergol.desk.Desk, limits: ergol.limits.Limits) needs { std.sys.Clock, std.os.Libc } {
+    let ms = if tells(t.job) { wait(t, limits, ergol.desk.now().to_u64()) } else { 0 }
     if ms > 0 { desk.tell(t.account.number, .Paused { secs: ms / 1000 + 1, list: t.job is .Rooms }) }
     join(mut due, t)
 }

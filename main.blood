@@ -1,5 +1,5 @@
 /// Rocket.Chat client. This file wires the window to the threads that do its work.
-namespace rocketchat
+namespace ergol
 
 /// How long what was asked for just before quitting may take.
 priv const LEAVE_MS: i64 = 3_000
@@ -50,12 +50,12 @@ priv fn setting(domain: str, name: str) -> str needs { std.sys.Process } {
     out.stdout.trim()
 }
 
-/// Sign-ins for tests, from the environment: ROCKETCHAT_SERVER, _USER and _TOKEN, and a second one with _2 behind each.
+/// Sign-ins for tests, from the environment: ERGOL_SERVER, _USER and _TOKEN, and a second one with _2 behind each.
 /// They never reach the keychain, and what is signed in to later in such a run neither.
 priv fn guests() -> Vec<keychain.SignIn> needs { std.sys.Env } {
     let out: Vec<keychain.SignIn> = []
     for end in ["", "_2"] {
-        let s = keychain.SignIn { server: std.os.env("ROCKETCHAT_SERVER$end") ?? "", user: std.os.env("ROCKETCHAT_USER$end") ?? "", token: std.os.env("ROCKETCHAT_TOKEN$end") ?? "" }
+        let s = keychain.SignIn { server: std.os.env("ERGOL_SERVER$end") ?? "", user: std.os.env("ERGOL_USER$end") ?? "", token: std.os.env("ERGOL_TOKEN$end") ?? "" }
         if !s.user.is_empty() && !s.token.is_empty() { out.push(s) }
     }
     out
@@ -65,13 +65,13 @@ priv fn guests() -> Vec<keychain.SignIn> needs { std.sys.Env } {
 priv fn folder(o: Options) -> str needs { std.sys.Env } {
     if !o.keep.is_empty() { return o.keep.clone() }
     let home = std.os.env("HOME") ?? ""
-    if home.is_empty() || !guests().is_empty() { "" } else { "$home/Library/Application Support/Rocketchat Client" }
+    if home.is_empty() || !guests().is_empty() { "" } else { "$home/Library/Application Support/Ergol" }
 }
 
 priv fn begin(mut h: hub.Hub) needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
     let all = guests()
     if !all.is_empty() { h.resume(all, true); return }
-    let saved = keychain.read(keychain.SERVICE) catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("rocketchat: the keychain did not give the saved sign-ins"); h.unread = true; return } }
+    let saved = keychain.read(keychain.SERVICE) catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("ergol: the keychain did not give the saved sign-ins"); h.unread = true; return } }
     h.resume(saved, false)
 }
 
@@ -85,26 +85,26 @@ priv fn recall(mut h: hub.Hub) -> bool needs { std.sys.Process } {
 
 /// Writes the sign-ins as they are now.
 priv fn save(h: hub.Hub) needs { std.sys.Process, std.sys.Stdio } {
-    if h.unread { std.sys.Stdio.eprintln("rocketchat: the keychain does not answer, so it stays as it is") }
-    else if h.saved.is_empty() { if (try keychain.forget(keychain.SERVICE)).is_err() { std.sys.Stdio.eprintln("rocketchat: the keychain still holds the last sign-in") } }
-    else if (try keychain.write(keychain.SERVICE, h.saved)).is_err() { std.sys.Stdio.eprintln("rocketchat: the keychain did not save the sign-ins, so the next start may ask again") }
+    if h.unread { std.sys.Stdio.eprintln("ergol: the keychain does not answer, so it stays as it is") }
+    else if h.saved.is_empty() { if (try keychain.forget(keychain.SERVICE)).is_err() { std.sys.Stdio.eprintln("ergol: the keychain still holds the last sign-in") } }
+    else if (try keychain.write(keychain.SERVICE, h.saved)).is_err() { std.sys.Stdio.eprintln("ergol: the keychain did not save the sign-ins, so the next start may ask again") }
 }
 
 priv fn run_errand(e: app.Errand, mut h: hub.Hub, orders: std.sync.Channel<link.Order>, folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, ui.desktop.Host } {
     match e {
-        .Remember { server, user, memory } => if !folder.is_empty() && (try rocketchat.memory.write(folder, rocketchat.memory.name(server, user), memory)).is_err() { std.sys.Stdio.eprintln("rocketchat: the disk did not take what is not sent yet") }
-        .Recall { server, user } => if !folder.is_empty() && rocketchat.memory.read(folder, rocketchat.memory.name(server, user)) is .Some(m) { h.remember(server, user, m) }
-        .Erase { server, user } => if !folder.is_empty() && (try rocketchat.memory.forget(folder, rocketchat.memory.name(server, user))).is_err() { std.sys.Stdio.eprintln("rocketchat: the disk still holds what was not sent") }
+        .Remember { server, user, memory } => if !folder.is_empty() && (try ergol.memory.write(folder, ergol.memory.name(server, user), memory)).is_err() { std.sys.Stdio.eprintln("ergol: the disk did not take what is not sent yet") }
+        .Recall { server, user } => if !folder.is_empty() && ergol.memory.read(folder, ergol.memory.name(server, user)) is .Some(m) { h.remember(server, user, m) }
+        .Erase { server, user } => if !folder.is_empty() && (try ergol.memory.forget(folder, ergol.memory.name(server, user))).is_err() { std.sys.Stdio.eprintln("ergol: the disk still holds what was not sent") }
         .Start { account } => { let _ = orders.send(.Start { account: account.clone() }) }
         .Stop => { let _ = orders.send(.Stop) }
         .Keep { sign_in } => { let late = recall(mut h); if h.keep(sign_in) || late { save(h) } }
         .Forget { server, user } => { let late = recall(mut h); if h.forget(server, user) || late { save(h) } }
-        .Reveal { path } => if (try ui.desktop.Host.reveal_file(path)).is_err() { std.sys.Stdio.eprintln("rocketchat: the Finder did not show the saved file") }
+        .Reveal { path } => if (try ui.desktop.Host.reveal_file(path)).is_err() { std.sys.Stdio.eprintln("ergol: the Finder did not show the saved file") }
         // Without a bundle, or without the person's yes, macOS shows none. The Dock and the list of rooms still tell.
-        .Notify { id, title, text } => if (try ui.desktop.Host.notify(ui.desktop.Notification { title: title.clone(), body: text.clone(), identifier: .Some(id.clone()) })).is_err() { std.sys.Stdio.eprintln("rocketchat: macOS did not take a notification") }
-        .Unnotify { id } => if (try ui.desktop.Host.dismiss_notification(id)).is_err() { std.sys.Stdio.eprintln("rocketchat: macOS keeps a notification that is read") }
+        .Notify { id, title, text } => if (try ui.desktop.Host.notify(ui.desktop.Notification { title: title.clone(), body: text.clone(), identifier: .Some(id.clone()) })).is_err() { std.sys.Stdio.eprintln("ergol: macOS did not take a notification") }
+        .Unnotify { id } => if (try ui.desktop.Host.dismiss_notification(id)).is_err() { std.sys.Stdio.eprintln("ergol: macOS keeps a notification that is read") }
         .Clip { .. } | .Paste { .. } | .Choose { .. } | .SaveAs { .. } | .Load { .. } | .Release { .. } => {}
-        .Browse { url } => if (try ui.desktop.Host.open_url(url)).is_err() { std.sys.Stdio.eprintln("rocketchat: no browser opened the link") }
+        .Browse { url } => if (try ui.desktop.Host.open_url(url)).is_err() { std.sys.Stdio.eprintln("ergol: no browser opened the link") }
     }
 }
 
@@ -147,7 +147,7 @@ priv fn paste(thread: bool, mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut s: a
 priv const TICK_MS: u64 = 1_000
 
 priv fn shell(s: app.State, o: Options, calm: bool, bell: i32, mut sh: ui.app.Shell<ui.app.Main, app.Msg>) {
-    sh.window_with(ui.app.MAIN, "Rocket.Chat", ui.app.WindowSpec {
+    sh.window_with(ui.app.MAIN, "Ergol", ui.app.WindowSpec {
         kind: .Standard { initial_size: ui.app.Size { w: o.w, h: o.h }, min: .Some(ui.app.Size { w: 860.0, h: 520.0 }), toolbar: .Unified {} }
         capacity: 4096
         theme: if s.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
@@ -174,7 +174,7 @@ priv fn settle_side(mut r: ui.app.Runner<ui.app.Main, app.Msg>, mut s: app.State
     let leased = r.take_slot(at)
     let .Some(slot) = move leased else { return false }
     let slab = slot.session.scene.slab
-    let changed = if slab.v.decl.find(rocketchat.view.side_id()) is .Some(node) { s.settle_side(slab.laid.target[node.to_u64()].h) } else { false }
+    let changed = if slab.v.decl.find(ergol.view.side_id()) is .Some(node) { s.settle_side(slab.laid.target[node.to_u64()].h) } else { false }
     r.restore_slot(at, move slot)
     changed
 }
@@ -210,7 +210,7 @@ priv fn send_out(mut s: app.State, lanes: Vec<std.sync.Channel<rest.Task>>, orde
             .Picture { .. } => PICTURES
             .Save { .. } | .Upload { .. } => TRANSFERS
             .Me | .Presences => ASIDE
-            _ => if rocketchat.rest.is_deed(job) { WRITES } else if rocketchat.rest.is_talk(job) { READS } else { LISTS }
+            _ => if ergol.rest.is_deed(job) { WRITES } else if ergol.rest.is_talk(job) { READS } else { LISTS }
         }
         let _ = lanes[s.slot * LANES + lane].send(task)
     }
@@ -223,31 +223,31 @@ pub fn main() -> u8 {
         ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live
     } {
         let o = options(std.os.args())
-        let pipe = rocketchat.bell.open() catch { std.os.Errno { .. } => { std.sys.Stdio.eprintln("rocketchat: macOS gave no pipe"); return 1 } }
-        let .Some(session) = rocketchat.web.session() else { std.sys.Stdio.eprintln("rocketchat: macOS gave no network session"); return 1 }
+        let pipe = ergol.bell.open() catch { std.os.Errno { .. } => { std.sys.Stdio.eprintln("ergol: macOS gave no pipe"); return 1 } }
+        let .Some(session) = ergol.web.session() else { std.sys.Stdio.eprintln("ergol: macOS gave no network session"); return 1 }
         let news = std.sync.Channel.new<desk.Told>(0)
         // Threads of its own for each server, so one that is slow or down delays no other.
         let lanes: Vec<std.sync.Channel<rest.Task>> = Vec.new_linear<std.sync.Channel<rest.Task>>()
-        for _ in 0..rocketchat.app.SLOTS * LANES { lanes.push_linear(std.sync.Channel.new<rest.Task>(0)) }
+        for _ in 0..ergol.app.SLOTS * LANES { lanes.push_linear(std.sync.Channel.new<rest.Task>(0)) }
         let orders: Vec<std.sync.Channel<link.Order>> = Vec.new_linear<std.sync.Channel<link.Order>>()
-        for _ in 0..rocketchat.app.SLOTS { orders.push_linear(std.sync.Channel.new<link.Order>(0)) }
+        for _ in 0..ergol.app.SLOTS { orders.push_linear(std.sync.Channel.new<link.Order>(0)) }
         let table = desk.Desk { news: news.sink(), bell: pipe.write }
         let code: u8 = scope {
             let running: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
-            for slot in 0..rocketchat.app.SLOTS {
-                running.push_linear(fork { rocketchat.link.run(session, orders[slot], table) })
-                for lane in [READS, WRITES, LISTS, ASIDE] { running.push_linear(fork { rocketchat.rest.run(session, lanes[slot * LANES + lane], table) }) }
-                for lane in [PICTURES, TRANSFERS] { running.push_linear(fork { rocketchat.files.run(session, lanes[slot * LANES + lane], table) }) }
+            for slot in 0..ergol.app.SLOTS {
+                running.push_linear(fork { ergol.link.run(session, orders[slot], table) })
+                for lane in [READS, WRITES, LISTS, ASIDE] { running.push_linear(fork { ergol.rest.run(session, lanes[slot * LANES + lane], table) }) }
+                for lane in [PICTURES, TRANSFERS] { running.push_linear(fork { ergol.files.run(session, lanes[slot * LANES + lane], table) }) }
             }
             let r = ui.app.Runner.open<ui.app.Main, app.Msg>()
-            let h = hub.Hub.new("${rocketchat.desk.now()}x${std.sys.Clock.now() % 1_000_000_007}x")
-            let opened = rocketchat.desk.now()
+            let h = hub.Hub.new("${ergol.desk.now()}x${std.sys.Clock.now() % 1_000_000_007}x")
+            let opened = ergol.desk.now()
             h.servers[0].zone_ms = (std.sys.Clock.zone_offset(std.sys.Clock.wall()) catch { std.sys.IoError { .. } => 0 }) * 1000
             let place = folder(o)
-            let kept_theme: Option<bool> = if place.is_empty() { .None } else { rocketchat.memory.theme(place) }
+            let kept_theme: Option<bool> = if place.is_empty() { .None } else { ergol.memory.theme(place) }
             let dark = o.dark ?? (kept_theme ?? (setting("-g", "AppleInterfaceStyle") == "Dark"))
             h.servers[0].dark = dark
-            r.font(rocketchat.view.FACE_ITALIC, "HelveticaNeue-Italic")
+            r.font(ergol.view.FACE_ITALIC, "HelveticaNeue-Italic")
             let calm = setting("com.apple.universalaccess", "reduceMotion") == "1"
             let fresh = true
             begin(mut h)
@@ -260,18 +260,18 @@ pub fn main() -> u8 {
             // When the clocks ran last. A quiet window wakes for them, and draws nothing.
             let ticked: u64 = 0
             loop {
-                if (try ui.desktop.Host.poll_notification_click()) is .Ok(.Some(id)) { h.go_to(id); r.invalidate(ui.app.MAIN); rocketchat.bell.ring(pipe.write) }
-                h.look(rocketchat.desk.now(), rocketchat.mac.is_active())
+                if (try ui.desktop.Host.poll_notification_click()) is .Ok(.Some(id)) { h.go_to(id); r.invalidate(ui.app.MAIN); ergol.bell.ring(pipe.write) }
+                h.look(ergol.desk.now(), ergol.mac.is_active())
                 let since = (std.sys.Clock.now() - ticked) / 1_000_000
                 if since >= TICK_MS {
                     ticked = std.sys.Clock.now()
                     since = 0
-                    if h.tick() { rocketchat.bell.ring(pipe.write) }
+                    if h.tick() { ergol.bell.ring(pipe.write) }
                 }
                 r.set_idle_wait_ms(TICK_MS - since)
                 if h.badge() != badge {
                     badge = h.badge()
-                    if (try ui.desktop.Host.set_dock_badge(if badge.is_empty() { .None } else { .Some(badge.clone()) })).is_err() { std.sys.Stdio.eprintln("rocketchat: the Dock took no badge") }
+                    if (try ui.desktop.Host.set_dock_badge(if badge.is_empty() { .None } else { .Some(badge.clone()) })).is_err() { std.sys.Stdio.eprintln("ergol: the Dock took no badge") }
                 }
                 for (slot, e) in h.errands() {
                     if h.servers.find_index({ s => s.slot == slot }) is .Some(i) { use_window(e, mut r, mut h.servers[i]) } else { let_go(e, mut r) }
@@ -281,14 +281,14 @@ pub fn main() -> u8 {
                 }
                 if h.servers[h.at].dark != dark {
                     dark = h.servers[h.at].dark
-                    if !place.is_empty() && (try rocketchat.memory.write_theme(place, dark)).is_err() { std.sys.Stdio.eprintln("rocketchat: the disk did not take the theme") }
+                    if !place.is_empty() && (try ergol.memory.write_theme(place, dark)).is_err() { std.sys.Stdio.eprintln("ergol: the disk did not take the theme") }
                 }
                 for s in mut h.servers { send_out(mut s, lanes, orders) }
                 if h.servers[h.at].feed.due || h.servers[h.at].thread_feed.due { r.wake_now() }
-                let going = r.next(mut h, { h, mut sh => shell(h.servers[h.at], o, calm, pipe.read, mut sh) }, { _, h, mut v => rocketchat.view.draw(h.servers[h.at], mut v) },
+                let going = r.next(mut h, { h, mut sh => shell(h.servers[h.at], o, calm, pipe.read, mut sh) }, { _, h, mut v => ergol.view.draw(h.servers[h.at], mut v) },
                     { mut h, move msg, mut cmds =>
-                        h.look(rocketchat.desk.now(), rocketchat.mac.is_active())
-                        if msg is .Drain { rocketchat.bell.hush(pipe.read) }
+                        h.look(ergol.desk.now(), ergol.mac.is_active())
+                        if msg is .Drain { ergol.bell.hush(pipe.read) }
                         while news.try_recv() is .Ok(told) { h.receive(told) }
                         h.hear(msg, mut cmds)
                     })
@@ -298,38 +298,38 @@ pub fn main() -> u8 {
                     // Digits of one width: a count that changes does not push what is beside it.
                     let _ = r.with_window(ui.app.MAIN) { mut w => for face in [ui.FACE_REGULAR, ui.FACE_SEMIBOLD] { let _ = w.font_features(face, "tnum") } }
                 }
-                if h.holds() { rocketchat.bell.ring(pipe.write) }
+                if h.holds() { ergol.bell.ring(pipe.write) }
                 let at = h.at
-                let filming = !o.film.is_empty() && rocketchat.desk.now() > opened + o.after * 1000
+                let filming = !o.film.is_empty() && ergol.desk.now() > opened + o.after * 1000
                 // Between the frame and its heights, as a click would.
-                if filming && turns < o.then.len() && rocketchat.desk.now() >= opened + o.after * 1000 + turns.to_i64() * 500 {
+                if filming && turns < o.then.len() && ergol.desk.now() >= opened + o.after * 1000 + turns.to_i64() * 500 {
                     // "!close" is Escape.
                     if o.then[turns] == "!close" { let cmds = ui.Cmds.new<app.Msg>(); h.hear(.Escape, mut cmds) } else { h.servers[at].open_named(o.then[turns]) }
                     turns += 1
                 }
-                let moved = settle(mut r, mut h.servers[at].feed, rocketchat.view.feed_id(false))
-                if settle(mut r, mut h.servers[at].thread_feed, rocketchat.view.feed_id(true)) || moved { r.invalidate(ui.app.MAIN) }
+                let moved = settle(mut r, mut h.servers[at].feed, ergol.view.feed_id(false))
+                if settle(mut r, mut h.servers[at].thread_feed, ergol.view.feed_id(true)) || moved { r.invalidate(ui.app.MAIN) }
                 if settle_side(mut r, mut h.servers[at]) { r.invalidate(ui.app.MAIN); r.wake_now() }
-                if settle_width(mut r, mut h.servers[at]) { rocketchat.bell.ring(pipe.write) }
+                if settle_width(mut r, mut h.servers[at]) { ergol.bell.ring(pipe.write) }
                 if h.servers[at].look_around() { r.invalidate(ui.app.MAIN) }
                 if pose(mut o, mut h.servers[at]) { r.invalidate(ui.app.MAIN) }
-                if o.race > 0 && rocketchat.desk.now() > opened + o.after * 1000 {
+                if o.race > 0 && ergol.desk.now() > opened + o.after * 1000 {
                     let now = std.sys.Clock.now()
                     if last > 0 { laps.push((now - last) / 1_000) }
                     last = now
-                    if rocketchat.desk.now() > opened + (o.after + o.race) * 1000 { break }
+                    if ergol.desk.now() > opened + (o.after + o.race) * 1000 { break }
                     h.servers[at].scroll(if laps.len() % 240 < 120 { -24.0 } else { 24.0 })
                     r.invalidate(ui.app.MAIN)
                     r.wake_now()
                 }
                 if filming {
-                    let ms = rocketchat.desk.now() - opened - o.after * 1000
+                    let ms = ergol.desk.now() - opened - o.after * 1000
                     let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.screenshot("${o.film}/${10_000 + ms}.png") }
                     if ms > 500 + 500 * turns.to_i64() { break }
                     r.invalidate(ui.app.MAIN)
                     r.wake_now()
                 }
-                if o.shot is .Some(path) && rocketchat.desk.now() > opened + o.after * 1000 {
+                if o.shot is .Some(path) && ergol.desk.now() > opened + o.after * 1000 {
                     let saved = false
                     let _ = r.with_window(ui.app.MAIN) { mut w => saved = w.screenshot(path) }
                     if !saved { code = 1 }
@@ -345,8 +345,8 @@ pub fn main() -> u8 {
             for (slot, e) in h.errands() { run_errand(e, mut h, orders[slot], place) }
             for s in mut h.servers { send_out(mut s, lanes, orders) }
             // A message sent just before quitting still leaves.
-            let until = rocketchat.desk.now() + LEAVE_MS
-            while h.servers.any({ s => s.store.is_sending() }) && rocketchat.desk.now() < until {
+            let until = ergol.desk.now() + LEAVE_MS
+            while h.servers.any({ s => s.store.is_sending() }) && ergol.desk.now() < until {
                 if news.recv_timeout(200_000_000) is .Ok(told) { h.receive(told) }
             }
             // What did not is kept for the next start.

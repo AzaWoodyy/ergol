@@ -20,7 +20,7 @@ The lab must be up. Plug the Mac in, and leave it alone meanwhile. Run this in `
 export LAB=<main checkout>/lab/.env
 swiftc -O bench.swift -o bench && ./build.sh
 node --env-file=$LAB lab.mjs room                       # the room and its 60 messages
-node --env-file=$LAB lab.mjs sign-in rocketchat-bench
+node --env-file=$LAB lab.mjs sign-in ergol-bench
 ./ours --keep keep --room bench                         # once, so that it opens this room from now on
 ```
 
@@ -37,7 +37,7 @@ Then measure, and clean up:
 ```sh
 for what in 'launches 8' 'idle 3' 'busy 3'; do ./run.sh ${=what} new.txt Ours=./ours.sh Rocket.Chat=./rocketchat.sh; done
 python3 report.py results chart.html                    # prints the table and draws the chart
-node --env-file=$LAB lab.mjs drop rocketchat-bench      # the room and the keychain entry
+node --env-file=$LAB lab.mjs drop ergol-bench      # the room and the keychain entry
 ```
 
 `docs/benchmark.png` is a picture of `chart.html`, 760 points wide at twice the size.

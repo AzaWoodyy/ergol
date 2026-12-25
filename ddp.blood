@@ -1,5 +1,5 @@
 /// The realtime protocol of Rocket.Chat (DDP) as text: what the client says, and what the server answers. No I/O here.
-namespace rocketchat.ddp
+namespace ergol.ddp
 
 /// What one text frame from the server means to the client.
 pub enum Heard {

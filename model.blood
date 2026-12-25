@@ -1,6 +1,6 @@
 /// What the network side produces and the window draws. The only file both sides share.
 /// No Rocket.Chat JSON, no colours, no layout here.
-namespace rocketchat.model
+namespace ergol.model
 
 @derive(Copy, Eq, Show)
 pub enum Presence { Online, Away, Busy, Offline }

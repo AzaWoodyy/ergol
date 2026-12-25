@@ -1,6 +1,6 @@
 /// What the person wrote and the server does not have. A file for each account keeps it over a quit or a crash. It holds
 /// messages, and never a token.
-namespace rocketchat.memory
+namespace ergol.memory
 
 /// What waits in a composer.
 @derive(Eq, std.Json)
@@ -57,7 +57,7 @@ pub struct Memory {
 }
 
 /// The name of the file of an account.
-pub fn name(server: str, user: str) -> str { "${rocketchat.files.safe_name("$server $user")}.json" }
+pub fn name(server: str, user: str) -> str { "${ergol.files.safe_name("$server $user")}.json" }
 
 /// Nothing when there is no such file, or none that this version can read.
 pub fn read(folder: str, name: str) -> Option<Memory> needs { std.sys.Fs } {

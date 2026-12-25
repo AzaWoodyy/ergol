@@ -1,4 +1,4 @@
-namespace rocketchat.view
+namespace ergol.view
 
 /// The light of a colour, its thin parts laid over `under`. The window mixes light too.
 priv fn over_light(top: ui.Color, under: (f32, f32, f32)) -> (f32, f32, f32) {

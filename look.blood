@@ -1,5 +1,5 @@
 /// The colours of the window: a calm coloured wall, white bubbles, and controls of frosted glass that float above.
-namespace rocketchat.view
+namespace ergol.view
 
 /// What a bubble is painted with.
 pub struct Tone { pub ground: ui.Color, pub ink: ui.Color, pub soft: ui.Color, pub link: ui.Color, pub code: ui.Color }
@@ -119,7 +119,7 @@ priv fn Wall.at(w: Wall, dark: bool, i: u64, y: f32) -> ui.Color {
 
 /// Paints the wall between two heights of the open box, from one strength to another. The box is as large as the window.
 /// Drawn once whole, and once more over the text that has to fade out before an edge.
-pub fn paint_wall(mut v: ui.View<rocketchat.app.Msg>, w: Wall, dark: bool, size: ui.Size, from: f32, to: f32, a: f32, b: f32, rows: u64 = WALL_ROWS) {
+pub fn paint_wall(mut v: ui.View<ergol.app.Msg>, w: Wall, dark: bool, size: ui.Size, from: f32, to: f32, a: f32, b: f32, rows: u64 = WALL_ROWS) {
     let out = Vec.with_capacity<ui.engine.TriInst>(rows * WALL_COLS * 2)
     let points = Vec.with_capacity<(f32, f32, ui.Color)>((rows + 1) * (WALL_COLS + 1))
     for j in 0..rows + 1 {

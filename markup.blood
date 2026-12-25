@@ -1,6 +1,6 @@
 /// The markdown of Rocket.Chat, read into blocks and pieces the window can draw. One star is bold here and one
 /// underscore italic. No sign is lost: what does not close stays as it was typed.
-namespace rocketchat.markup
+namespace ergol.markup
 
 @derive(Eq, Show, Copy)
 pub struct Marks { pub bold: bool = false, pub italic: bool = false, pub strike: bool = false, pub code: bool = false }
@@ -222,12 +222,12 @@ priv fn read(s: str, marks: Marks, mut out: Vec<Piece>, deep: u64) {
             }
         }
         if next == at { at += 1; continue }
-        if at > from { out.push(Piece { text: rocketchat.emoji.show(s[from..at].clone()), marks }) }
+        if at > from { out.push(Piece { text: ergol.emoji.show(s[from..at].clone()), marks }) }
         for p in got { out.push(p.clone()) }
         at = next
         from = next
     }
-    if from < s.len() { out.push(Piece { text: rocketchat.emoji.show(s[from..s.len()].clone()), marks }) }
+    if from < s.len() { out.push(Piece { text: ergol.emoji.show(s[from..s.len()].clone()), marks }) }
 }
 
 /// Whether every piece looks like plain text, so that nothing has to be set piece by piece.

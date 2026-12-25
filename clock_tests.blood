@@ -1,4 +1,4 @@
-namespace rocketchat.clock
+namespace ergol.clock
 
 test "a day begins at local midnight" {
     // 2026-12-25T23:30:00Z, half past midnight in Paris.

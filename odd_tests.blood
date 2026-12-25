@@ -1,10 +1,10 @@
 /// Odd and hostile data: what a server or another person sends must not stop the app, slow it or fool the person.
-namespace rocketchat.app
+namespace ergol.app
 
 priv fn g_json(s: str) -> std.json.Value fails { std.json.Bad } { std.json.Value.parse(s)? }
 
 /// A room with these messages, drawn.
-priv fn g_room(move messages: Vec<rocketchat.model.Message>, zone_ms: i64 = 0) -> State {
+priv fn g_room(move messages: Vec<ergol.model.Message>, zone_ms: i64 = 0) -> State {
     let s = ready()
     s.now = 1_798_199_835_719
     s.zone_ms = zone_ms
@@ -16,25 +16,25 @@ priv fn g_room(move messages: Vec<rocketchat.model.Message>, zone_ms: i64 = 0) -
 priv fn g_draw(mut s: State) -> bool {
     let b = show(s)
     b.rest(mut s)
-    b.scene.rect_of(rocketchat.view.feed_id(false)) is .Some(r) && r.h > 0.0
+    b.scene.rect_of(ergol.view.feed_id(false)) is .Some(r) && r.h > 0.0
 }
 
 // ---- numbers at the edge ----
 
 test "a seat whose two mention counts pass 2^64 together is read" {
     let v = g_json(r#"{"t":"c","rid":"r","name":"n","userMentions":18446744073709551615,"groupMentions":1}"#)?
-    assert rocketchat.wire.seat(v).is_some()
+    assert ergol.wire.seat(v).is_some()
 }
 
 test "unread counts that pass 2^64 together still give a badge" {
     let s = ready()
-    tell(mut s, .Rooms { seats: [rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: std.u64.MAX }, rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta", unread: 1 }], places: [] })
+    tell(mut s, .Rooms { seats: [ergol.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: std.u64.MAX }, ergol.wire.Seat { room: "b", kind: .Channel, name: "beta", unread: 1 }], places: [] })
     let (n, _) = s.waiting()
     assert n > 99
 }
 
 test "a date before 1677 has a name" {
-    assert !rocketchat.clock.date(-9_300_000_000_000, 1_798_199_835_719, 3_600_000).is_empty()
+    assert !ergol.clock.date(-9_300_000_000_000, 1_798_199_835_719, 3_600_000).is_empty()
 }
 
 test "a room with a message dated before 1677 draws" {
@@ -43,12 +43,12 @@ test "a room with a message dated before 1677 draws" {
 }
 
 test "the last instant has a day and an hour east of Greenwich" {
-    let _ = rocketchat.clock.day(std.i64.MAX, 3_600_000)
-    assert rocketchat.clock.hour(std.i64.MAX, 3_600_000).len() > 0
+    let _ = ergol.clock.day(std.i64.MAX, 3_600_000)
+    assert ergol.clock.hour(std.i64.MAX, 3_600_000).len() > 0
 }
 
 test "the first instant has a day west of Greenwich" {
-    assert rocketchat.clock.day(std.i64.MIN, -18_000_000) <= rocketchat.clock.day(0, 0)
+    assert ergol.clock.day(std.i64.MIN, -18_000_000) <= ergol.clock.day(0, 0)
 }
 
 test "two messages as far apart as time allows draw" {
@@ -57,13 +57,13 @@ test "two messages as far apart as time allows draw" {
 }
 
 test "a file of 2^64 bytes has a size" {
-    assert rocketchat.files.size_of(std.u64.MAX).ends_with("Mo")
+    assert ergol.files.size_of(std.u64.MAX).ends_with("Mo")
 }
 
 test "a file as large as a script can say draws" {
     // What JavaScript writes for the largest number below 2^64.
     let v = g_json(r#"{"_id":"f","rid":"a","msg":"","ts":{"$date":1798199000000},"u":{"_id":"bob","username":"bob"},"attachments":[{"title":"x.pdf","title_link":"/file-upload/x/x.pdf","image_size":18446744073709550000}]}"#)?
-    let .Some(m) = rocketchat.wire.message(v) else { fail NotFound {} }
+    let .Some(m) = ergol.wire.message(v) else { fail NotFound {} }
     assert m.attachments.len() == 1
     let s = g_room([m])
     assert g_draw(mut s)
@@ -77,7 +77,7 @@ test "the person can write below a message dated at the end of time" {
 }
 
 test "an older page can be asked before a message of the year 2300" {
-    let c = rocketchat.rest.call(.Page { room: "a", kind: .Channel, before: 10_413_792_000_000 })
+    let c = ergol.rest.call(.Page { room: "a", kind: .Channel, before: 10_413_792_000_000 })
     assert c.endpoint == "channels.history"
 }
 
@@ -87,7 +87,7 @@ test "the catch-up after a cut can be asked when a message is of the year 2300" 
     tell(mut s, .Offline { why: "cut" })
     tell(mut s, .Live)
     let asked = false
-    for job in s.store.jobs { if job is .Sync { .. } { asked = true }; let _ = rocketchat.rest.call(job) }
+    for job in s.store.jobs { if job is .Sync { .. } { asked = true }; let _ = ergol.rest.call(job) }
     assert asked
 }
 
@@ -102,19 +102,19 @@ test "a message dated in 2100 does not push the catch-up into the future" {
 }
 
 test "a picture of 0 by 0, of 100000 by 100000 and of 1 by 2^64 keeps a place and draws" {
-    let pictures: Vec<rocketchat.model.Message> = []
+    let pictures: Vec<ergol.model.Message> = []
     let sizes: [(u64, u64); 5] = [(0, 0), (100_000, 100_000), (1, std.u64.MAX), (std.u64.MAX, 1), (std.u64.MAX, std.u64.MAX)]
     let i: i64 = 0
     for (w, h) in sizes {
         let m = msg("p$i", 1_798_199_000_000 + i)
-        m.attachments = [rocketchat.model.Attachment { title: "p.png", url: "/file-upload/p$i/p.png", is_image: true, thumb: "/file-upload/p$i/p.png", width: w, height: h, size: std.u64.MAX / 2 }]
+        m.attachments = [ergol.model.Attachment { title: "p.png", url: "/file-upload/p$i/p.png", is_image: true, thumb: "/file-upload/p$i/p.png", width: w, height: h, size: std.u64.MAX / 2 }]
         pictures.push(m)
         i += 1
     }
     let s = g_room(pictures)
     assert g_draw(mut s)
-    let _ = rocketchat.files.within(0, 0, 960)
-    let _ = rocketchat.files.within(100_000, 100_000, 960)
+    let _ = ergol.files.within(0, 0, 960)
+    let _ = ergol.files.within(100_000, 100_000, 960)
 }
 
 test "counts above 2^32 draw" {
@@ -122,7 +122,7 @@ test "counts above 2^32 draw" {
     m.replies = std.u64.MAX
     m.last_reply_at = -1
     let s = g_room([m])
-    tell(mut s, .Rooms { seats: [rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 5_000_000_000, mentions: std.u64.MAX }, rocketchat.wire.Seat { room: "b", kind: .Direct, name: "beta", unread: std.u64.MAX - 5_000_000_000 }], places: [] })
+    tell(mut s, .Rooms { seats: [ergol.wire.Seat { room: "a", kind: .Channel, name: "alpha", unread: 5_000_000_000, mentions: std.u64.MAX }, ergol.wire.Seat { room: "b", kind: .Direct, name: "beta", unread: std.u64.MAX - 5_000_000_000 }], places: [] })
     assert g_draw(mut s)
 }
 
@@ -132,7 +132,7 @@ test "times of 0, negative and far ahead have a short name" {
     let zones: Vec<i64> = [0, 3_600_000, -39_600_000, 50_400_000]
     for at in times {
         for zone in zones {
-            assert rocketchat.clock.short(at, now, zone).is_empty() == (at == 0) && rocketchat.clock.hour(at, zone).len() == 5
+            assert ergol.clock.short(at, now, zone).is_empty() == (at == 0) && ergol.clock.hour(at, zone).len() == 5
         }
     }
 }
@@ -173,12 +173,12 @@ priv fn g_letters(s: str) -> str {
     out
 }
 
-priv fn g_pieces(b: rocketchat.markup.Block) -> Vec<rocketchat.markup.Piece> {
+priv fn g_pieces(b: ergol.markup.Block) -> Vec<ergol.markup.Piece> {
     match b {
         .Line { pieces } | .Quote { pieces } => pieces.clone()
         .Heading { pieces, .. } => pieces.clone()
         .Item { pieces, .. } => pieces.clone()
-        .Code { text } => [rocketchat.markup.Piece { text: text.clone() }]
+        .Code { text } => [ergol.markup.Piece { text: text.clone() }]
     }
 }
 
@@ -186,15 +186,15 @@ test "markdown never traps, loses no letter, and flows into lines that hold ever
     let r = g_rand(seed)
     for _ in 0..400 {
         let text = g_text(mut r, 30, false)
-        let blocks = rocketchat.markup.blocks(text)
-        assert g_letters(rocketchat.markup.flat(text)) == g_letters(text)
+        let blocks = ergol.markup.blocks(text)
+        assert g_letters(ergol.markup.flat(text)) == g_letters(text)
         for b in blocks {
             let pieces = g_pieces(b)
             for width in [0.0f32, 21.0, 140.0, 100_000.0] {
-                let lines = rocketchat.wrap.flow(pieces, width, { w, _ => w.len().to_f32() * 7.0 })
+                let lines = ergol.wrap.flow(pieces, width, { w, _ => w.len().to_f32() * 7.0 })
                 let got = ""
                 for l in lines { for run in l { got.push(run.text) } }
-                assert got == rocketchat.markup.words(pieces)
+                assert got == ergol.markup.words(pieces)
             }
         }
     }
@@ -204,18 +204,18 @@ test "markdown with addresses and short names never traps" (seed: u64) {
     let r = g_rand(seed)
     for _ in 0..400 {
         let text = g_text(mut r, 30, true)
-        for b in rocketchat.markup.blocks(rocketchat.emoji.show(text)) {
+        for b in ergol.markup.blocks(ergol.emoji.show(text)) {
             let pieces = g_pieces(b)
-            for p in pieces { if p.link is .Page { url } { assert rocketchat.app.is_web(url) } }
-            let _ = rocketchat.wrap.flow(pieces, 140.0, { w, _ => w.len().to_f32() * 7.0 })
+            for p in pieces { if p.link is .Page { url } { assert ergol.app.is_web(url) } }
+            let _ = ergol.wrap.flow(pieces, 140.0, { w, _ => w.len().to_f32() * 7.0 })
         }
-        let _ = rocketchat.markup.flat(text)
-        let _ = rocketchat.markup.some(text, 2)
-        let _ = rocketchat.wire.without_quote_link(text)
-        assert !rocketchat.files.safe_name(text).contains("/")
-        let _ = rocketchat.files.is_file(text)
-        let _ = rocketchat.files.kind_of(text)
-        let _ = rocketchat.files.name_of(text)
+        let _ = ergol.markup.flat(text)
+        let _ = ergol.markup.some(text, 2)
+        let _ = ergol.wire.without_quote_link(text)
+        assert !ergol.files.safe_name(text).contains("/")
+        let _ = ergol.files.is_file(text)
+        let _ = ergol.files.kind_of(text)
+        let _ = ergol.files.name_of(text)
     }
 }
 
@@ -226,26 +226,26 @@ test "a short name nobody knows stays as typed" (seed: u64) {
         let text = ""
         for _ in 0..r.below(20) { text.push(signs[r.below(signs.len())]) }
         if text.contains(":+1:") { continue }
-        assert rocketchat.emoji.show(text) == text
+        assert ergol.emoji.show(text) == text
     }
 }
 
 test "the lines of an editor cover its text, each on whole letters" (seed: u64) {
     let r = g_rand(seed)
     for _ in 0..300 {
-        let text = rocketchat.editor.clean(g_text(mut r, 30, true))
+        let text = ergol.editor.clean(g_text(mut r, 30, true))
         for width in [0.0f32, 21.0, 140.0] {
-            let lines = rocketchat.wrap.lines(text, width, { w => w.len().to_f32() * 7.0 })
+            let lines = ergol.wrap.lines(text, width, { w => w.len().to_f32() * 7.0 })
             assert lines.len() > 0 && lines[0].start == 0 && lines[lines.len() - 1].end == text.len()
             for i in 0..lines.len() {
                 let l = lines[i]
                 assert l.start <= l.end && text.is_char_boundary(l.start) && text.is_char_boundary(l.end)
                 if i > 0 { assert l.start == lines[i - 1].end || (l.start == lines[i - 1].end + 1 && text.byte(lines[i - 1].end) == '\n') }
-                let stops = rocketchat.wrap.stops(text, l, { w => w.len().to_f32() * 7.0 })
-                let _ = rocketchat.wrap.nearest(stops, r.below(300).to_f32())
-                let _ = rocketchat.wrap.x_of(text, l, r.below(text.len() + 2), { w => w.len().to_f32() * 7.0 })
+                let stops = ergol.wrap.stops(text, l, { w => w.len().to_f32() * 7.0 })
+                let _ = ergol.wrap.nearest(stops, r.below(300).to_f32())
+                let _ = ergol.wrap.x_of(text, l, r.below(text.len() + 2), { w => w.len().to_f32() * 7.0 })
             }
-            let _ = rocketchat.wrap.line_at(lines, r.below(text.len() + 2))
+            let _ = ergol.wrap.line_at(lines, r.below(text.len() + 2))
         }
     }
 }
@@ -253,12 +253,12 @@ test "the lines of an editor cover its text, each on whole letters" (seed: u64) 
 test "an editor keeps its caret between two letters whatever is done to it" (seed: u64) {
     let r = g_rand(seed)
     for _ in 0..60 {
-        let e = rocketchat.editor.Editor.new()
+        let e = ergol.editor.Editor.new()
         e.set(g_text(mut r, 12, true))
         for _ in 0..40 {
             let n = e.text.len() + 3
             let unit: ui.CaretUnit = match r.below(3) { 0 => .Grapheme, 1 => .Word, _ => .Line }
-            let step: rocketchat.editor.Step = match r.below(13) {
+            let step: ergol.editor.Step = match r.below(13) {
                 0 | 1 => .Type { text: g_text(mut r, 4, true) }
                 2 => .Compose { text: g_text(mut r, 3, false) }
                 3 => .Place { at: r.below(n), extend: r.below(2) == 0, hold: r.below(2) == 0 }
@@ -276,7 +276,7 @@ test "an editor keeps its caret between two letters whatever is done to it" (see
             assert e.text.is_char_boundary(e.caret) && e.text.is_char_boundary(e.anchor)
             let _ = e.selected()
             let _ = e.word_after('@')
-            let _ = rocketchat.editor.line_of(e.text, r.below(n))
+            let _ = ergol.editor.line_of(e.text, r.below(n))
         }
     }
 }
@@ -287,7 +287,7 @@ test "an address never traps, and a good one is https or this Mac" (seed: u64) {
     for _ in 0..600 {
         let typed = ""
         for _ in 0..r.below(7) { typed.push(signs[r.below(signs.len())]) }
-        if rocketchat.address.check(typed) is .Good { server } {
+        if ergol.address.check(typed) is .Good { server } {
             assert server.starts_with("https://") || server.starts_with("http://localhost") || server.starts_with("http://127.0.0.1")
             if server.starts_with("http://") { let host = server.split("/")[2].split(":")[0]; assert host == "localhost" || host == "127.0.0.1" }
             assert !server.contains("@") && !server.contains(" ") && !server.contains("?") && !server.contains("#") && !server.contains("\\")
@@ -301,7 +301,7 @@ test "times around today never trap" (seed: u64) {
     for _ in 0..2000 {
         let at = now - 400_000_000_000 + r.below(800_000_000_000).to_i64()
         let zone = r.below(26 * 3_600_000).to_i64() - 12 * 3_600_000
-        assert !rocketchat.clock.short(at, now, zone).is_empty() && !rocketchat.clock.date(at, now, zone).is_empty() && rocketchat.clock.hour(at, zone).len() == 5
+        assert !ergol.clock.short(at, now, zone).is_empty() && !ergol.clock.date(at, now, zone).is_empty() && ergol.clock.hour(at, zone).len() == 5
     }
 }
 
@@ -317,8 +317,8 @@ priv fn g_long(part: str, bytes: u64) -> str { part.repeat(bytes / part.len() + 
 
 /// What the window does with the text of one message, without the toolkit.
 priv fn g_read(text: str) {
-    for b in rocketchat.markup.blocks(rocketchat.emoji.show(text)) {
-        let _ = rocketchat.wrap.flow(g_pieces(b), 460.0, { w, _ => w.len().to_f32() * 7.0 })
+    for b in ergol.markup.blocks(ergol.emoji.show(text)) {
+        let _ = ergol.wrap.flow(g_pieces(b), 460.0, { w, _ => w.len().to_f32() * 7.0 })
     }
 }
 
@@ -381,7 +381,7 @@ priv fn g_thing(mut r: GRand) -> str {
     if o.len() == 2 { "{${start}\"x\":0}" } else { "{$start${o[1..o.len()]}" }
 }
 
-priv fn g_hear(mut s: State, move all: Vec<rocketchat.store.News>) { for n in move all { tell(mut s, n) } }
+priv fn g_hear(mut s: State, move all: Vec<ergol.store.News>) { for n in move all { tell(mut s, n) } }
 
 @timeout(ms: 300000)
 test "JSON of any shape goes through the readers, the store and a frame" (seed: u64) {
@@ -392,27 +392,27 @@ test "JSON of any shape goes through the readers, the store and a frame" (seed: 
     for round in 0..40u64 {
         let thing = g_thing(mut r)
         let v = g_json(thing)?
-        let _ = rocketchat.wire.alert(v)
-        let _ = rocketchat.wire.status_change(v)
-        let _ = rocketchat.wire.refusal(thing, 400)
-        let _ = rocketchat.wire.ids(v, "attachments")
-        let _ = rocketchat.wire.strings(v, "uids")
-        let _ = rocketchat.wire.rooms(v, "attachments")
+        let _ = ergol.wire.alert(v)
+        let _ = ergol.wire.status_change(v)
+        let _ = ergol.wire.refusal(thing, 400)
+        let _ = ergol.wire.ids(v, "attachments")
+        let _ = ergol.wire.strings(v, "uids")
+        let _ = ergol.wire.rooms(v, "attachments")
         // The realtime link.
         let (stream, key) = streams[r.below(streams.len)]
         let frame = "{\"msg\":\"changed\",\"collection\":${std.json.encode(stream)},\"fields\":{\"eventName\":${std.json.encode(key)},\"args\":[${if r.below(3) == 0 { "\"removed\"" } else { thing.clone() }},${g_thing(mut r)}]}}"
-        if rocketchat.ddp.parse(frame) is .Event { stream: heard, key: of, args } { g_hear(mut s, rocketchat.link.news(heard, of, args, "alice")) }
-        let _ = rocketchat.ddp.parse(thing)
-        let _ = rocketchat.ddp.parse("{\"msg\":${G_ODD[r.below(G_ODD.len)]},\"id\":${g_value(mut r, 1)},\"subs\":${g_value(mut r, 1)},\"error\":${g_value(mut r, 1)},\"fields\":${g_value(mut r, 2)}}")
+        if ergol.ddp.parse(frame) is .Event { stream: heard, key: of, args } { g_hear(mut s, ergol.link.news(heard, of, args, "alice")) }
+        let _ = ergol.ddp.parse(thing)
+        let _ = ergol.ddp.parse("{\"msg\":${G_ODD[r.below(G_ODD.len)]},\"id\":${g_value(mut r, 1)},\"subs\":${g_value(mut r, 1)},\"error\":${g_value(mut r, 1)},\"fields\":${g_value(mut r, 2)}}")
         // The answers of REST, each read as what was asked.
         let list = "{\"messages\":[$thing,${g_thing(mut r)}],\"update\":[$thing,${g_thing(mut r)}],\"users\":[$thing],\"members\":[$thing],\"rooms\":[$thing],\"result\":{\"updated\":[$thing],\"deleted\":[$thing]},\"message\":$thing,\"room\":$thing}"
         let answer = g_json(list)?
-        let jobs: Vec<rocketchat.store.Job> = [
+        let jobs: Vec<ergol.store.Job> = [
             .Me, .Rooms, .Presences, .People { room: "a", kind: .Channel, text: "" }, .Page { room: "a", kind: .Channel, before: 0 }, .Sync { room: "a", since: 1 }, .Thread { room: "a", thread: "m1" },
             .Send { room: "a", thread: "", id: "x", text: "t" }, .Search { room: "a", text: "t" }, .Pinned { room: "a" }, .Starred { room: "a" }, .Anyone { text: "" }, .Direct { username: "bob" }, .Join { room: "b" }
         ]
         let job = jobs[r.below(jobs.len())].clone()
-        g_hear(mut s, rocketchat.rest.news(job, answer, answer, "alice"))
+        g_hear(mut s, ergol.rest.news(job, answer, answer, "alice"))
         let cmds = ui.Cmds.new<Msg>()
         match round % 8 {
             0 => update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
@@ -443,22 +443,22 @@ test "names, room names, topics and texts of every odd kind draw" {
         let odd = G_NAMES[i].clone()
         let long = g_long(if odd.is_empty() { "x" } else { odd.clone() }, 20_000)
         for name in [odd, long] {
-            let who = rocketchat.model.Person { id: name.clone(), username: name.clone(), name: name.clone() }
-            let m = rocketchat.model.Message { id: "odd", room: "a", author: who.clone(), text: name.clone(), at: 1_798_199_000_000, replies: 2, last_reply_at: 1 }
-            m.reactions = [rocketchat.model.Reaction { emoji: name.clone(), usernames: [name.clone(), name.clone()] }]
-            m.quotes = [rocketchat.model.Quote { author: name.clone(), text: name.clone(), link: name.clone() }]
-            m.attachments = [rocketchat.model.Attachment { title: name.clone(), url: name.clone() }]
-            let sys = rocketchat.model.Message { id: "sys", room: "a", author: who.clone(), text: name.clone(), at: 1_798_199_000_001, system: true }
+            let who = ergol.model.Person { id: name.clone(), username: name.clone(), name: name.clone() }
+            let m = ergol.model.Message { id: "odd", room: "a", author: who.clone(), text: name.clone(), at: 1_798_199_000_000, replies: 2, last_reply_at: 1 }
+            m.reactions = [ergol.model.Reaction { emoji: name.clone(), usernames: [name.clone(), name.clone()] }]
+            m.quotes = [ergol.model.Quote { author: name.clone(), text: name.clone(), link: name.clone() }]
+            m.attachments = [ergol.model.Attachment { title: name.clone(), url: name.clone() }]
+            let sys = ergol.model.Message { id: "sys", room: "a", author: who.clone(), text: name.clone(), at: 1_798_199_000_001, system: true }
             let s = g_room([m, sys], 3_600_000)
-            tell(mut s, .Me { person: rocketchat.model.Person { id: "alice", username: "alice", name: name.clone() } })
+            tell(mut s, .Me { person: ergol.model.Person { id: "alice", username: "alice", name: name.clone() } })
             tell(mut s, .Rooms {
-                seats: [rocketchat.wire.Seat { room: "a", kind: .Channel, name: name.clone(), unread: 3 }, rocketchat.wire.Seat { room: "b", kind: .Direct, name: name.clone(), mentions: 1 }]
-                places: [rocketchat.wire.Place { room: "a", topic: name.clone(), last_text: name.clone(), last_by: who.clone(), last_at: 5 }, rocketchat.wire.Place { room: "b", topic: name.clone(), last_text: name.clone(), last_by: who.clone(), members: [name.clone()] }]
+                seats: [ergol.wire.Seat { room: "a", kind: .Channel, name: name.clone(), unread: 3 }, ergol.wire.Seat { room: "b", kind: .Direct, name: name.clone(), mentions: 1 }]
+                places: [ergol.wire.Place { room: "a", topic: name.clone(), last_text: name.clone(), last_by: who.clone(), last_at: 5 }, ergol.wire.Place { room: "b", topic: name.clone(), last_text: name.clone(), last_by: who.clone(), members: [name.clone()] }]
             })
             tell(mut s, .People { room: "a", people: [who.clone()], all: true })
             tell(mut s, .Typing { room: "a", username: name.clone(), on: true })
             tell(mut s, .Refused { job: .Rooms, why: name.clone() })
-            tell(mut s, .Alert { alert: rocketchat.wire.Alert { room: "a", message: "odd", title: name.clone(), text: name.clone() } })
+            tell(mut s, .Alert { alert: ergol.wire.Alert { room: "a", message: "odd", title: name.clone(), text: name.clone() } })
             assert g_draw(mut s)
             let cmds = ui.Cmds.new<Msg>()
             update(mut s, .Do { intent: .OpenThread { room: "a", message: "odd" } }, mut cmds)
@@ -478,8 +478,8 @@ test "a notification of a text of any kind is cut on a whole letter" {
     for name in G_NAMES {
         let s = g_room([msg("m1", 1_000)])
         s.active = false
-        tell(mut s, .Alert { alert: rocketchat.wire.Alert { room: "a", message: "m1", title: name.clone(), text: g_long(if name.is_empty() { "é" } else { name.clone() }, 299) } })
-        tell(mut s, .Alert { alert: rocketchat.wire.Alert { room: "a b", thread: " ", message: "m 1", title: "", text: "" } })
+        tell(mut s, .Alert { alert: ergol.wire.Alert { room: "a", message: "m1", title: name.clone(), text: g_long(if name.is_empty() { "é" } else { name.clone() }, 299) } })
+        tell(mut s, .Alert { alert: ergol.wire.Alert { room: "a b", thread: " ", message: "m 1", title: "", text: "" } })
         for e in s.errands { if e is .Notify { id, .. } { s.go_to(id.clone()) } }
         assert s.store.screen.room == "a"
     }
@@ -487,11 +487,11 @@ test "a notification of a text of any kind is cut on a whole letter" {
 
 test "messages, reactions, people and rooms that come twice draw" {
     let twice = msg("same", 1_798_199_000_000)
-    twice.reactions = [rocketchat.model.Reaction { emoji: ":x:", usernames: ["bob", "bob"] }, rocketchat.model.Reaction { emoji: ":x:", usernames: ["bob"] }]
-    twice.attachments = [rocketchat.model.Attachment { title: "a", url: "/file-upload/a/a" }, rocketchat.model.Attachment { title: "a", url: "/file-upload/a/a" }]
-    twice.quotes = [rocketchat.model.Quote { author: "a", text: "a" }, rocketchat.model.Quote { author: "a", text: "a" }]
+    twice.reactions = [ergol.model.Reaction { emoji: ":x:", usernames: ["bob", "bob"] }, ergol.model.Reaction { emoji: ":x:", usernames: ["bob"] }]
+    twice.attachments = [ergol.model.Attachment { title: "a", url: "/file-upload/a/a" }, ergol.model.Attachment { title: "a", url: "/file-upload/a/a" }]
+    twice.quotes = [ergol.model.Quote { author: "a", text: "a" }, ergol.model.Quote { author: "a", text: "a" }]
     let s = g_room([twice.clone(), twice.clone(), twice.clone()])
-    let bob = rocketchat.model.Person { id: "bob", username: "bob", name: "Bob" }
+    let bob = ergol.model.Person { id: "bob", username: "bob", name: "Bob" }
     tell(mut s, .People { room: "a", people: [bob.clone(), bob.clone()], all: true })
     assert g_draw(mut s)
     let cmds = ui.Cmds.new<Msg>()
@@ -502,7 +502,7 @@ test "messages, reactions, people and rooms that come twice draw" {
     tell(mut s, .Shelved { room: "a", shelf: .Pinned, text: "", messages: [twice.clone(), twice.clone()] })
     assert g_draw(mut s)
     update(mut s, .Begin, mut cmds)
-    let room = rocketchat.model.Room { id: "r", kind: .Channel, name: "r" }
+    let room = ergol.model.Room { id: "r", kind: .Channel, name: "r" }
     tell(mut s, .Anyone { text: "", people: [bob.clone(), bob.clone()], rooms: [room.clone(), room.clone()] })
     update(mut s, .BeginEdit { step: .Text { text: "b" } }, mut cmds)
     s.now += 1_000
@@ -520,8 +520,8 @@ test "a frame nested a million deep is refused, not followed down" {
     for deep in [1_000u64, 100_000, 1_000_000] {
         for (open, close) in [("[", "]"), ("{\"a\":", "}"), ("{\"msg\":\"changed\",\"fields\":{\"args\":[", "]}}")] {
             let frame = "${open.repeat(deep)}1${close.repeat(deep)}"
-            assert !(rocketchat.ddp.parse(frame) is .Event { .. })
-            assert !rocketchat.wire.refusal(frame, 500).is_empty()
+            assert !(ergol.ddp.parse(frame) is .Event { .. })
+            assert !ergol.wire.refusal(frame, 500).is_empty()
         }
     }
 }
@@ -533,8 +533,8 @@ test "a frame of 5 MB is read in a moment, and so are attachments in attachments
         let inner = "{\"title\":\"t\",\"title_link\":\"/file-upload/a/a\",\"attachments\":[{\"message_link\":\"x\",\"text\":\"q\",\"attachments\":[{\"image_url\":\"/file-upload/b/b\"}]}]}"
         let nested = "[${std.text.join(Vec.filled<str>(2_000, inner), ",")}]"
         let frame = "{\"msg\":\"changed\",\"collection\":\"stream-room-messages\",\"fields\":{\"eventName\":\"__my_messages__\",\"args\":[{\"_id\":\"big\",\"rid\":\"a\",\"msg\":${std.json.encode(big)},\"ts\":{\"$$date\":1798199000000},\"u\":{\"_id\":\"bob\",\"username\":\"bob\"},\"attachments\":$nested}]}}"
-        let found: Vec<rocketchat.store.News> = []
-        let ns = g_ns() { if rocketchat.ddp.parse(frame) is .Event { stream, key, args } { found = rocketchat.link.news(stream, key, args, "alice") } }
+        let found: Vec<ergol.store.News> = []
+        let ns = g_ns() { if ergol.ddp.parse(frame) is .Event { stream, key, args } { found = ergol.link.news(stream, key, args, "alice") } }
         std.sys.Stdio.eprintln("a frame of ${frame.len()} bytes is read in ${ns / 1_000_000} ms")
         assert found.len() == 1
         assert ns < 2_000_000_000
@@ -546,7 +546,7 @@ test "a text with half a surrogate pair or a NUL is read and drawn" {
     for text in [r#""\ud83d""#, r#""\udc4d\ud83d""#, r#""a\u0000b""#, r#""\ud83d\u0041""#, r#""\uffff\ufffe""#] {
         let frame = "{\"_id\":\"s\",\"rid\":\"a\",\"msg\":$text,\"ts\":{\"$$date\":1798199000000},\"u\":{\"_id\":\"bob\",\"username\":$text,\"name\":$text}}"
         let parsed = try std.json.Value.parse(frame)
-        if parsed is .Ok(v) && rocketchat.wire.message(v) is .Some(m) {
+        if parsed is .Ok(v) && ergol.wire.message(v) is .Some(m) {
             std.bytes.validate_utf8(std.bytes.of_str(m.text))?
             let s = g_room([m])
             assert g_draw(mut s)
@@ -569,7 +569,7 @@ test "only an http or https address reaches the browser, whatever asks for it" {
     let cmds = ui.Cmds.new<Msg>()
     for url in ["javascript:alert(1)", "JavaScript://%0aalert(1)", "file:///etc/passwd", "FILE:///x", "rocketchat://x", "x-apple.systempreferences:com.apple.preference", "tel:1", "mailto:a@b", "data:text/html,x", " https://a.b", "\nhttps://a.b", "//a.b", "/api/v1/me", "", "smb://a/b", "vnc://a", "ssh://a", "ht\ttps://a.b", "https:/a.b", "http:a.b", "\u{202e}https://a.b", "httpss://a.b"] {
         update(mut s, .Link { url: url.clone() }, mut cmds)
-        update(mut s, .SaveAs { file: rocketchat.model.Attachment { title: "x", url: url.clone() } }, mut cmds)
+        update(mut s, .SaveAs { file: ergol.model.Attachment { title: "x", url: url.clone() } }, mut cmds)
         update(mut s, .Do { intent: .SaveFile { url: url.clone(), path: "/tmp/audit-g-never" } }, mut cmds)
     }
     assert g_browsed(s).is_empty()
@@ -579,21 +579,21 @@ test "only an http or https address reaches the browser, whatever asks for it" {
 
 test "a markdown link or a bare address is a link only to http or https" {
     for text in ["[x](javascript:alert(1))", "[x](file:///etc/passwd)", "[x](data:text/html,x)", "[x]( https://a.b)", "<javascript:alert(1)|x>", "javascript://a.b/%0aalert(1)", "file:///etc/passwd", "[x](//a.b)", "[x](HTTPS://a.b)", "[https://a.b](javascript:alert(1))", "x-apple.systempreferences:x", "[x](https://a.b\u{202e})", "vnc://a smb://b"] {
-        assert !rocketchat.markup.blocks(text).is_empty()
-        for b in rocketchat.markup.blocks(rocketchat.emoji.show(text)) { for p in g_pieces(b) { if p.link is .Page { url } { assert rocketchat.app.is_web(url) } } }
+        assert !ergol.markup.blocks(text).is_empty()
+        for b in ergol.markup.blocks(ergol.emoji.show(text)) { for p in g_pieces(b) { if p.link is .Page { url } { assert ergol.app.is_web(url) } } }
     }
 }
 
 test "nothing is fetched without a click but the files of the server itself" {
-    let all: Vec<rocketchat.model.Message> = []
+    let all: Vec<ergol.model.Message> = []
     let thumbs = ["https://evil.example/x.png", "http://localhost:3300.evil.example/x.png", "//evil.example/file-upload/x.png", "/api/v1/users.logout", "/file-upload/../api/v1/me", "/file-upload/%2e%2e/api/v1/me", "/FILE-UPLOAD/%2E%2E/api", "/file-upload/..%2fapi", "/file-upload\\..\\api", "/avatar/bob", "file:///etc/passwd", "/ufs/..;/api", "/file-upload/.%2E/api", "@evil.example/file-upload/x", "/file-upload/x/../../api/v1/me?a=/file-upload/"]
     for i in 0..thumbs.len() {
         let m = msg("t$i", 1_798_199_000_000 + i.to_i64())
-        m.attachments = [rocketchat.model.Attachment { title: "p", url: thumbs[i].clone(), is_image: true, thumb: thumbs[i].clone(), width: 10, height: 10 }]
+        m.attachments = [ergol.model.Attachment { title: "p", url: thumbs[i].clone(), is_image: true, thumb: thumbs[i].clone(), width: 10, height: 10 }]
         all.push(m)
     }
     let good = msg("good", 1_798_199_900_000)
-    good.attachments = [rocketchat.model.Attachment { title: "p", url: "/file-upload/a/a.png", is_image: true, thumb: "/file-upload/a/a.png", width: 10, height: 10 }]
+    good.attachments = [ergol.model.Attachment { title: "p", url: "/file-upload/a/a.png", is_image: true, thumb: "/file-upload/a/a.png", width: 10, height: 10 }]
     all.push(good)
     let s = g_room(all)
     assert g_draw(mut s)
@@ -602,14 +602,14 @@ test "nothing is fetched without a click but the files of the server itself" {
     for j in s.store.jobs { if j is .Picture { url, .. } { asked.push(url.clone()) } }
     assert asked == ["/file-upload/a/a.png"]
     let cmds = ui.Cmds.new<Msg>()
-    for t in thumbs { update(mut s, .View { file: rocketchat.model.Attachment { title: "p", url: t.clone(), is_image: true, thumb: t.clone() } }, mut cmds) }
+    for t in thumbs { update(mut s, .View { file: ergol.model.Attachment { title: "p", url: t.clone(), is_image: true, thumb: t.clone() } }, mut cmds) }
 }
 
 test "a label that reads as another address does not hide where the link goes" {
     for label in ["paypal.com", "paypal.com/login", "WWW.paypal.com", "https:/\u{2215}paypal.com"] {
-        let pieces = rocketchat.markup.pieces("[$label](https://evil.example/x)")
+        let pieces = ergol.markup.pieces("[$label](https://evil.example/x)")
         assert pieces.len() == 1
-        assert pieces[0].link == rocketchat.markup.Link.Page { url: "https://evil.example/x" }
+        assert pieces[0].link == ergol.markup.Link.Page { url: "https://evil.example/x" }
         assert pieces[0].text.contains("evil.example")
     }
 }
@@ -628,9 +628,9 @@ test "a click on an address opens the address that was typed, colons and all" {
 }
 
 test "code keeps its colons" {
-    let blocks = rocketchat.markup.blocks("`std::x::y` and\n```\na:+1:b\n```")
-    assert rocketchat.markup.words(g_pieces(blocks[0])) == "std::x::y and"
-    assert blocks[1] == rocketchat.markup.Block.Code { text: "a:+1:b" }
+    let blocks = ergol.markup.blocks("`std::x::y` and\n```\na:+1:b\n```")
+    assert ergol.markup.words(g_pieces(blocks[0])) == "std::x::y and"
+    assert blocks[1] == ergol.markup.Block.Code { text: "a:+1:b" }
 }
 
 // ---- secrets ----
@@ -644,10 +644,10 @@ test "the token is in no call, no notification and no form that is shown" {
     update(mut s, .Do { intent: .Search { room: "a", text: "t" } }, mut cmds)
     update(mut s, .Do { intent: .LoadOlder { room: "a" } }, mut cmds)
     s.active = false
-    tell(mut s, .Alert { alert: rocketchat.wire.Alert { room: "a", message: "m1", title: "t", text: "x" } })
-    for j in s.store.jobs { let c = rocketchat.rest.call(j); assert !"${c.endpoint} ${c.query} ${c.body}".contains("secret") }
+    tell(mut s, .Alert { alert: ergol.wire.Alert { room: "a", message: "m1", title: "t", text: "x" } })
+    for j in s.store.jobs { let c = ergol.rest.call(j); assert !"${c.endpoint} ${c.query} ${c.body}".contains("secret") }
     for e in s.errands { if e is .Notify { id, title, text } { assert !"$id $title $text".contains("secret") } }
-    assert !rocketchat.ddp.subscribe("secret-not", "s", "k").is_empty()
+    assert !ergol.ddp.subscribe("secret-not", "s", "k").is_empty()
     // After the server says no, the form holds the address and the id, and no token.
     tell(mut s, .SignedOut { why: "no" })
     assert s.form.dots().is_empty() && !"${s.form.server} ${s.form.user} ${s.form.trouble}".contains("secret")
@@ -669,13 +669,13 @@ test "the token field takes any typing without a trap, and shows only dots" (see
 }
 
 test "a server that asks for a break until the end of time gets a minute" {
-    let l = rocketchat.limits.Limits.new()
+    let l = ergol.limits.Limits.new()
     let now: u64 = 1_798_199_835_719
     l.note("e", 429, .Some(0), .Some(std.u64.MAX), now)
     assert l.wait("e", now) <= 61_000
     l.note("f", 200, .Some(0), .Some(0), now)
     assert l.wait("f", now) <= 61_000 && l.wait("f", std.u64.MAX) == 0
-    assert rocketchat.link.backoff(std.u64.MAX, std.u64.MAX) <= 30_000
+    assert ergol.link.backoff(std.u64.MAX, std.u64.MAX) <= 30_000
 }
 
 // ---- pictures: the bytes of a file that a colleague uploads ----
@@ -683,7 +683,7 @@ test "a server that asks for a break until the end of time gets a minute" {
 /// What files.blood does with the bytes of a picture.
 priv fn g_picture(bytes: Vec<u8>) -> u64 {
     let whole = image.decode(bytes, image.Caps { max_pixels: 50_000_000 }) catch { e => { assert !"$e".is_empty(); return 0 } }
-    let (w, h) = rocketchat.files.within(whole.w.to_u64(), whole.h.to_u64(), 960)
+    let (w, h) = ergol.files.within(whole.w.to_u64(), whole.h.to_u64(), 960)
     if w == whole.w.to_u64() && h == whole.h.to_u64() { return whole.pixels.len() }
     let small = image.resample(whole, w.to_u32(), h.to_u32(), .Box) catch { e => { assert !"$e".is_empty(); return 0 } }
     small.pixels.len()
@@ -724,7 +724,7 @@ test "a picture with broken bytes is refused or shown, never a trap" (seed: u64)
 }
 
 test "thousands of empty lines cost no more than one space" {
-    let s = g_room([rocketchat.model.Message { id: "odd", room: "a", author: rocketchat.model.Person { id: "bob", username: "bob", name: "Bob" }, text: "top${"\n".repeat(5_000)}end", at: 1_798_199_000_000 }])
+    let s = g_room([ergol.model.Message { id: "odd", room: "a", author: ergol.model.Person { id: "bob", username: "bob", name: "Bob" }, text: "top${"\n".repeat(5_000)}end", at: 1_798_199_000_000 }])
     let laid = show(s)
     laid.rest(mut s)
     provide { std.sys.Host } {

@@ -1,10 +1,10 @@
 /// The realtime link: one WebSocket that brings every change, and comes back by itself after a cut.
-namespace rocketchat.link
+namespace ergol.link
 
 pub enum Order {
-    Start { account: rocketchat.desk.Account }
+    Start { account: ergol.desk.Account }
     Stop
-    Do { order: rocketchat.store.Order }
+    Do { order: ergol.store.Order }
 }
 
 /// How often the thread looks at its orders between two frames.
@@ -27,29 +27,29 @@ pub fn backoff(tries: u64, chance: u64) -> u64 {
 }
 
 /// What one event of the server means. Events the client has no use for give nothing.
-pub fn news(stream: str, key: str, args: Vec<std.json.Value>, me: str) -> Vec<rocketchat.store.News> {
-    let out: Vec<rocketchat.store.News> = []
+pub fn news(stream: str, key: str, args: Vec<std.json.Value>, me: str) -> Vec<ergol.store.News> {
+    let out: Vec<ergol.store.News> = []
     if args.is_empty() { return out }
     let (room, topic) = parted(key)
     match stream {
-        "stream-room-messages" => if rocketchat.wire.message(args[0], me) is .Some(message) { out.push(.Message { message }) }
-        "stream-notify-user" => if topic == "notification" { if rocketchat.wire.alert(args[0]) is .Some(alert) { out.push(.Alert { alert }) } } else if args.len() > 1 {
+        "stream-room-messages" => if ergol.wire.message(args[0], me) is .Some(message) { out.push(.Message { message }) }
+        "stream-notify-user" => if topic == "notification" { if ergol.wire.alert(args[0]) is .Some(alert) { out.push(.Alert { alert }) } } else if args.len() > 1 {
             let gone = (args[0].as_str() ?? "") == "removed"
             if topic == "subscriptions-changed" {
-                if gone { out.push(.RoomGone { room: rocketchat.wire.text(args[1], "rid") }) }
-                else if rocketchat.wire.seat(args[1]) is .Some(seat) { out.push(.Seat { seat }) }
+                if gone { out.push(.RoomGone { room: ergol.wire.text(args[1], "rid") }) }
+                else if ergol.wire.seat(args[1]) is .Some(seat) { out.push(.Seat { seat }) }
             }
-            if topic == "rooms-changed" && !gone && rocketchat.wire.place(args[1]) is .Some(place) { out.push(.Place { place }) }
+            if topic == "rooms-changed" && !gone && ergol.wire.place(args[1]) is .Some(place) { out.push(.Place { place }) }
         }
         "stream-notify-room" => {
-            if topic == "deleteMessage" { out.push(.Removed { room: room.clone(), message: rocketchat.wire.text(args[0], "_id") }) }
+            if topic == "deleteMessage" { out.push(.Removed { room: room.clone(), message: ergol.wire.text(args[0], "_id") }) }
             if topic == "user-activity" && args.len() > 1 {
                 let on = false
                 for i in 0..args[1].len() { if args[1].at_view(i) is .Some(a) && (a.as_str() ?? "") == "user-typing" { on = true } }
                 out.push(.Typing { room, username: args[0].as_str() ?? "", on })
             }
         }
-        "stream-notify-logged" => if key == "user-status" && rocketchat.wire.status_change(args[0]) is .Some(p) { out.push(.Presences { people: [p] }) }
+        "stream-notify-logged" => if key == "user-status" && ergol.wire.status_change(args[0]) is .Some(p) { out.push(.Presences { people: [p] }) }
         _ => {}
     }
     out
@@ -67,30 +67,30 @@ priv fn parted(key: str) -> (str, str) {
 priv fn sentence(why: str) -> str { "${why[0..1].upper()}${why[1..why.len()]}." }
 
 /// How a session ended.
-priv enum End { Cut { why: str }, SignedOut, Stopped, Next { account: rocketchat.desk.Account }, Closed }
+priv enum End { Cut { why: str }, SignedOut, Stopped, Next { account: ergol.desk.Account }, Closed }
 
 priv fn soon(ms: u64) -> u64 needs { std.sys.Clock } { std.sys.Clock.now() + ms * 1_000_000 }
 
 priv const ROOM_TOPICS: [str; 2] = ["deleteMessage", "user-activity"]
 
 /// Sends one frame. Quitting does not wait for it.
-priv fn say(line: rocketchat.web.Line, frame: str, orders: std.sync.Channel<Order>, ms: u64 = SEND_MS) needs { rocketchat.web.Cocoa, objc.BlockSys } fails { rocketchat.web.Trouble } {
+priv fn say(line: ergol.web.Line, frame: str, orders: std.sync.Channel<Order>, ms: u64 = SEND_MS) needs { ergol.web.Cocoa, objc.BlockSys } fails { ergol.web.Trouble } {
     line.say(frame, ms) { !orders.is_closed() }?
 }
 
-priv fn follow(line: rocketchat.web.Line, watched: Vec<str>, wanted: Vec<str>, orders: std.sync.Channel<Order>) needs { rocketchat.web.Cocoa, objc.BlockSys } fails { rocketchat.web.Trouble } {
-    for room in watched { if !wanted.contains(room) { for t in ROOM_TOPICS { say(line, rocketchat.ddp.unsubscribe("$room/$t"), orders)? } } }
-    for room in wanted { if !watched.contains(room) { for t in ROOM_TOPICS { say(line, rocketchat.ddp.subscribe("$room/$t", "stream-notify-room", "$room/$t"), orders)? } } }
+priv fn follow(line: ergol.web.Line, watched: Vec<str>, wanted: Vec<str>, orders: std.sync.Channel<Order>) needs { ergol.web.Cocoa, objc.BlockSys } fails { ergol.web.Trouble } {
+    for room in watched { if !wanted.contains(room) { for t in ROOM_TOPICS { say(line, ergol.ddp.unsubscribe("$room/$t"), orders)? } } }
+    for room in wanted { if !watched.contains(room) { for t in ROOM_TOPICS { say(line, ergol.ddp.subscribe("$room/$t", "stream-notify-room", "$room/$t"), orders)? } } }
 }
 
 /// One connection, from the handshake to its end. `lived` tells whether it ever worked.
-priv fn talk(session: rocketchat.web.Obj, a: rocketchat.desk.Account, orders: std.sync.Channel<Order>, desk: rocketchat.desk.Desk, mut rooms: Vec<str>, mut lived: bool) -> End
-    needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc } fails { rocketchat.web.Trouble }
+priv fn talk(session: ergol.web.Obj, a: ergol.desk.Account, orders: std.sync.Channel<Order>, desk: ergol.desk.Desk, mut rooms: Vec<str>, mut lived: bool) -> End
+    needs { ergol.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc } fails { ergol.web.Trouble }
 {
     // http becomes ws, and https becomes wss.
-    let line = rocketchat.web.dial(session, "ws${a.server.strip_prefix("http") ?? ""}/websocket")?
-    defer rocketchat.web.Line.close(move line)
-    say(line, rocketchat.ddp.connect(), orders, HANDSHAKE_MS)?
+    let line = ergol.web.dial(session, "ws${a.server.strip_prefix("http") ?? ""}/websocket")?
+    defer ergol.web.Line.close(move line)
+    say(line, ergol.ddp.connect(), orders, HANDSHAKE_MS)?
     let me = a.user
     let streams = [("messages", "stream-room-messages", "__my_messages__"), ("seats", "stream-notify-user", "$me/subscriptions-changed"),
         ("places", "stream-notify-user", "$me/rooms-changed"), ("people", "stream-notify-logged", "user-status"), ("alerts", "stream-notify-user", "$me/notification")]
@@ -110,7 +110,7 @@ priv fn talk(session: rocketchat.web.Obj, a: rocketchat.desk.Account, orders: st
                 }
                 .Do { order: .Typing { room, username: who, on } } => if missing == 0 {
                     let what = if on { "[\"user-typing\"]" } else { "[]" }
-                    say(line, rocketchat.ddp.call("typing", "stream-notify-room", "[${std.json.encode("$room/user-activity")},${std.json.encode(who)},$what,{}]"), orders)?
+                    say(line, ergol.ddp.call("typing", "stream-notify-room", "[${std.json.encode("$room/user-activity")},${std.json.encode(who)},$what,{}]"), orders)?
                 }
             }
         }
@@ -118,7 +118,7 @@ priv fn talk(session: rocketchat.web.Obj, a: rocketchat.desk.Account, orders: st
         let now = std.sys.Clock.now()
         if missing > 0 && now - begun > HANDSHAKE_MS * 1_000_000 { return .Cut { why: "Le serveur ne termine pas la connexion." } }
         if now - last > DEAD_MS * 1_000_000 { return .Cut { why: "Le serveur ne dit plus rien." } }
-        if now - last > QUIET_MS * 1_000_000 && !asked { say(line, rocketchat.ddp.PING, orders)?; asked = true }
+        if now - last > QUIET_MS * 1_000_000 && !asked { say(line, ergol.ddp.PING, orders)?; asked = true }
         let frame = match line.hear(LOOK_MS) {
             .Text { text } => text
             .Nothing => continue
@@ -126,15 +126,15 @@ priv fn talk(session: rocketchat.web.Obj, a: rocketchat.desk.Account, orders: st
         }
         last = std.sys.Clock.now()
         asked = false
-        match rocketchat.ddp.parse(frame) {
-            .Ping => say(line, rocketchat.ddp.PONG, orders)?
-            .Connected => say(line, rocketchat.ddp.login("login", a.token), orders)?
+        match ergol.ddp.parse(frame) {
+            .Ping => say(line, ergol.ddp.PONG, orders)?
+            .Connected => say(line, ergol.ddp.login("login", a.token), orders)?
             .Refused => return .Cut { why: "Le serveur parle une autre version du protocole." }
             .Result { id, error, .. } => if id == "login" {
                 // 401 is for a token that no longer is, 403 for one that may no longer.
                 if error == "401" || error == "403" { return .SignedOut }
                 if !error.is_empty() { return .Cut { why: "Le serveur refuse la connexion pour l’instant." } }
-                for (id, stream, key) in streams { say(line, rocketchat.ddp.subscribe(id, stream, key), orders)? }
+                for (id, stream, key) in streams { say(line, ergol.ddp.subscribe(id, stream, key), orders)? }
             }
             .Ready { ids } => {
                 for (id, _, _) in streams { if ids.contains(id) { missing = missing.saturating_sub(1); if missing == 0 && !lived {
@@ -155,10 +155,10 @@ priv fn talk(session: rocketchat.web.Obj, a: rocketchat.desk.Account, orders: st
 }
 
 /// Keeps the link of one account at a time up until the channel closes.
-pub fn run(session: rocketchat.web.Obj, orders: std.sync.Channel<Order>, desk: rocketchat.desk.Desk)
-    needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc }
+pub fn run(session: ergol.web.Obj, orders: std.sync.Channel<Order>, desk: ergol.desk.Desk)
+    needs { ergol.web.Cocoa, objc.BlockSys, std.sys.Clock, std.os.Libc }
 {
-    let account: Option<rocketchat.desk.Account> = .None
+    let account: Option<ergol.desk.Account> = .None
     let rooms: Vec<str> = []
     let tries: u64 = 0
     loop {
@@ -170,7 +170,7 @@ pub fn run(session: rocketchat.web.Obj, orders: std.sync.Channel<Order>, desk: r
         desk.tell(a.number, .Connecting)
         let lived = false
         let begun = std.sys.Clock.now()
-        let end = talk(session, a, orders, desk, mut rooms, mut lived) catch { rocketchat.web.Trouble.Stopped if orders.is_closed() => .Closed, e => .Cut { why: sentence(e.why()) } }
+        let end = talk(session, a, orders, desk, mut rooms, mut lived) catch { ergol.web.Trouble.Stopped if orders.is_closed() => .Closed, e => .Cut { why: sentence(e.why()) } }
         if lived && std.sys.Clock.now() - begun > STEADY_MS * 1_000_000 { tries = 0 }
         let wait: u64 = 0
         match end {

@@ -1,16 +1,16 @@
 /// The list of conversations, on glass.
-namespace rocketchat.view
+namespace ergol.view
 
 /// How much of a last message is read for its line in the list, in bytes. More never fits.
 priv const LAST: u64 = 200
 
 /// Between two rows, so that the open one and the one under the pointer do not touch.
 priv const APART: f32 = 3.0
-priv const ROW: f32 = rocketchat.app.SIDE_ROW - APART
+priv const ROW: f32 = ergol.app.SIDE_ROW - APART
 /// The list of rooms, whose height tells how far it scrolls.
 pub fn side_id() -> ui.Id { ui.key("root").child("side").child("rooms").child("rows") }
 
-priv fn side(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan) {
+priv fn side(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look, p: Plan) {
     let rooms = s.listed()
     let sc = s.store.screen
     let inset = ui.Insets { left: GAP, top: GAP, right: p.size.w - GAP - p.side, bottom: GAP }
@@ -23,9 +23,9 @@ priv fn side(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
         v.stack("top", ui.Box { w: .Fill, h: .Fixed(42.0), pad: ui.Insets { left: EDGE, top: 0.0, right: EDGE, bottom: 8.0 } }) { mut v =>
             let st = v.style(ui.Style {
                 font: font(14.0), color: .Some(if s.filter.is_empty() { l.soft } else { l.ink }), caret_ink: .Some(l.accent_ink), bg: .Some(l.well), radius: ROUND, pad: ui.Insets { left: 37.0, top: 7.0, right: 38.0, bottom: 7.0 }
-                focus_for: v.scope_id().child(rocketchat.app.FILTER)
+                focus_for: v.scope_id().child(ergol.app.FILTER)
             })
-            v.field(rocketchat.app.FILTER, "Rechercher", s.filter, ui.FieldSpec { h: .Fixed(34.0), style: st, font: .Some(font(14.0)) }) { move text => .Filter { text } }
+            v.field(ergol.app.FILTER, "Rechercher", s.filter, ui.FieldSpec { h: .Fixed(34.0), style: st, font: .Some(font(14.0)) }) { move text => .Filter { text } }
             v.on_key(.Enter, ui.Mods {}, .FilterGo)
             v.on_key(.Escape, ui.Mods {}, .FilterShut)
             v.row("signs", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
@@ -65,7 +65,7 @@ priv fn side(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
 }
 
 /// A server that does not show has something new.
-priv fn other_news(s: rocketchat.app.State) -> bool {
+priv fn other_news(s: ergol.app.State) -> bool {
     for i in 0..s.tabs.len() { if i != s.tab && !s.tabs[i].badge.is_empty() { return true } }
     false
 }
@@ -74,20 +74,20 @@ priv fn other_news(s: rocketchat.app.State) -> bool {
 priv fn host(server: str) -> str { server.replace("https://", "").replace("http://", "") }
 
 /// What the last message of a room says, on one line.
-priv fn last_words(s: rocketchat.app.State, r: rocketchat.model.Room) -> str {
+priv fn last_words(s: ergol.app.State, r: ergol.model.Room) -> str {
     for t in s.store.screen.typing { if t.room == r.id { return "écrit…" } }
     if r.last_at == 0 { return "Aucun message" }
-    let said = if r.last_text.is_empty() { "Pièce jointe" } else { rocketchat.emoji.show(rocketchat.markup.flat(r.last_text[0..r.last_text.floor_char_boundary(std.num.min(r.last_text.len(), LAST))].clone())) }
+    let said = if r.last_text.is_empty() { "Pièce jointe" } else { ergol.emoji.show(ergol.markup.flat(r.last_text[0..r.last_text.floor_char_boundary(std.num.min(r.last_text.len(), LAST))].clone())) }
     if r.last_by.id.is_empty() { return said }
     if r.last_by.id == s.store.screen.me.id { return "Toi : $said" }
     if r.kind == .Direct { said } else { "${r.last_by.name.split(" ")[0]} : $said" }
 }
 
-priv fn room_row(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan, r: rocketchat.model.Room, top: bool) {
+priv fn room_row(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look, p: Plan, r: ergol.model.Room, top: bool) {
     let open = r.id == s.store.screen.room
     let fresh = !r.muted && (r.unread > 0 || r.mentions > 0 || r.alert)
     let writes = s.store.screen.typing.any { t => t.room == r.id }
-    let time = rocketchat.clock.short(r.last_at, s.now, s.zone_ms)
+    let time = ergol.clock.short(r.last_at, s.now, s.zone_ms)
     let label = "${r.name}${if r.unread > 0 { ", ${r.unread} non lus" } else { "" }}${if r.mentions > 0 { ", dont ${r.mentions} pour toi" } else { "" }}"
     let hit = v.style(ui.Style { font: font(0.0), radius: ROUND, focus_for: v.scope_id().child(r.id).child("hit"), bg: .Some(if open { l.sel } else { ui.Color.clear() }), hover_bg: .Some(if open { l.sel } else { l.hover }), pressed_bg: .Some(l.sel) })
     // Rows change places by gliding, but follow the wheel at once. One that comes from out of sight has no place

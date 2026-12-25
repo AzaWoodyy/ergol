@@ -1,5 +1,5 @@
 /// Which endpoints of the server need a break, and until when. The server allows some ten calls a minute for each one.
-namespace rocketchat.limits
+namespace ergol.limits
 
 /// A break never lasts longer: the server counts by the minute, and its clock may differ from ours.
 priv const MOST_MS: u64 = 60_000

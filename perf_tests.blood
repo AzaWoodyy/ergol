@@ -1,11 +1,11 @@
 /// How long the window's thread takes for what the person does most, in a large account: 300 rooms, 1000 messages in the
 /// open one. `blood bench` runs them. A frame has 8.3 ms on a 120 Hz screen.
-namespace rocketchat.app
+namespace ergol.app
 
 priv const ROOMS: u64 = 300
 priv const MANY: u64 = 1_000
 
-priv fn many(room: str, n: u64 = MANY) -> Vec<rocketchat.model.Message> {
+priv fn many(room: str, n: u64 = MANY) -> Vec<ergol.model.Message> {
     let texts = [
         "Salut, tu as vu la *nouvelle page* ? Le lien : https://example.com/page?id=12 et `du code` au milieu."
         "Oui"
@@ -14,12 +14,12 @@ priv fn many(room: str, n: u64 = MANY) -> Vec<rocketchat.model.Message> {
         "> cité\nréponse avec _italique_ et ~barré~"
         "```\nlet a = 1\nlet b = 2\n```"
     ]
-    let all: Vec<rocketchat.model.Message> = []
+    let all: Vec<ergol.model.Message> = []
     for i in 0..n {
         let m = msg("$room-$i", 1_000 + i.to_i64() * 60_000, if i % 3 == 0 { "alice" } else if i % 3 == 1 { "bob" } else { "chloe" })
         m.room = room.clone()
         m.text = texts[i % texts.len()].clone()
-        if i % 10 == 0 { m.reactions.push(rocketchat.model.Reaction { emoji: ":tada:", usernames: ["bob"] }) }
+        if i % 10 == 0 { m.reactions.push(ergol.model.Reaction { emoji: ":tada:", usernames: ["bob"] }) }
         all.push(m)
     }
     all
@@ -29,8 +29,8 @@ priv fn many(room: str, n: u64 = MANY) -> Vec<rocketchat.model.Message> {
 priv fn large() -> (State, Bench) {
     let s = ready()
     for i in 0..ROOMS {
-        tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "r$i", kind: if i % 3 == 0 { .Private } else { .Channel }, name: "salon-$i" } })
-        tell(mut s, .Place { place: rocketchat.wire.Place { room: "r$i", last_at: 1_000 + i.to_i64(), last_text: "Le dernier *mot* du salon $i, un peu long pour sa ligne" } })
+        tell(mut s, .Seat { seat: ergol.wire.Seat { room: "r$i", kind: if i % 3 == 0 { .Private } else { .Channel }, name: "salon-$i" } })
+        tell(mut s, .Place { place: ergol.wire.Place { room: "r$i", last_at: 1_000 + i.to_i64(), last_text: "Le dernier *mot* du salon $i, un peu long pour sa ligne" } })
     }
     let cmds = ui.Cmds.new<Msg>()
     for room in ["b", "a"] {
@@ -66,7 +66,7 @@ pub fn bench_type(mut b: std.perf.Bencher) -> u64 {
     let n: u64 = 0
     while b.step() {
         update(mut s, .Edit { thread: false, step: .Type { text: if n % 60 == 59 { "\n" } else { "e" } }, top: 0 }, mut ui.Cmds.new<Msg>())
-        if n % 300 == 299 { s.draft = rocketchat.editor.Editor.new() }
+        if n % 300 == 299 { s.draft = ergol.editor.Editor.new() }
         w.frame(s)
         n += 1
     }
@@ -112,7 +112,7 @@ pub fn bench_tick(mut b: std.perf.Bencher) -> u64 {
 /// What the main loop does besides the frame, at each event.
 pub fn bench_loop(mut b: std.perf.Bencher) -> u64 {
     let (s, w) = large()
-    let h = rocketchat.hub.Hub.new("t")
+    let h = ergol.hub.Hub.new("t")
     h.servers[0] = s
     let n: u64 = 0
     while b.step() {
@@ -130,7 +130,7 @@ pub fn bench_mouse(mut b: std.perf.Bencher) -> u64 {
     let (s, w) = large()
     let n: u64 = 0
     while b.step() {
-        w.scene.input_with(mut s, .Move { x: 600.0 + (n % 300).to_f32(), y: 300.0 + (n % 200).to_f32() }, rocketchat.view.draw, on)
+        w.scene.input_with(mut s, .Move { x: 600.0 + (n % 300).to_f32(), y: 300.0 + (n % 200).to_f32() }, ergol.view.draw, on)
         n += 1
     }
     n
@@ -143,15 +143,15 @@ priv const HUGE_PEOPLE: u64 = 5_000
 priv const HUGE_KEPT: u64 = 20
 priv const HUGE_EACH: u64 = 500
 
-priv fn seat_of(i: u64) -> rocketchat.wire.Seat { rocketchat.wire.Seat { room: "r$i", kind: if i % 3 == 0 { .Private } else if i % 3 == 1 { .Direct } else { .Channel }, name: "salon-$i", unread: i % 4 } }
+priv fn seat_of(i: u64) -> ergol.wire.Seat { ergol.wire.Seat { room: "r$i", kind: if i % 3 == 0 { .Private } else if i % 3 == 1 { .Direct } else { .Channel }, name: "salon-$i", unread: i % 4 } }
 
-priv fn place_of(i: u64, at: i64) -> rocketchat.wire.Place {
-    rocketchat.wire.Place { room: "r$i", members: ["alice", "u${i % HUGE_PEOPLE}"], last_at: at, last_text: "Le dernier *mot* du salon $i, un peu long pour sa ligne", last_by: rocketchat.model.Person { id: "u$i", username: "u$i", name: "Personne $i" } }
+priv fn place_of(i: u64, at: i64) -> ergol.wire.Place {
+    ergol.wire.Place { room: "r$i", members: ["alice", "u${i % HUGE_PEOPLE}"], last_at: at, last_text: "Le dernier *mot* du salon $i, un peu long pour sa ligne", last_by: ergol.model.Person { id: "u$i", username: "u$i", name: "Personne $i" } }
 }
 
-priv fn all_rooms() -> rocketchat.store.News {
-    let seats: Vec<rocketchat.wire.Seat> = [rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha" }, rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta" }]
-    let places: Vec<rocketchat.wire.Place> = []
+priv fn all_rooms() -> ergol.store.News {
+    let seats: Vec<ergol.wire.Seat> = [ergol.wire.Seat { room: "a", kind: .Channel, name: "alpha" }, ergol.wire.Seat { room: "b", kind: .Channel, name: "beta" }]
+    let places: Vec<ergol.wire.Place> = []
     for i in 0..HUGE_ROOMS { seats.push(seat_of(i)); places.push(place_of(i, 1_000 + i.to_i64())) }
     .Rooms { seats, places }
 }
@@ -159,8 +159,8 @@ priv fn all_rooms() -> rocketchat.store.News {
 priv fn huge() -> (State, Bench) {
     let s = ready()
     tell(mut s, all_rooms())
-    let people: Vec<rocketchat.model.Person> = []
-    for i in 0..HUGE_PEOPLE { people.push(rocketchat.model.Person { id: "u$i", username: "u$i", name: "Personne $i", presence: if i % 2 == 0 { .Online } else { .Away } }) }
+    let people: Vec<ergol.model.Person> = []
+    for i in 0..HUGE_PEOPLE { people.push(ergol.model.Person { id: "u$i", username: "u$i", name: "Personne $i", presence: if i % 2 == 0 { .Online } else { .Away } }) }
     tell(mut s, .Presences { people })
     let b = show(s)
     let cmds = ui.Cmds.new<Msg>()
@@ -200,7 +200,7 @@ pub fn bench_huge_presence(mut b: std.perf.Bencher) -> u64 {
     let n: u64 = 0
     while b.step() {
         let i = n % HUGE_PEOPLE
-        tell(mut s, .Presences { people: [rocketchat.model.Person { id: "u$i", username: "u$i", name: "Personne $i", presence: if n % 2 == 0 { .Busy } else { .Online } }] })
+        tell(mut s, .Presences { people: [ergol.model.Person { id: "u$i", username: "u$i", name: "Personne $i", presence: if n % 2 == 0 { .Busy } else { .Online } }] })
         n += 1
     }
     s.store.screen.rooms.len()
@@ -228,9 +228,9 @@ pub fn bench_huge_open(mut b: std.perf.Bencher) -> u64 {
 /// A page of older messages comes above the thousand.
 pub fn bench_huge_older(mut b: std.perf.Bencher) -> u64 {
     let (s, _) = huge()
-    let page: Vec<rocketchat.model.Message> = []
+    let page: Vec<ergol.model.Message> = []
     for i in 0..50 { let m = msg("old$i", i.to_i64()); page.push(m) }
-    let told = rocketchat.desk.Told { number: SLOTS, news: .Page { room: "a", messages: page, more: true } }
+    let told = ergol.desk.Told { number: SLOTS, news: .Page { room: "a", messages: page, more: true } }
     while b.step() { s.receive(told) }
     s.store.screen.timeline.messages.len()
 }
@@ -239,9 +239,9 @@ pub fn bench_huge_older(mut b: std.perf.Bencher) -> u64 {
 pub fn bench_deep_older(mut b: std.perf.Bencher) -> u64 {
     let s = ready()
     tell(mut s, .Page { room: "a", messages: many("a", 5_000), more: true })
-    let page: Vec<rocketchat.model.Message> = []
+    let page: Vec<ergol.model.Message> = []
     for i in 0..50 { let m = msg("old$i", i.to_i64()); page.push(m) }
-    let told = rocketchat.desk.Told { number: SLOTS, news: .Page { room: "a", messages: page, more: true } }
+    let told = ergol.desk.Told { number: SLOTS, news: .Page { room: "a", messages: page, more: true } }
     while b.step() { s.receive(told) }
     s.store.screen.timeline.messages.len()
 }
@@ -293,7 +293,7 @@ pub fn bench_deep_type(mut b: std.perf.Bencher) -> u64 {
     let n: u64 = 0
     while b.step() {
         update(mut s, .Edit { thread: false, step: .Type { text: if n % 60 == 59 { "\n" } else { "e" } }, top: 0 }, mut ui.Cmds.new<Msg>())
-        if n % 300 == 299 { s.draft = rocketchat.editor.Editor.new() }
+        if n % 300 == 299 { s.draft = ergol.editor.Editor.new() }
         w.frame(s)
         s.store.jobs = []
         s.store.orders = []
@@ -305,7 +305,7 @@ pub fn bench_deep_type(mut b: std.perf.Bencher) -> u64 {
 /// The list of rooms comes again, as after each cut of the link.
 pub fn bench_huge_rooms(mut b: std.perf.Bencher) -> u64 {
     let (s, _) = huge()
-    let told = rocketchat.desk.Told { number: SLOTS, news: all_rooms() }
+    let told = ergol.desk.Told { number: SLOTS, news: all_rooms() }
     while b.step() { s.receive(told) }
     s.store.screen.rooms.len()
 }
@@ -354,7 +354,7 @@ pub fn bench_huge_send(mut b: std.perf.Bencher) -> u64 {
 
 pub fn bench_huge_loop(mut b: std.perf.Bencher) -> u64 {
     let (s, w) = huge()
-    let h = rocketchat.hub.Hub.new("t")
+    let h = ergol.hub.Hub.new("t")
     h.servers[0] = s
     let n: u64 = 0
     while b.step() {
@@ -414,7 +414,7 @@ pub fn bench_read_event(mut b: std.perf.Bencher) -> u64 {
     let frame = "{\"msg\":\"changed\",\"collection\":\"stream-room-messages\",\"id\":\"id\",\"fields\":{\"eventName\":\"__my_messages__\",\"args\":[${message_json("m1", "{\"$$date\":1766656800000}")},{\"roomParticipant\":true,\"roomType\":\"c\",\"roomName\":\"general\"}]}}"
     let n: u64 = 0
     while b.step() {
-        if rocketchat.ddp.parse(frame) is .Event { stream, key, args } { n += rocketchat.link.news(stream, key, args, "alice").len() }
+        if ergol.ddp.parse(frame) is .Event { stream, key, args } { n += ergol.link.news(stream, key, args, "alice").len() }
     }
     assert n > 0
     frame.len()
@@ -428,7 +428,7 @@ pub fn bench_read_page(mut b: std.perf.Bencher) -> u64 {
     let n: u64 = 0
     while b.step() {
         let v = std.json.Value.parse(body) catch { std.json.Bad { .. } => std.json.Value.Null }
-        for news in rocketchat.rest.news(.Page { room: "GENERAL", kind: .Channel, before: 0 }, v, std.json.Value.Null, "alice") { if news is .Page { messages, .. } { n += messages.len() } }
+        for news in ergol.rest.news(.Page { room: "GENERAL", kind: .Channel, before: 0 }, v, std.json.Value.Null, "alice") { if news is .Page { messages, .. } { n += messages.len() } }
     }
     assert n > 0
     body.len()
@@ -449,15 +449,15 @@ pub fn bench_read_rooms(mut b: std.perf.Bencher) -> u64 {
     while b.step() {
         let v = std.json.Value.parse(seats) catch { std.json.Bad { .. } => std.json.Value.Null }
         let more = std.json.Value.parse(places) catch { std.json.Bad { .. } => std.json.Value.Null }
-        for news in rocketchat.rest.news(.Rooms, v, more, "alice") { if news is .Rooms { seats: got, places: also } { n += got.len() + also.len() } }
+        for news in ergol.rest.news(.Rooms, v, more, "alice") { if news is .Rooms { seats: got, places: also } { n += got.len() + also.len() } }
     }
     assert n > 0
     seats.len() + places.len()
 }
 
 /// Frames of the large account while the wheel turns, for `blood profile`: call it from the `main` of a file of yours,
-/// `namespace rocketchat.perf  pub fn main() -> u8 { if rocketchat.app.spin(20_000) > 0 { 0 } else { 1 } }`, and run
-/// `blood profile rocketchat.perf.main --sample --folded FILE`.
+/// `namespace ergol.perf  pub fn main() -> u8 { if ergol.app.spin(20_000) > 0 { 0 } else { 1 } }`, and run
+/// `blood profile ergol.perf.main --sample --folded FILE`.
 pub fn spin(turns: u64) -> u64 {
     let (s, w) = large()
     for n in 0..turns {

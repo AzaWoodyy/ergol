@@ -1,9 +1,9 @@
-namespace rocketchat.hub
+namespace ergol.hub
 
 priv const A: str = "https://a.example"
 priv const B: str = "https://b.example"
 
-priv fn sign_in(server: str) -> rocketchat.keychain.SignIn { rocketchat.keychain.SignIn { server: server.clone(), user: "me", token: "t" } }
+priv fn sign_in(server: str) -> ergol.keychain.SignIn { ergol.keychain.SignIn { server: server.clone(), user: "me", token: "t" } }
 
 /// The person is signed in to two servers, with one room in each, and the first one shows.
 priv fn two() -> Hub {
@@ -11,15 +11,15 @@ priv fn two() -> Hub {
     h.resume([sign_in(A), sign_in(B)], false)
     for i in 0..2 {
         let number = if h.servers[i].account is .Some(a) { a.number } else { 0 }
-        h.receive(rocketchat.desk.Told { number, news: .Me { person: rocketchat.model.Person { id: "me", username: "me", name: "Me" } } })
-        h.receive(rocketchat.desk.Told { number, news: .Rooms { seats: [rocketchat.wire.Seat { room: "r", kind: .Channel, name: "r", unread: i + 1 }], places: [] } })
+        h.receive(ergol.desk.Told { number, news: .Me { person: ergol.model.Person { id: "me", username: "me", name: "Me" } } })
+        h.receive(ergol.desk.Told { number, news: .Rooms { seats: [ergol.wire.Seat { room: "r", kind: .Channel, name: "r", unread: i + 1 }], places: [] } })
     }
     let _ = h.errands()
     h
 }
 
-priv fn press(mut h: Hub, move msg: rocketchat.app.Msg) {
-    let cmds = ui.Cmds.new<rocketchat.app.Msg>()
+priv fn press(mut h: Hub, move msg: ergol.app.Msg) {
+    let cmds = ui.Cmds.new<ergol.app.Msg>()
     h.update(msg, mut cmds)
 }
 
@@ -45,7 +45,7 @@ test "a new server keeps the theme, and the keyboard goes where the person write
     h.look(5, true)
     press(mut h, .AddServer)
     assert h.at == 2 && !h.servers[2].dark && !h.servers[0].dark
-    let cmds = ui.Cmds.new<rocketchat.app.Msg>()
+    let cmds = ui.Cmds.new<ergol.app.Msg>()
     h.update(.Server { index: 1 }, mut cmds)
     assert cmds.len() == 1
 }
@@ -79,7 +79,7 @@ test "a server that takes the place of another does not hear its late answers" {
     for _ in 0..2 { press(mut h, .DropServer); press(mut h, .AddServer) }
     assert h.servers[1].slot == 0
     h.servers[1].enter(sign_in("https://c.example"), false)
-    h.receive(rocketchat.desk.Told { number: old, news: .Me { person: rocketchat.model.Person { id: "x", username: "x", name: "X" } } })
+    h.receive(ergol.desk.Told { number: old, news: .Me { person: ergol.model.Person { id: "x", username: "x", name: "X" } } })
     assert !h.servers[1].signed_in
 }
 
@@ -103,7 +103,7 @@ test "a second form is not opened, the same account not twice, and a form can be
 test "a keychain that answers late loses none of its sign-ins" {
     let h = Hub.new("t")
     h.unread = true
-    let new = rocketchat.keychain.SignIn { server: A, user: "me", token: "new" }
+    let new = ergol.keychain.SignIn { server: A, user: "me", token: "new" }
     h.keep(new)
     h.recall([sign_in(A), sign_in(B)])
     assert h.saved == [new.clone(), sign_in(B)] && !h.unread
@@ -114,7 +114,7 @@ test "a run for a test leaves the keychain alone, whatever is signed in to later
     h.resume([sign_in(A)], true)
     assert !h.keep(sign_in(B)) && !h.forget(B, "me")
     let own = two()
-    assert !own.keep(sign_in(A)) && own.keep(rocketchat.keychain.SignIn { server: A, user: "you", token: "t" })
+    assert !own.keep(sign_in(A)) && own.keep(ergol.keychain.SignIn { server: A, user: "you", token: "t" })
     assert own.forget(A, "you") && own.saved.len() == 2
 }
 
@@ -124,13 +124,13 @@ test "a server in the back has its clock, and leaves the focus alone" {
     press(mut h, .Do { intent: .OpenRoom { room: "r" } })
     press(mut h, .Server { index: 0 })
     let number = if h.servers[1].account is .Some(a) { a.number } else { 0 }
-    h.receive(rocketchat.desk.Told { number, news: .Typing { room: "r", username: "bob", on: true } })
+    h.receive(ergol.desk.Told { number, news: .Typing { room: "r", username: "bob", on: true } })
     assert !h.servers[1].store.screen.typing.is_empty()
-    let cmds = ui.Cmds.new<rocketchat.app.Msg>()
+    let cmds = ui.Cmds.new<ergol.app.Msg>()
     h.look(60_000, true)
     h.update(.Tick, mut cmds)
     assert h.servers[1].store.screen.typing.is_empty()
-    h.receive(rocketchat.desk.Told { number, news: .RoomGone { room: "r" } })
+    h.receive(ergol.desk.Told { number, news: .RoomGone { room: "r" } })
     h.update(.Tick, mut cmds)
     assert cmds.is_empty()
     press(mut h, .Server { index: 1 })
@@ -168,14 +168,14 @@ test "a second Enter while a sign-in is on its way says nothing" {
 test "a server that ends the sign-in gets a form with other threads" {
     let h = two()
     let number = if h.servers[1].account is .Some(a) { a.number } else { 0 }
-    h.receive(rocketchat.desk.Told { number, news: .SignedOut { why: "over" } })
+    h.receive(ergol.desk.Told { number, news: .SignedOut { why: "over" } })
     assert h.servers.len() == 2 && h.servers[1].slot == 2 && h.servers[1].form.trouble == "over"
     assert h.errands().any { e => e.0 == 1 && e.1 is .Forget { .. } }
 }
 
 test "what closes a panel waits for one frame, or for whatever comes first" {
     let h = two()
-    let cmds = ui.Cmds.new<rocketchat.app.Msg>()
+    let cmds = ui.Cmds.new<ergol.app.Msg>()
     h.hear(.Open { menu: .Account }, mut cmds)
     assert !h.holds() && h.servers[h.at].menu is .Account
     h.hear(.Escape, mut cmds)
@@ -191,7 +191,7 @@ test "what closes a panel waits for one frame, or for whatever comes first" {
 
 test "a notification that is clicked while a panel closes leaves nothing behind" {
     let h = two()
-    let cmds = ui.Cmds.new<rocketchat.app.Msg>()
+    let cmds = ui.Cmds.new<ergol.app.Msg>()
     h.hear(.Open { menu: .Account }, mut cmds)
     h.hear(.Escape, mut cmds)
     h.go_to("r t1 m1 $B me")
@@ -202,7 +202,7 @@ test "a notification that is clicked while a panel closes leaves nothing behind"
 
 test "Escape ends nothing else when its panel went meanwhile" {
     let h = two()
-    let cmds = ui.Cmds.new<rocketchat.app.Msg>()
+    let cmds = ui.Cmds.new<ergol.app.Msg>()
     h.hear(.Do { intent: .OpenRoom { room: "r" } }, mut cmds)
     h.hear(.Open { menu: .Account }, mut cmds)
     h.hear(.Escape, mut cmds)
@@ -214,16 +214,16 @@ test "Escape ends nothing else when its panel went meanwhile" {
 
 test "a change that waited for a thread to close starts, also when the thread went meanwhile" {
     let h = two()
-    let cmds = ui.Cmds.new<rocketchat.app.Msg>()
+    let cmds = ui.Cmds.new<ergol.app.Msg>()
     let number = if h.servers[h.at].account is .Some(a) { a.number } else { 0 }
     h.hear(.Do { intent: .OpenRoom { room: "r" } }, mut cmds)
-    let m = rocketchat.model.Message { id: "m1", room: "r", author: rocketchat.model.Person { id: "me", username: "me", name: "Me" }, text: "mine", at: 1_000 }
-    h.receive(rocketchat.desk.Told { number, news: .Page { room: "r", messages: [m], more: false } })
+    let m = ergol.model.Message { id: "m1", room: "r", author: ergol.model.Person { id: "me", username: "me", name: "Me" }, text: "mine", at: 1_000 }
+    h.receive(ergol.desk.Told { number, news: .Page { room: "r", messages: [m], more: false } })
     h.hear(.Do { intent: .OpenThread { room: "r", message: "m1" } }, mut cmds)
     let _ = h.servers[h.at].settle_width(1000.0)
     h.hear(.StartEdit { message: "m1" }, mut cmds)
     assert h.holds()
-    rocketchat.app.update(mut h.servers[h.at], .Do { intent: .CloseThread }, mut cmds)
+    ergol.app.update(mut h.servers[h.at], .Do { intent: .CloseThread }, mut cmds)
     h.hear(.Drain, mut cmds)
     assert h.servers[h.at].draft.text == "mine"
 }

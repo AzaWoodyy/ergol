@@ -1,4 +1,4 @@
-namespace rocketchat.files
+namespace ergol.files
 
 test "the token goes only to where the server keeps its files" {
     assert is_file("/file-upload/6b2e/capture%20%C3%A9.png") && is_file("/ufs/GridFS:Uploads/1/a.png")

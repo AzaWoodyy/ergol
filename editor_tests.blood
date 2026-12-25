@@ -1,4 +1,4 @@
-namespace rocketchat.editor
+namespace ergol.editor
 
 priv fn with(text: str) -> Editor {
     let e = Editor {}

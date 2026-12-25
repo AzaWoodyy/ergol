@@ -1,7 +1,7 @@
 /// The connection: cuts, sign-ins that end, and several servers.
-namespace rocketchat.app
+namespace ergol.app
 
-priv fn alice() -> rocketchat.model.Person { rocketchat.model.Person { id: "alice", username: "alice", name: "Alice" } }
+priv fn alice() -> ergol.model.Person { ergol.model.Person { id: "alice", username: "alice", name: "Alice" } }
 
 priv fn caught_since(s: State) -> i64 {
     for j in s.store.jobs { if j is .Sync { since, .. } { return since } }
@@ -53,7 +53,7 @@ test "a page loaded while the link was silently dead hides what others wrote in 
 // stays up: the list says « Chargement… » until the app is quit.
 test "a list of rooms that failed to load is asked for again" {
     let s = State.new("t")
-    assert s.resume(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, true)
+    assert s.resume(ergol.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, true)
     tell(mut s, .Live)
     tell(mut s, .Me { person: alice() })
     s.store.jobs = []
@@ -65,7 +65,7 @@ test "a list of rooms that failed to load is asked for again" {
         s.now = i.to_i64() * 1_000
         update(mut s, .Tick, mut cmds)
         s.look_around()
-        if s.store.jobs.contains(rocketchat.store.Job.Rooms) { asked = true }
+        if s.store.jobs.contains(ergol.store.Job.Rooms) { asked = true }
     }
     assert asked
     tell(mut s, .Rooms { seats: [], places: [] })
@@ -80,11 +80,11 @@ test "a draft survives a session that the server ended" {
     update(mut s, .Edit { thread: false, step: .Type { text: "half a thought" }, top: 0 }, mut cmds)
     tell(mut s, .SignedOut { why: "Le serveur n’accepte plus cette connexion." })
     assert s.account.is_none()
-    s.enter(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "new" }, true)
+    s.enter(ergol.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "new" }, true)
     let number = if s.account is .Some(a) { a.number } else { 0 }
-    s.receive(rocketchat.desk.Told { number, news: .Live })
-    s.receive(rocketchat.desk.Told { number, news: .Me { person: alice() } })
-    s.receive(rocketchat.desk.Told { number, news: .Rooms { seats: [rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha" }], places: [] } })
+    s.receive(ergol.desk.Told { number, news: .Live })
+    s.receive(ergol.desk.Told { number, news: .Me { person: alice() } })
+    s.receive(ergol.desk.Told { number, news: .Rooms { seats: [ergol.wire.Seat { room: "a", kind: .Channel, name: "alpha" }], places: [] } })
     update(mut s, .Do { intent: .OpenRoom { room: "a" } }, mut cmds)
     assert s.draft.text == "half a thought"
 }
@@ -105,14 +105,14 @@ test "a sign-in that the network refused keeps the token that was typed" {
 }
 
 test "a server in the back that ended the session still says which one it was" {
-    let h = rocketchat.hub.Hub.new("t")
-    h.resume([rocketchat.keychain.SignIn { server: "https://a.example", user: "me", token: "t" }, rocketchat.keychain.SignIn { server: "https://b.example", user: "me", token: "t" }], true)
+    let h = ergol.hub.Hub.new("t")
+    h.resume([ergol.keychain.SignIn { server: "https://a.example", user: "me", token: "t" }, ergol.keychain.SignIn { server: "https://b.example", user: "me", token: "t" }], true)
     for i in 0..2 {
         let number = if h.servers[i].account is .Some(a) { a.number } else { 0 }
-        h.receive(rocketchat.desk.Told { number, news: .Me { person: rocketchat.model.Person { id: "me", username: "me", name: "Me" } } })
+        h.receive(ergol.desk.Told { number, news: .Me { person: ergol.model.Person { id: "me", username: "me", name: "Me" } } })
     }
     let number = if h.servers[1].account is .Some(a) { a.number } else { 0 }
-    h.receive(rocketchat.desk.Told { number, news: .SignedOut { why: "Le serveur n’accepte plus cette connexion." } })
+    h.receive(ergol.desk.Told { number, news: .SignedOut { why: "Le serveur n’accepte plus cette connexion." } })
     h.look(5, true)
     let tab = h.servers[0].tabs[1].clone()
     assert h.at == 0

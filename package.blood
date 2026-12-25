@@ -1,9 +1,9 @@
 /// An unofficial native desktop client for Rocket.Chat servers.
 Package {
-    name: "rocketchat"
+    name: "ergol"
     version: "0.1.0"
     toolchain: "0.0.23"
-    entry: "rocketchat.main"
+    entry: "ergol.main"
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
@@ -13,7 +13,7 @@ Package {
     ]
     ffi: Ffi {
         symbols: [
-            "pipe", "@indirect", "_Block_copy", "_Block_release", "objc_*", "dispatch_semaphore_*", "dispatch_time", "sel_registerName", "class_addMethod", "rocketchat_*"
+            "pipe", "@indirect", "_Block_copy", "_Block_release", "objc_*", "dispatch_semaphore_*", "dispatch_time", "sel_registerName", "class_addMethod", "ergol_*"
             "NSURLSessionConfiguration", "NSURLSession", "NSMutableURLRequest", "NSURLSessionWebSocketMessage", "NSMutableDictionary", "NSString", "NSData", "NSURL", "NSObject"
             "new", "alloc", "initWithBytes:length:encoding:", "dataUsingEncoding:", "dataWithBytes:length:", "length", "getBytes:length:", "setValue:forKey:", "objectForKey:", "code"
             "ephemeralSessionConfiguration", "setHTTPShouldSetCookies:", "setHTTPCookieAcceptPolicy:", "setURLCache:", "setURLCredentialStorage:", "sessionWithConfiguration:delegate:delegateQueue:"

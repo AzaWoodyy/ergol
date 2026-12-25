@@ -1,4 +1,4 @@
-namespace rocketchat.markup
+namespace ergol.markup
 
 /// The pieces in one line: `b`, `i`, `s` and `c` for the marks, then the text.
 priv fn shown(line: str) -> str {
@@ -77,7 +77,7 @@ test "a long quote is cut" {
 }
 
 test "a colon that starts no known name stays, and the next one may start it" {
-    assert rocketchat.emoji.show("a : b :tada: c::fire: 12:30:thumbsup:") == "a : b 🎉 c:🔥 12:30👍"
-    assert rocketchat.emoji.show(":nope:tada:") == ":nope🎉"
-    assert rocketchat.emoji.show(":tada") == ":tada" && rocketchat.emoji.show("::") == "::" && rocketchat.emoji.show("é:") == "é:"
+    assert ergol.emoji.show("a : b :tada: c::fire: 12:30:thumbsup:") == "a : b 🎉 c:🔥 12:30👍"
+    assert ergol.emoji.show(":nope:tada:") == ":nope🎉"
+    assert ergol.emoji.show(":tada") == ":tada" && ergol.emoji.show("::") == "::" && ergol.emoji.show("é:") == "é:"
 }

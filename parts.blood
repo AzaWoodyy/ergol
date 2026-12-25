@@ -1,5 +1,5 @@
 /// The small parts the window is made of, and where things stand in it.
-namespace rocketchat.view
+namespace ergol.view
 
 pub const GAP: f32 = 6.0
 /// The corners of a window on macOS 27.
@@ -55,14 +55,14 @@ pub fn plan(size: ui.Size, open: f32) -> Plan {
 }
 
 pub fn font(size: f32, face: u8 = ui.FACE_REGULAR) -> ui.Font { ui.Font.sized(size, face) }
-pub fn ink(mut v: ui.View<rocketchat.app.Msg>, size: f32, face: u8, color: ui.Color) -> ui.StyleId { v.style(ui.Style { font: font(size, face), color: .Some(color) }) }
-pub fn fill(mut v: ui.View<rocketchat.app.Msg>, color: ui.Color, radius: f32 = 0.0) -> ui.StyleId { v.style(ui.Style { bg: .Some(color), radius }) }
+pub fn ink(mut v: ui.View<ergol.app.Msg>, size: f32, face: u8, color: ui.Color) -> ui.StyleId { v.style(ui.Style { font: font(size, face), color: .Some(color) }) }
+pub fn fill(mut v: ui.View<ergol.app.Msg>, color: ui.Color, radius: f32 = 0.0) -> ui.StyleId { v.style(ui.Style { bg: .Some(color), radius }) }
 
 /// No line of the window holds more bytes than this.
 priv const ONE_LINE: u64 = 1_500
 
 /// `text` on one line, cut to `width` with an ellipsis.
-pub fn fit(mut v: ui.View<rocketchat.app.Msg>, text: str, width: f32, f: ui.Font) -> str {
+pub fn fit(mut v: ui.View<ergol.app.Msg>, text: str, width: f32, f: ui.Font) -> str {
     let flat = text[0..text.floor_char_boundary(std.num.min(text.len(), ONE_LINE))].clone().replace("\n", " ")
     if flat.len() == text.len() && v.measure_text(flat, f) <= width { return flat }
     let (lo, hi): (u64, u64) = (0, flat.len())
@@ -74,15 +74,15 @@ pub fn fit(mut v: ui.View<rocketchat.app.Msg>, text: str, width: f32, f: ui.Font
     "${flat[0..flat.floor_char_boundary(lo)].trim()}…"
 }
 
-pub fn line(mut v: ui.View<rocketchat.app.Msg>, key: str, text: str, width: f32, size: f32, face: u8, color: ui.Color) {
+pub fn line(mut v: ui.View<ergol.app.Msg>, key: str, text: str, width: f32, size: f32, face: u8, color: ui.Color) {
     let shown = fit(mut v, text, width, font(size, face))
     v.text(key, shown, ink(mut v, size, face, color))
 }
 
-pub fn wide(mut v: ui.View<rocketchat.app.Msg>, text: str, size: f32, face: u8) -> f32 { std.f32.ceil(v.measure_text(text, font(size, face))) }
+pub fn wide(mut v: ui.View<ergol.app.Msg>, text: str, size: f32, face: u8) -> f32 { std.f32.ceil(v.measure_text(text, font(size, face))) }
 
 /// Frosted glass. It lies above the conversation, which shows through, and lets the pointer pass where nothing answers.
-pub fn glass(mut v: ui.View<rocketchat.app.Msg>, l: Look, radius: f32, solid: bool = false) -> ui.StyleId {
+pub fn glass(mut v: ui.View<ergol.app.Msg>, l: Look, radius: f32, solid: bool = false) -> ui.StyleId {
     v.style(ui.Style {
         overlay: true, blocks_input: false, frost: 1.0, radius, bg: .Some(if solid { l.menu } else { l.glass }), border_w: 1.0, border: .Some(if solid { l.line } else { l.edge })
         shadow_blur: if solid { 34.0 } else { 22.0 }, shadow_dy: if solid { 12.0 } else { 6.0 }, shadow_alpha: if l.dark { 0.4 } else { 0.14 }
@@ -91,16 +91,16 @@ pub fn glass(mut v: ui.View<rocketchat.app.Msg>, l: Look, radius: f32, solid: bo
 /// Lies over the window like [[over]], and comes and goes softly from `dy` away. It works only on the outermost node that
 /// is new in a frame: below another new one, nothing fades. What goes out of a node that `leaves` fades too, so a panel
 /// whose lines change says so only in its last frame, see [[app.State.parting]].
-pub fn arriving(mut v: ui.View<rocketchat.app.Msg>, dy: f32, leaves: bool = true) -> ui.StyleId { v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true, fade_exit: leaves, enter_dy: dy }) }
+pub fn arriving(mut v: ui.View<ergol.app.Msg>, dy: f32, leaves: bool = true) -> ui.StyleId { v.style(ui.Style { overlay: true, blocks_input: false, fade_enter: true, fade_exit: leaves, enter_dy: dy }) }
 /// Lies over the window like [[over]] and shows as much as `open`, from 0 to 1. It is for what holds a field: the keyboard
 /// does not go to a field that is not seen at all, so the first frame shows a trace of it.
-pub fn opening(mut v: ui.View<rocketchat.app.Msg>, open: f32, leaves: bool) -> ui.StyleId {
+pub fn opening(mut v: ui.View<ergol.app.Msg>, open: f32, leaves: bool) -> ui.StyleId {
     v.style(ui.Style { overlay: true, blocks_input: false, fade_exit: leaves, opacity: std.num.clamp(open, 0.02, 1.0), scale: 0.98 + 0.02 * open, anchor_x: 0.5, anchor_y: 0.0 })
 }
-pub fn over(mut v: ui.View<rocketchat.app.Msg>, opacity: f32 = 1.0) -> ui.StyleId { v.style(ui.Style { overlay: true, blocks_input: false, opacity }) }
+pub fn over(mut v: ui.View<ergol.app.Msg>, opacity: f32 = 1.0) -> ui.StyleId { v.style(ui.Style { overlay: true, blocks_input: false, opacity }) }
 
 /// A symbol that answers a press. `label` is what a screen reader says.
-pub fn symbol(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, name: str, label: str, box: f32, pt: f32, color: ui.Color, move msg: rocketchat.app.Msg) {
+pub fn symbol(mut v: ui.View<ergol.app.Msg>, l: Look, key: str, name: str, label: str, box: f32, pt: f32, color: ui.Color, move msg: ergol.app.Msg) {
     let hit = v.style(ui.Style { font: font(0.0), radius: box / 2.0, focus_for: v.scope_id().child(key).child("hit"), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
     v.stack(key, ui.Box { w: .Fixed(box), h: .Fixed(box) }) { mut v =>
         v.button_box("hit", label, .Fill, .Fill, hit, move msg)
@@ -112,13 +112,13 @@ pub fn symbol(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, name: str, 
 }
 
 /// Words that answer a press.
-pub fn words(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, label: str, color: ui.Color, move msg: rocketchat.app.Msg) {
+pub fn words(mut v: ui.View<ergol.app.Msg>, l: Look, key: str, label: str, color: ui.Color, move msg: ergol.app.Msg) {
     let st = v.style(ui.Style { font: font(13.0, ui.FACE_SEMIBOLD), color: .Some(color), pad: ui.Insets.xy(6.0, 3.0), radius: 8.0, focus_for: v.scope_id().child(key), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
     v.button_styled(key, label, st, move msg)
 }
 
 /// A button that stands out.
-pub fn strong(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, label: str, move msg: rocketchat.app.Msg) {
+pub fn strong(mut v: ui.View<ergol.app.Msg>, l: Look, key: str, label: str, move msg: ergol.app.Msg) {
     let hit = v.style(ui.Style { font: font(0.0), radius: 12.0, focus_for: v.scope_id().child(key).child("hit"), bg: .Some(l.accent), hover_bg: .Some(ui.Color.mix_srgb(l.accent, c(0x000000), 0.1)), pressed_bg: .Some(ui.Color.mix_srgb(l.accent, c(0x000000), 0.18)) })
     v.stack(key, ui.Box { w: .Fill, h: .Fixed(42.0) }) { mut v =>
         v.button_box("hit", label, .Fill, .Fill, hit, move msg)
@@ -127,18 +127,18 @@ pub fn strong(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, label: str,
 }
 
 /// How the field `key` of a panel looks.
-pub fn entry(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, value: str, radius: f32 = 11.0) -> ui.FieldSpec {
+pub fn entry(mut v: ui.View<ergol.app.Msg>, l: Look, key: str, value: str, radius: f32 = 11.0) -> ui.FieldSpec {
     let st = v.style(ui.Style { font: font(15.0), color: .Some(if value.is_empty() { l.soft } else { l.ink }), caret_ink: .Some(l.accent_ink), bg: .Some(l.well), radius, pad: ui.Insets.xy(13.0, 9.0), focus_for: v.scope_id().child(key) })
     ui.FieldSpec { h: .Fixed(40.0), style: st, font: .Some(font(15.0)) }
 }
 
 /// A sentence in place of a list.
-pub fn quiet(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, text: str) {
+pub fn quiet(mut v: ui.View<ergol.app.Msg>, l: Look, key: str, text: str) {
     v.row(key, ui.Box { w: .Fill, pad: ui.Insets.xy(10.0, 12.0) }) { mut v => v.text_box("t", text, .Fill, .Hug, ink(mut v, 14.0, ui.FACE_REGULAR, l.soft)) }
 }
 
 /// One line of a menu.
-pub fn choice(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, symbol_name: str, label: str, color: ui.Color, move msg: rocketchat.app.Msg) {
+pub fn choice(mut v: ui.View<ergol.app.Msg>, l: Look, key: str, symbol_name: str, label: str, color: ui.Color, move msg: ergol.app.Msg) {
     let hit = v.style(ui.Style { font: font(0.0), radius: 12.0, focus_for: v.scope_id().child(key).child("hit"), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.hover), pressed_bg: .Some(l.press) })
     v.stack(key, ui.Box { w: .Fill, h: .Fixed(32.0) }) { mut v =>
         v.button_box("hit", label, .Fill, .Fill, hit, move msg)
@@ -161,11 +161,11 @@ priv fn initials(name: str) -> str {
     out.upper()
 }
 
-pub fn presence_ink(p: rocketchat.model.Presence) -> ui.Color { match p { .Online => c(0x28a745), .Away => c(0xe8a317), .Busy => c(0xe0393e), .Offline => c(0x98a1ad) } }
-pub fn presence_name(p: rocketchat.model.Presence) -> str { match p { .Online => "En ligne", .Away => "Absent", .Busy => "Occupé", .Offline => "Hors ligne" } }
+pub fn presence_ink(p: ergol.model.Presence) -> ui.Color { match p { .Online => c(0x28a745), .Away => c(0xe8a317), .Busy => c(0xe0393e), .Offline => c(0x98a1ad) } }
+pub fn presence_name(p: ergol.model.Presence) -> str { match p { .Online => "En ligne", .Away => "Absent", .Busy => "Occupé", .Offline => "Hors ligne" } }
 
 /// A person's initials on their colour, with a dot for their presence.
-pub fn face(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, id: str, name: str, side: f32, presence: Option<rocketchat.model.Presence>) {
+pub fn face(mut v: ui.View<ergol.app.Msg>, l: Look, key: str, id: str, name: str, side: f32, presence: Option<ergol.model.Presence>) {
     v.stack(key, ui.Box { w: .Fixed(side), h: .Fixed(side) }) { mut v =>
         v.decorative()
         v.row("c", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: fill(mut v, face_of(id), side / 2.0) }) { mut v =>
@@ -183,7 +183,7 @@ pub fn face(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, id: str, name
 }
 
 /// Someone in a list: their portrait, their name and `below`. `width` is that of the words.
-pub fn who(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: rocketchat.model.Person, below: str, width: f32) {
+pub fn who(mut v: ui.View<ergol.app.Msg>, l: Look, p: ergol.model.Person, below: str, width: f32) {
     face(mut v, l, "f", p.id, p.name, 34.0, .Some(p.presence))
     v.col("t", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
         line(mut v, "n", p.name, width, 14.0, ui.FACE_SEMIBOLD, l.ink)
@@ -192,7 +192,7 @@ pub fn who(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: rocketchat.model.Pers
 }
 
 /// What stands for a room: its person, or a sign on a tile.
-pub fn badge(mut v: ui.View<rocketchat.app.Msg>, l: Look, r: rocketchat.model.Room, side: f32, round: bool = false) {
+pub fn badge(mut v: ui.View<ergol.app.Msg>, l: Look, r: ergol.model.Room, side: f32, round: bool = false) {
     if r.kind == .Direct { face(mut v, l, "badge", if r.partner.is_empty() { r.name } else { r.partner }, r.name, side, .Some(r.presence)); return }
     v.row("badge", ui.Box { w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center, style: fill(mut v, l.tile, if round { side / 2.0 } else { side * 0.21 }) }) { mut v =>
         v.decorative()
@@ -200,7 +200,7 @@ pub fn badge(mut v: ui.View<rocketchat.app.Msg>, l: Look, r: rocketchat.model.Ro
     }
 }
 
-pub fn count(mut v: ui.View<rocketchat.app.Msg>, l: Look, r: rocketchat.model.Room) {
+pub fn count(mut v: ui.View<ergol.app.Msg>, l: Look, r: ergol.model.Room) {
     if r.unread == 0 && r.mentions == 0 { return }
     let text = if r.unread > 99 { "99+" } else { "${std.num.max(r.unread, r.mentions)}" }
     let loud = r.mentions > 0 || r.kind == .Direct

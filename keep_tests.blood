@@ -1,17 +1,17 @@
 /// Nothing a person wrote may get lost.
-namespace rocketchat.app
+namespace ergol.app
 
 priv fn key(mut s: State, move m: Msg) {
     let cmds = ui.Cmds.new<Msg>()
     update(mut s, m, mut cmds)
 }
 
-priv fn id_of(job: rocketchat.store.Job) -> str { if job is .Send { id, .. } { id.clone() } else { "" } }
+priv fn id_of(job: ergol.store.Job) -> str { if job is .Send { id, .. } { id.clone() } else { "" } }
 priv fn type_reply(mut s: State, text: str) { key(mut s, .Edit { thread: true, step: .Type { text: text.clone() }, top: 0 }) }
 priv fn type_draft(mut s: State, text: str) { key(mut s, .Edit { thread: false, step: .Type { text: text.clone() }, top: 0 }) }
 
 /// Types and sends in the room, and returns the call that left with its id.
-priv fn send_now(mut s: State, text: str) -> (rocketchat.store.Job, str) {
+priv fn send_now(mut s: State, text: str) -> (ergol.store.Job, str) {
     type_draft(mut s, text)
     key(mut s, .Submit { thread: false })
     let job = s.store.jobs[s.store.jobs.len() - 1].clone()
@@ -103,11 +103,11 @@ test "a server that ends the sign-in does not take the drafts along" {
     type_draft(mut s, "half a thought")
     tell(mut s, .SignedOut { why: "Le serveur n’accepte plus cette connexion." })
     assert s.account.is_none()
-    s.enter(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret2" }, false)
+    s.enter(ergol.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret2" }, false)
     let number = if s.account is .Some(a) { a.number } else { 0 }
-    s.receive(rocketchat.desk.Told { number, news: .Live })
-    s.receive(rocketchat.desk.Told { number, news: .Me { person: rocketchat.model.Person { id: "alice", username: "alice", name: "Alice" } } })
-    s.receive(rocketchat.desk.Told { number, news: .Rooms { seats: [rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha" }], places: [] } })
+    s.receive(ergol.desk.Told { number, news: .Live })
+    s.receive(ergol.desk.Told { number, news: .Me { person: ergol.model.Person { id: "alice", username: "alice", name: "Alice" } } })
+    s.receive(ergol.desk.Told { number, news: .Rooms { seats: [ergol.wire.Seat { room: "a", kind: .Channel, name: "alpha" }], places: [] } })
     key(mut s, .Do { intent: .OpenRoom { room: "a" } })
     assert s.draft.text == "half a thought"
 }
@@ -136,8 +136,8 @@ test "the first page of a room does not mark as failed a message the server has"
     assert s.message(id) is .Some(m) && m.delivery is .Sent
 }
 
-priv fn kept(s: State) -> Option<rocketchat.memory.Memory> {
-    let out: Option<rocketchat.memory.Memory> = .None
+priv fn kept(s: State) -> Option<ergol.memory.Memory> {
+    let out: Option<ergol.memory.Memory> = .None
     for e in s.errands { if e is .Remember { memory, .. } { out = .Some(memory.clone()) } }
     out
 }
@@ -162,12 +162,12 @@ test "what is written and not sent is there in the next run, through its file" {
     assert kept(s).is_none()
 
     let next = State.new("u")
-    next.enter(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, false)
+    next.enter(ergol.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, false)
     assert next.errands.any { e => e is .Recall { user: "alice", .. } }
-    next.remember(std.json.decode<rocketchat.memory.Memory>(text) catch { std.json.Bad { .. } => rocketchat.memory.Memory {} })
+    next.remember(std.json.decode<ergol.memory.Memory>(text) catch { std.json.Bad { .. } => ergol.memory.Memory {} })
     tell(mut next, .Live)
-    tell(mut next, .Me { person: rocketchat.model.Person { id: "alice", username: "alice", name: "Alice" } })
-    tell(mut next, .Rooms { seats: [rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha" }, rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta" }], places: [] })
+    tell(mut next, .Me { person: ergol.model.Person { id: "alice", username: "alice", name: "Alice" } })
+    tell(mut next, .Rooms { seats: [ergol.wire.Seat { room: "a", kind: .Channel, name: "alpha" }, ergol.wire.Seat { room: "b", kind: .Channel, name: "beta" }], places: [] })
     // In the room of the last time, with the message that did not leave.
     assert next.store.screen.room == "b" && next.store.screen.notice.contains("beta")
     assert next.message(id) is .Some(late) && late.delivery is .Failed && late.author.name == "Alice"
@@ -185,7 +185,7 @@ test "who signs out leaves nothing on this Mac" {
     s.errands = []
     key(mut s, .SignOut)
     assert kept(s).is_none() && s.errands.any { e => e is .Erase { user: "alice", .. } }
-    s.enter(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, false)
+    s.enter(ergol.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, false)
     assert s.errands.any { e => e is .Recall { .. } }
 }
 
@@ -201,21 +201,21 @@ test "a pin that the server took shows on the message, and goes with it" {
 }
 
 /// Alice's window at the start of a run, before anything of the server but her name and her rooms.
-priv fn started(m: rocketchat.memory.Memory) -> State {
+priv fn started(m: ergol.memory.Memory) -> State {
     let s = State.new("t2")
-    assert s.resume(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, true)
+    assert s.resume(ergol.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, true)
     s.remember(m)
-    tell(mut s, .Me { person: rocketchat.model.Person { id: "alice", username: "alice", name: "Alice" } })
+    tell(mut s, .Me { person: ergol.model.Person { id: "alice", username: "alice", name: "Alice" } })
     s.store.jobs = []
     s
 }
 
 priv fn two_rooms(mut s: State) {
-    tell(mut s, .Rooms { seats: [rocketchat.wire.Seat { room: "a", kind: .Channel, name: "alpha" }, rocketchat.wire.Seat { room: "b", kind: .Channel, name: "beta" }], places: [] })
+    tell(mut s, .Rooms { seats: [ergol.wire.Seat { room: "a", kind: .Channel, name: "alpha" }, ergol.wire.Seat { room: "b", kind: .Channel, name: "beta" }], places: [] })
 }
 
 test "a message that did not leave last week shows below the page of today" {
-    let s = started(rocketchat.memory.Memory { room: "a", unsent: [rocketchat.memory.Unsent { id: "x1", room: "a", thread: "", text: "do not lose me", at: 500, quotes: [], name: "", file: "" }] })
+    let s = started(ergol.memory.Memory { room: "a", unsent: [ergol.memory.Unsent { id: "x1", room: "a", thread: "", text: "do not lose me", at: 500, quotes: [], name: "", file: "" }] })
     two_rooms(mut s)
     tell(mut s, .Page { room: "a", messages: [msg("p1", 1_000), msg("p2", 2_000)], more: true })
     let last = s.store.screen.timeline.messages[s.store.screen.timeline.messages.len() - 1].clone()
@@ -226,8 +226,8 @@ test "a message that did not leave last week shows below the page of today" {
 
 test "messages that did not leave show last, in their order, also in a room that is all loaded" {
     for more in [true, false] {
-        let old = ["x1", "x2"].to_vec().map { id => rocketchat.memory.Unsent { id: id.clone(), room: "a", thread: "", text: "words of $id", at: if id == "x1" { 1_500 } else { 1_600 }, quotes: [], name: "", file: "" } }
-        let s = started(rocketchat.memory.Memory { room: "a", unsent: old })
+        let old = ["x1", "x2"].to_vec().map { id => ergol.memory.Unsent { id: id.clone(), room: "a", thread: "", text: "words of $id", at: if id == "x1" { 1_500 } else { 1_600 }, quotes: [], name: "", file: "" } }
+        let s = started(ergol.memory.Memory { room: "a", unsent: old })
         two_rooms(mut s)
         for _ in 0..3 {
             tell(mut s, .Page { room: "a", messages: [msg("p1", 1_000), msg("p2", 2_000), msg("p3", 3_000)], more })
@@ -237,7 +237,7 @@ test "messages that did not leave show last, in their order, also in a room that
 }
 
 test "a reply that did not leave shows below the others when its thread opens" {
-    let s = started(rocketchat.memory.Memory { room: "a", unsent: [rocketchat.memory.Unsent { id: "x1", room: "a", thread: "p1", text: "do not lose me", at: 1_500, quotes: [], name: "", file: "" }] })
+    let s = started(ergol.memory.Memory { room: "a", unsent: [ergol.memory.Unsent { id: "x1", room: "a", thread: "p1", text: "do not lose me", at: 1_500, quotes: [], name: "", file: "" }] })
     two_rooms(mut s)
     tell(mut s, .Page { room: "a", messages: [msg("p1", 1_000), msg("p2", 2_000)], more: false })
     key(mut s, .Do { intent: .OpenThread { room: "a", message: "p1" } })
@@ -253,7 +253,7 @@ test "a failed message is in its room again after many other rooms were read" {
     tell(mut s, .Refused { job, why: "no" })
     key(mut s, .Do { intent: .OpenRoom { room: "b" } })
     for i in 0..22 {
-        tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "r$i", kind: .Channel, name: "r$i" } })
+        tell(mut s, .Seat { seat: ergol.wire.Seat { room: "r$i", kind: .Channel, name: "r$i" } })
         key(mut s, .Do { intent: .OpenRoom { room: "r$i" } })
         tell(mut s, .Page { room: "r$i", messages: [msg("q$i", 1_000)], more: false })
     }
@@ -302,14 +302,14 @@ test "a message dated far ahead does not move what the catch-up asks for" {
 }
 
 test "a notification of a room that is not in the list leaves the last room open" {
-    let s = started(rocketchat.memory.Memory { room: "b" })
+    let s = started(ergol.memory.Memory { room: "b" })
     s.go_to("gone  m9 http://localhost:3300 alice")
     two_rooms(mut s)
     assert s.store.screen.room == "b"
 }
 
 test "a pause of the list of rooms is told only while there is no list" {
-    let s = started(rocketchat.memory.Memory {})
+    let s = started(ergol.memory.Memory {})
     tell(mut s, .Paused { secs: 40, list: true })
     assert s.store.screen.notice.contains("40 s")
     two_rooms(mut s)

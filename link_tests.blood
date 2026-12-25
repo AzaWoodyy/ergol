@@ -1,6 +1,6 @@
-namespace rocketchat.link
+namespace ergol.link
 
-priv fn heard(stream: str, key: str, args: str) -> Vec<rocketchat.store.News> {
+priv fn heard(stream: str, key: str, args: str) -> Vec<ergol.store.News> {
     let v = std.json.Value.parse(args) catch { std.json.Bad { .. } => .Null }
     let list: Vec<std.json.Value> = []
     for i in 0..v.len() { if v.at_view(i) is .Some(a) { list.push(a.to_owned()) } }

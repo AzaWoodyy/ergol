@@ -1,4 +1,4 @@
-namespace rocketchat.rest
+namespace ergol.rest
 
 priv fn read(json: str) -> std.json.Value { std.json.Value.parse(json) catch { std.json.Bad { .. } => std.json.Value.Null } }
 
@@ -31,7 +31,7 @@ test "a catch-up tells what changed and what is gone" {
 }
 
 test "a question that waits is asked once, but every message sent goes out" {
-    let a = rocketchat.desk.Account { number: 1, server: "", user: "", token: "" }
+    let a = ergol.desk.Account { number: 1, server: "", user: "", token: "" }
     let due: Vec<Task> = []
     for _ in 0..2 {
         join(mut due, Task { account: a.clone(), job: .Read { room: "r1" } })
@@ -50,7 +50,7 @@ test "the people of a room come a hundred at a time" {
 }
 
 test "of the searches that wait only the last one goes out" {
-    let a = rocketchat.desk.Account { number: 1, server: "", user: "", token: "" }
+    let a = ergol.desk.Account { number: 1, server: "", user: "", token: "" }
     let due: Vec<Task> = []
     for text in ["c", "ch", "chl"] { join(mut due, Task { account: a.clone(), job: .Anyone { text: text.clone() } }) }
     assert due.len() == 1 && due[0].job == .Anyone { text: "chl" }
@@ -59,14 +59,14 @@ test "of the searches that wait only the last one goes out" {
 }
 
 test "an account that is gone holds up no reading of the next one, and its messages still leave" {
-    let old = rocketchat.desk.Account { number: 1, server: "https://a.example", user: "", token: "" }
-    let new = rocketchat.desk.Account { number: 5, server: "https://b.example", user: "", token: "" }
+    let old = ergol.desk.Account { number: 1, server: "https://a.example", user: "", token: "" }
+    let new = ergol.desk.Account { number: 5, server: "https://b.example", user: "", token: "" }
     let due: Vec<Task> = []
     join(mut due, Task { account: old.clone(), job: .Read { room: "r1" } })
     join(mut due, Task { account: old.clone(), job: .Send { room: "r1", thread: "", id: "m1", text: "hi" } })
     join(mut due, Task { account: new.clone(), job: .Me })
     assert due.map({ t => t.account.number }) == [1, 5] && due[0].job is .Send { .. }
-    let limits = rocketchat.limits.Limits.new()
+    let limits = ergol.limits.Limits.new()
     limits.note(place(old, "me"), 429, .None, .None, 1_000)
     assert wait(Task { account: old, job: .Me }, limits, 1_000) > 0 && wait(Task { account: new, job: .Me }, limits, 1_000) == 0
 }

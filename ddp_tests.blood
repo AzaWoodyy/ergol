@@ -1,4 +1,4 @@
-namespace rocketchat.ddp
+namespace ergol.ddp
 
 test "a subscription names its stream and its key" {
     assert subscribe("s1", "stream-notify-user", "u/rooms-changed") == "{\"msg\":\"sub\",\"id\":\"s1\",\"name\":\"stream-notify-user\",\"params\":[\"u/rooms-changed\",false]}"

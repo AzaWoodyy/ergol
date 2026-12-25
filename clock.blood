@@ -1,5 +1,5 @@
 /// Dates and hours as a person reads them. Times are Unix milliseconds, `zone_ms` is how far local time is ahead of UTC.
-namespace rocketchat.clock
+namespace ergol.clock
 
 priv const DAY_MS: i64 = 86_400_000
 // 1 January 1970 was a Thursday.
@@ -22,7 +22,7 @@ pub fn date(at: i64, now: i64, zone_ms: i64) -> str {
     if ago == 1 { return "Hier" }
     if ago < 7 { return DAYS[std.num.max(day(at, zone_ms) % 7, 0).to_u64()].clone() }
     // Such as 2026-12-25T10:00:00Z.
-    let parts = std.time.format_rfc3339(std.time.Timestamp { ns: std.num.clamp(at.saturating_add(zone_ms), 0, rocketchat.wire.LATEST) * 1_000_000 }).split("T")[0].split("-")
+    let parts = std.time.format_rfc3339(std.time.Timestamp { ns: std.num.clamp(at.saturating_add(zone_ms), 0, ergol.wire.LATEST) * 1_000_000 }).split("T")[0].split("-")
     if parts.len() != 3 { return "" }
     let month = std.num.parse_u64(parts[1]) catch { std.Malformed { .. } => 1, std.Overflow { .. } => 1 }
     let day = std.num.parse_u64(parts[2]) catch { std.Malformed { .. } => 1, std.Overflow { .. } => 1 }

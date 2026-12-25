@@ -1,17 +1,17 @@
 /// What the window remembers besides the server's [[model.Screen]], and what each press does.
-namespace rocketchat.app
+namespace ergol.app
 
 pub enum Msg {
     /// The network threads have news.
     Drain
     Tick
-    Do { intent: rocketchat.model.Intent }
+    Do { intent: ergol.model.Intent }
     ServerText { text: str }
     UserText { text: str }
     TokenText { shown: str }
     SignIn
     /// A change in the composer of the room or of the thread. `top` is the first of its lines in sight.
-    Edit { thread: bool, step: rocketchat.editor.Step, top: u64 }
+    Edit { thread: bool, step: ergol.editor.Step, top: u64 }
     Copy { thread: bool, cut: bool }
     Paste { thread: bool }
     Submit { thread: bool }
@@ -66,10 +66,10 @@ pub enum Msg {
     /// Puts the held file number `index` away.
     LetGo { index: u64 }
     /// Shows a picture alone in the window.
-    View { file: rocketchat.model.Attachment }
-    SaveAs { file: rocketchat.model.Attachment }
+    View { file: ergol.model.Attachment }
+    SaveAs { file: ergol.model.Attachment }
     /// Shows a list beside the room, or puts it away when it is there.
-    Shelve { shelf: rocketchat.model.Shelf }
+    Shelve { shelf: ergol.model.Shelf }
     ShelfText { text: str }
     /// Searches the messages of the room for the text of the shelf.
     ShelfGo
@@ -88,7 +88,7 @@ pub enum Step {
     Name { text: str }
     Private { on: bool }
     /// Adds a person to the room, or takes them off.
-    Pick { person: rocketchat.model.Person }
+    Pick { person: ergol.model.Person }
 }
 
 pub struct Beginning {
@@ -97,7 +97,7 @@ pub struct Beginning {
     /// The name of the room to create.
     pub name: str = ""
     pub private: bool = false
-    pub chosen: Vec<rocketchat.model.Person> = []
+    pub chosen: Vec<ergol.model.Person> = []
     /// When to ask the server for [[Beginning.text]], or 0.
     pub ask_at: i64 = 0
     /// The room is being created, and a second press must not create it again.
@@ -111,9 +111,9 @@ priv const SEEKS: u64 = 8
 
 /// Something only the main thread may do.
 pub enum Errand {
-    Start { account: rocketchat.desk.Account }
+    Start { account: ergol.desk.Account }
     Stop
-    Keep { sign_in: rocketchat.keychain.SignIn }
+    Keep { sign_in: ergol.keychain.SignIn }
     Forget { server: str, user: str }
     Browse { url: str }
     /// Puts text on the clipboard.
@@ -132,7 +132,7 @@ pub enum Errand {
     Notify { id: str, title: str, text: str }
     Unnotify { id: str }
     /// Keeps what the person wrote, for [[State.remember]].
-    Remember { server: str, user: str, memory: rocketchat.memory.Memory }
+    Remember { server: str, user: str, memory: ergol.memory.Memory }
     /// Asks for it back.
     Recall { server: str, user: str }
     /// Forgets it, because the person signed out.
@@ -152,7 +152,7 @@ priv const PICTURES: u64 = 40
 pub fn picture_key(url: str, side: u64) -> str { "$side $url" }
 
 /// A file that leaves with the next message of its room or thread.
-pub struct Held { room: str, thread: str, pub name: str, source: rocketchat.model.Source }
+pub struct Held { room: str, thread: str, pub name: str, source: ergol.model.Source }
 
 /// A name that can end the one being typed.
 @derive(Eq)
@@ -172,7 +172,7 @@ pub const SLOTS: u64 = 4
 
 /// One server in the list of those the person is signed in to.
 @derive(Eq)
-pub struct Tab { pub server: str, pub link: rocketchat.model.Link, pub badge: str }
+pub struct Tab { pub server: str, pub link: ergol.model.Link, pub badge: str }
 
 pub struct State {
     /// The threads that serve it, from 0 to [[SLOTS]] - 1.
@@ -180,15 +180,15 @@ pub struct State {
     /// All the servers, and which of them this is.
     pub tabs: Vec<Tab> = []
     pub tab: u64 = 0
-    pub store: rocketchat.store.Store
-    pub account: Option<rocketchat.desk.Account> = .None
+    pub store: ergol.store.Store
+    pub account: Option<ergol.desk.Account> = .None
     /// The server has said yes to this sign-in.
     pub signed_in: bool = false
     /// The server ended a sign-in that worked.
     pub ended: bool = false
     pub form: Form = Form {}
-    pub draft: rocketchat.editor.Editor = rocketchat.editor.Editor.new()
-    pub reply: rocketchat.editor.Editor = rocketchat.editor.Editor.new()
+    pub draft: ergol.editor.Editor = ergol.editor.Editor.new()
+    pub reply: ergol.editor.Editor = ergol.editor.Editor.new()
     /// The message the next one quotes, or "", in the room and in the thread.
     pub quoting: str = ""
     pub reply_quoting: str = ""
@@ -215,8 +215,8 @@ pub struct State {
     /// What the ends of the lists were, for [[watch]].
     priv end: str = ""
     priv thread_end: str = ""
-    pub feed: rocketchat.feed.Feed = rocketchat.feed.Feed.new()
-    pub thread_feed: rocketchat.feed.Feed = rocketchat.feed.Feed.new()
+    pub feed: ergol.feed.Feed = ergol.feed.Feed.new()
+    pub thread_feed: ergol.feed.Feed = ergol.feed.Feed.new()
     /// The lists of the rooms the store keeps, so that one shows at once when the person comes back.
     priv feeds: Map<str, Left> = []
     /// How far the list of rooms is scrolled and how high it is, in points.
@@ -227,7 +227,7 @@ pub struct State {
     /// Its rows glide to their new places.
     pub side_glides: bool = false
     pub dark: bool = true
-    pub wall: rocketchat.view.Wall = rocketchat.view.Wall.new()
+    pub wall: ergol.view.Wall = ergol.view.Wall.new()
     /// This app is the one in front.
     pub active: bool = true
     /// Messages came to the open room that the person could not see.
@@ -250,7 +250,7 @@ pub struct State {
     /// The keys of [[State.pictures]], the one drawn last at the end.
     priv drawn: Vec<str> = []
     /// The picture shown alone.
-    pub viewing: Option<rocketchat.model.Attachment> = .None
+    pub viewing: Option<ergol.model.Attachment> = .None
     /// The field of the shelf.
     pub shelf_text: str = ""
     pub begins: Option<Beginning> = .None
@@ -264,13 +264,13 @@ pub struct State {
     /// What closes at the next message fades out whole, see [[hub.Hub.hear]]. Only this frame says so: a panel that always
     /// did would leave each line that goes out of it over those that stay.
     pub parting: bool = false
-    /// Drafts of the rooms and threads that are not open, by [[rocketchat.memory.Kept.place]].
-    priv drafts: Map<str, rocketchat.memory.Draft> = []
+    /// Drafts of the rooms and threads that are not open, by [[ergol.memory.Kept.place]].
+    priv drafts: Map<str, ergol.memory.Draft> = []
     /// What was in the composer before an edit took its place, and what it quoted.
     priv aside: str = ""
     priv aside_quote: str = ""
     /// What was kept last, and of which account.
-    priv kept: rocketchat.memory.Memory = rocketchat.memory.Memory {}
+    priv kept: ergol.memory.Memory = ergol.memory.Memory {}
     priv kept_of: str = ""
     /// The room to open once the rooms are here, or "".
     priv last_room: str = ""
@@ -290,7 +290,7 @@ pub struct State {
 
 /// `made` is how many states there were before in this run: no two of them share the number of an account or the id of a
 /// message.
-pub fn State.new(salt: str, slot: u64 = 0, made: u64 = 0) -> State { State { store: rocketchat.store.Store.new(""), salt: salt.clone(), slot, count: made * 1_000_000 } }
+pub fn State.new(salt: str, slot: u64 = 0, made: u64 = 0) -> State { State { store: ergol.store.Store.new(""), salt: salt.clone(), slot, count: made * 1_000_000 } }
 
 /// The slot of the account `number`.
 pub fn slot_of(number: u64) -> u64 { number % SLOTS }
@@ -320,27 +320,27 @@ pub fn Form.type_token(mut f: Form, shown: str) {
 }
 
 /// Opens the link of an account. A `guest` leaves no trace in the keychain.
-pub fn State.enter(mut s: State, sign_in: rocketchat.keychain.SignIn, guest: bool) {
+pub fn State.enter(mut s: State, sign_in: ergol.keychain.SignIn, guest: bool) {
     s.count += 1
     s.guest = guest
     s.signed_in = false
     s.ended = false
     s.ask_me_at = 0
     s.ask_rooms_at = 0
-    s.store = rocketchat.store.Store.new(sign_in.server)
-    let account = rocketchat.desk.Account { number: s.count * SLOTS + s.slot, server: sign_in.server.clone(), user: sign_in.user.clone(), token: sign_in.token.clone() }
+    s.store = ergol.store.Store.new(sign_in.server)
+    let account = ergol.desk.Account { number: s.count * SLOTS + s.slot, server: sign_in.server.clone(), user: sign_in.user.clone(), token: sign_in.token.clone() }
     s.account = .Some(account.clone())
     s.errands.push(.Start { account })
     // Another token for the same account finds all as it was.
     if s.kept_of == "${sign_in.server} ${sign_in.user}" { let m = s.kept.clone(); s.remember(m) }
-    else { s.kept = rocketchat.memory.Memory {}; s.errands.push(.Recall { server: sign_in.server.clone(), user: sign_in.user.clone() }) }
+    else { s.kept = ergol.memory.Memory {}; s.errands.push(.Recall { server: sign_in.server.clone(), user: sign_in.user.clone() }) }
 }
 
 /// Opens the link of a sign-in from outside the form. Its address passes the same check, because the token goes there.
 /// Returns whether it did.
-pub fn State.resume(mut s: State, sign_in: rocketchat.keychain.SignIn, guest: bool) -> bool {
-    match rocketchat.address.check(sign_in.server) {
-        .Good { server } => { s.enter(rocketchat.keychain.SignIn { server, user: sign_in.user.clone(), token: sign_in.token.clone() }, guest); s.store.hurry(); true }
+pub fn State.resume(mut s: State, sign_in: ergol.keychain.SignIn, guest: bool) -> bool {
+    match ergol.address.check(sign_in.server) {
+        .Good { server } => { s.enter(ergol.keychain.SignIn { server, user: sign_in.user.clone(), token: sign_in.token.clone() }, guest); s.store.hurry(); true }
         .Bad { why } => { s.form.trouble = why; false }
     }
 }
@@ -352,23 +352,23 @@ priv fn forget_me(mut s: State) {
 }
 
 /// All the person wrote that the server does not have.
-priv fn written(s: State) -> rocketchat.memory.Memory {
+priv fn written(s: State) -> ergol.memory.Memory {
     let sc = s.store.screen
-    let m = rocketchat.memory.Memory { room: if sc.room.is_empty() { s.last_room.clone() } else { sc.room.clone() }, unsent: s.store.waiting() }
-    let all: Vec<rocketchat.memory.Kept> = []
-    for place in s.drafts.keys() { if place != sc.room && place != "${sc.room} ${sc.thread}" && s.drafts.lookup(place) is .Some(draft) { all.push(rocketchat.memory.Kept { place: place.clone(), draft }) } }
-    if !sc.room.is_empty() { all.push(rocketchat.memory.Kept { place: sc.room.clone(), draft: pack(s) }) }
-    if !sc.thread.is_empty() { all.push(rocketchat.memory.Kept { place: "${sc.room} ${sc.thread}", draft: pack_reply(s) }) }
+    let m = ergol.memory.Memory { room: if sc.room.is_empty() { s.last_room.clone() } else { sc.room.clone() }, unsent: s.store.waiting() }
+    let all: Vec<ergol.memory.Kept> = []
+    for place in s.drafts.keys() { if place != sc.room && place != "${sc.room} ${sc.thread}" && s.drafts.lookup(place) is .Some(draft) { all.push(ergol.memory.Kept { place: place.clone(), draft }) } }
+    if !sc.room.is_empty() { all.push(ergol.memory.Kept { place: sc.room.clone(), draft: pack(s) }) }
+    if !sc.thread.is_empty() { all.push(ergol.memory.Kept { place: "${sc.room} ${sc.thread}", draft: pack_reply(s) }) }
     // A change on its way may still be refused.
     for (room, message, text) in s.store.changing() {
         let i = all.find_index({ k => k.place == room }) ?? all.len()
-        if i == all.len() { all.push(rocketchat.memory.Kept { place: room.clone(), draft: rocketchat.memory.Draft {} }) }
+        if i == all.len() { all.push(ergol.memory.Kept { place: room.clone(), draft: ergol.memory.Draft {} }) }
         if all[i].draft.editing.is_empty() { all[i].draft.start_edit(message, text) }
     }
     all.retain { k => !k.draft.is_empty() }
     all.sort_by { a, b => a.place.cmp(b.place) }
     m.drafts = all
-    for h in s.held { if h.source is .Disk { path } { m.held.push(rocketchat.memory.Held { room: h.room.clone(), thread: h.thread.clone(), name: h.name.clone(), file: path.clone() }) } }
+    for h in s.held { if h.source is .Disk { path } { m.held.push(ergol.memory.Held { room: h.room.clone(), thread: h.thread.clone(), name: h.name.clone(), file: path.clone() }) } }
     m
 }
 
@@ -385,7 +385,7 @@ pub fn State.keep(mut s: State) {
 }
 
 /// Takes back what [[State.keep]] kept, right after a sign-in.
-pub fn State.remember(mut s: State, m: rocketchat.memory.Memory) {
+pub fn State.remember(mut s: State, m: ergol.memory.Memory) {
     s.kept = m.clone()
     s.last_room = m.room.clone()
     for k in m.drafts { s.drafts.insert(k.place.clone(), k.draft.clone()) }
@@ -395,10 +395,10 @@ pub fn State.remember(mut s: State, m: rocketchat.memory.Memory) {
 }
 
 /// The composer of the room, and that of the thread, as they are kept.
-priv fn pack(s: State) -> rocketchat.memory.Draft { rocketchat.memory.Draft { text: s.draft.text.clone(), quote: s.quoting.clone(), editing: s.editing.clone(), aside: s.aside.clone(), aside_quote: s.aside_quote.clone() } }
-priv fn pack_reply(s: State) -> rocketchat.memory.Draft { rocketchat.memory.Draft { text: s.reply.text.clone(), quote: s.reply_quoting.clone() } }
+priv fn pack(s: State) -> ergol.memory.Draft { ergol.memory.Draft { text: s.draft.text.clone(), quote: s.quoting.clone(), editing: s.editing.clone(), aside: s.aside.clone(), aside_quote: s.aside_quote.clone() } }
+priv fn pack_reply(s: State) -> ergol.memory.Draft { ergol.memory.Draft { text: s.reply.text.clone(), quote: s.reply_quoting.clone() } }
 
-priv fn unpack(mut s: State, d: rocketchat.memory.Draft) {
+priv fn unpack(mut s: State, d: ergol.memory.Draft) {
     s.draft.set(d.text)
     s.quoting = d.quote.clone()
     s.editing = d.editing.clone()
@@ -409,9 +409,9 @@ priv fn unpack(mut s: State, d: rocketchat.memory.Draft) {
 /// Gives an edit back that the server refused, in its room.
 priv fn reopen(mut s: State, room: str, message: str, text: str) {
     let here = room == s.store.screen.room
-    let d = if here { pack(s) } else { s.drafts.lookup(room) ?? rocketchat.memory.Draft {} }
+    let d = if here { pack(s) } else { s.drafts.lookup(room) ?? ergol.memory.Draft {} }
     // Another edit goes on: this one waits with the next message.
-    if d.editing.is_empty() { d.start_edit(message, rocketchat.wire.without_quote_link(text)) } else { d.add(rocketchat.wire.without_quote_link(text)) }
+    if d.editing.is_empty() { d.start_edit(message, ergol.wire.without_quote_link(text)) } else { d.add(ergol.wire.without_quote_link(text)) }
     if here { unpack(mut s, d) } else { s.drafts.insert(room.clone(), d) }
 }
 
@@ -437,17 +437,17 @@ priv fn leave(mut s: State, why: str, keep_token: bool = false) {
     s.ask_rooms_at = 0
     s.account = .None
     s.signed_in = false
-    s.store = rocketchat.store.Store.new("")
-    s.draft = rocketchat.editor.Editor.new()
+    s.store = ergol.store.Store.new("")
+    s.draft = ergol.editor.Editor.new()
     s.aside = ""
     s.aside_quote = ""
     s.last_room = ""
-    s.reply = rocketchat.editor.Editor.new()
+    s.reply = ergol.editor.Editor.new()
     s.quoting = ""
     s.reply_quoting = ""
     s.drafts = []
-    s.feed = rocketchat.feed.Feed.new()
-    s.thread_feed = rocketchat.feed.Feed.new()
+    s.feed = ergol.feed.Feed.new()
+    s.thread_feed = ergol.feed.Feed.new()
     s.feeds = []
     s.filter = ""
     s.picked = ""
@@ -499,10 +499,10 @@ priv fn look_at_pictures(mut s: State) {
     }
 }
 
-priv fn thumbs(t: rocketchat.model.Timeline, feed: rocketchat.feed.Feed) -> Vec<str> {
+priv fn thumbs(t: ergol.model.Timeline, feed: ergol.feed.Feed) -> Vec<str> {
     let out: Vec<str> = []
     let at = feed.list.shown()
-    for i in at.first..std.num.min(at.end, t.messages.len()) { for a in t.messages[i].attachments { if rocketchat.files.is_file(a.thumb) { out.push(a.thumb.clone()) } } }
+    for i in at.first..std.num.min(at.end, t.messages.len()) { for a in t.messages[i].attachments { if ergol.files.is_file(a.thumb) { out.push(a.thumb.clone()) } } }
     out
 }
 
@@ -528,7 +528,7 @@ pub fn State.shown(mut s: State, key: str, image: ui.ImageId, w: u64, h: u64) {
 }
 
 /// Keeps a file for the next message of the open room or thread.
-pub fn State.hold(mut s: State, thread: bool, name: str, source: rocketchat.model.Source) {
+pub fn State.hold(mut s: State, thread: bool, name: str, source: ergol.model.Source) {
     let sc = s.store.screen
     if sc.room.is_empty() || (thread && sc.thread.is_empty()) { return }
     s.held.push(Held { room: sc.room.clone(), thread: if thread { sc.thread.clone() } else { "" }, name: name.clone(), source: source.clone() })
@@ -557,7 +557,7 @@ pub fn badge(n: u64, some: bool) -> str { if n > 99 { "99+" } else if n > 0 { "$
 /// Most of a notification's text shows on two lines.
 priv const NOTE: u64 = 300
 
-priv fn notify(mut s: State, a: rocketchat.wire.Alert) {
+priv fn notify(mut s: State, a: ergol.wire.Alert) {
     // In front, the list of rooms tells enough.
     if s.active { return }
     let .Some(me) = s.account else { return }
@@ -598,9 +598,9 @@ priv fn go(mut s: State) {
 pub fn State.save(mut s: State, url: str, path: str) { intend(mut s, .SaveFile { url: url.clone(), path: path.clone() }) }
 
 /// News from the network, for the account `number`.
-pub fn State.receive(mut s: State, told: rocketchat.desk.Told) { hear(mut s, told); watch(mut s) }
+pub fn State.receive(mut s: State, told: ergol.desk.Told) { hear(mut s, told); watch(mut s) }
 
-priv fn hear(mut s: State, told: rocketchat.desk.Told) {
+priv fn hear(mut s: State, told: ergol.desk.Told) {
     let .Some(a) = s.account else { return }
     // A late answer to a sign-in that is over.
     if a.number != told.number { return }
@@ -610,7 +610,7 @@ priv fn hear(mut s: State, told: rocketchat.desk.Told) {
             .Me { .. } => {
                 s.signed_in = true
                 s.form = Form {}
-                if !s.guest { s.errands.push(.Keep { sign_in: rocketchat.keychain.SignIn { server: a.server.clone(), user: a.user.clone(), token: a.token.clone() } }) }
+                if !s.guest { s.errands.push(.Keep { sign_in: ergol.keychain.SignIn { server: a.server.clone(), user: a.user.clone(), token: a.token.clone() } }) }
             }
             // A saved sign-in has worked before, so only a clear no of the server ends it.
             .Refused { job: .Me, why } => {
@@ -670,7 +670,7 @@ priv fn come_back(mut s: State) {
     for u in s.store.waiting() { if s.store.room(u.room) is .Some(r) { s.store.screen.notice = "Un message n’est pas parti la dernière fois. Il t’attend dans « ${r.name} »."; return } }
 }
 
-priv fn keys(t: rocketchat.model.Timeline) -> Vec<str> { t.messages.map { m => m.id.clone() } }
+priv fn keys(t: ergol.model.Timeline) -> Vec<str> { t.messages.map { m => m.id.clone() } }
 
 priv fn refresh(mut s: State) {
     if !s.feed.holds(s.store.screen.timeline.messages) { s.feed.show(keys(s.store.screen.timeline)) }
@@ -685,7 +685,7 @@ priv fn end_edit(mut s: State) {
 }
 
 /// The list of a room that was left, and the messages it had then.
-priv struct Left { feed: rocketchat.feed.Feed, messages: Vec<rocketchat.model.Message> }
+priv struct Left { feed: ergol.feed.Feed, messages: Vec<ergol.model.Message> }
 
 /// What else than its messages gives a conversation its look.
 @derive(Copy)
@@ -707,7 +707,7 @@ priv fn turn_to(mut s: State, room: str, was: Bare) {
     let known = s.feeds.remove(sc.room)
     // A thread that was open takes a moment to close, and the room is narrower meanwhile.
     let same = known is .Some(k) && was.wide && bare(s).quiet && k.feed.wide == s.feed.wide && k.messages == sc.timeline.messages
-    let next = match move known { .Some(k) => k.feed, .None => rocketchat.feed.Feed.new() }
+    let next = match move known { .Some(k) => k.feed, .None => ergol.feed.Feed.new() }
     let left = std.mem.replace(mut s.feed, move next)
     for r in s.feeds.keys() { if !s.store.keeps(r) { let _ = s.feeds.remove(r) } }
     let view = left.view
@@ -720,7 +720,7 @@ priv fn turn_to(mut s: State, room: str, was: Bare) {
 priv fn moved(mut s: State, room: str, thread: str, was: Bare) {
     if s.store.screen.room != room {
         if !room.is_empty() { s.drafts.insert(room.clone(), pack(s)) }
-        let kept = s.drafts.lookup(s.store.screen.room) ?? rocketchat.memory.Draft {}
+        let kept = s.drafts.lookup(s.store.screen.room) ?? ergol.memory.Draft {}
         unpack(mut s, kept)
         s.picked = ""
         s.doomed = ""
@@ -736,15 +736,15 @@ priv fn moved(mut s: State, room: str, thread: str, was: Bare) {
     if s.store.screen.thread != thread {
         // Half a reply waits for its thread like half a message for its room.
         if !thread.is_empty() { s.drafts.insert("$room $thread", pack_reply(s)) }
-        let kept = if s.store.screen.thread.is_empty() { rocketchat.memory.Draft {} } else { s.drafts.lookup("${s.store.screen.room} ${s.store.screen.thread}") ?? rocketchat.memory.Draft {} }
-        s.reply = rocketchat.editor.Editor.new()
+        let kept = if s.store.screen.thread.is_empty() { ergol.memory.Draft {} } else { s.drafts.lookup("${s.store.screen.room} ${s.store.screen.thread}") ?? ergol.memory.Draft {} }
+        s.reply = ergol.editor.Editor.new()
         s.reply.set(kept.text)
         s.reply_quoting = kept.quote
-        s.thread_feed = rocketchat.feed.Feed.new()
+        s.thread_feed = ergol.feed.Feed.new()
     }
 }
 
-priv fn intend(mut s: State, intent: rocketchat.model.Intent) {
+priv fn intend(mut s: State, intent: ergol.model.Intent) {
     let was = s.store.screen.room.clone()
     let thread = s.store.screen.thread.clone()
     let look = bare(s)
@@ -764,7 +764,7 @@ priv fn tell_typing(mut s: State, on: bool) {
 }
 
 /// The message `id` in the open room or thread.
-pub fn State.message(s: State, id: str) -> Option<rocketchat.model.Message> {
+pub fn State.message(s: State, id: str) -> Option<ergol.model.Message> {
     for m in s.store.screen.timeline.messages { if m.id == id { return .Some(m.clone()) } }
     for m in s.store.screen.replies.messages { if m.id == id { return .Some(m.clone()) } }
     .None
@@ -805,14 +805,14 @@ pub fn State.fill(mut s: State, text: str) {
 }
 
 /// Takes a composer out of the state, to put it back changed.
-priv fn lift(mut s: State, thread: bool) -> rocketchat.editor.Editor {
-    if thread { std.mem.replace(mut s.reply, rocketchat.editor.Editor.new()) } else { std.mem.replace(mut s.draft, rocketchat.editor.Editor.new()) }
+priv fn lift(mut s: State, thread: bool) -> ergol.editor.Editor {
+    if thread { std.mem.replace(mut s.reply, ergol.editor.Editor.new()) } else { std.mem.replace(mut s.draft, ergol.editor.Editor.new()) }
 }
 
 /// Puts the text of the clipboard in a composer.
 pub fn State.paste(mut s: State, thread: bool, text: str) { edit(mut s, thread, .Type { text: text.clone() }) }
 
-priv fn edit(mut s: State, thread: bool, step: rocketchat.editor.Step) {
+priv fn edit(mut s: State, thread: bool, step: ergol.editor.Step) {
     let e = lift(mut s, thread)
     let fresh = e.word_after('@').is_none()
     e.step(step, s.now)
@@ -876,9 +876,9 @@ priv fn take_offer(mut s: State, thread: bool, index: u64) {
 }
 
 /// The rooms the filter leaves, in their order.
-pub fn State.rooms(s: State) -> Vec<rocketchat.model.Room> {
+pub fn State.rooms(s: State) -> Vec<ergol.model.Room> {
     let wanted = plain(s.filter.trim())
-    let out: Vec<rocketchat.model.Room> = []
+    let out: Vec<ergol.model.Room> = []
     for r in s.store.screen.rooms { if wanted.is_empty() || plain(r.name).contains(wanted) { out.push(r.clone()) } }
     out
 }
@@ -922,7 +922,7 @@ pub fn State.settle_side(mut s: State, view: f32) -> bool {
 }
 
 /// A thread or a list lies over the composer of the room, which is not drawn then.
-pub fn State.covered(s: State) -> bool { s.width > 0.0 && s.width < rocketchat.view.WIDE && (!s.store.screen.thread.is_empty() || !(s.store.screen.shelf is .Closed)) }
+pub fn State.covered(s: State) -> bool { s.width > 0.0 && s.width < ergol.view.WIDE && (!s.store.screen.thread.is_empty() || !(s.store.screen.shelf is .Closed)) }
 
 /// Closes what covers the composer of the room.
 priv fn uncover(mut s: State) {
@@ -933,9 +933,9 @@ priv fn uncover(mut s: State) {
 /// Where the keyboard goes to write, in the open thread or in the room, or to what covers the room's composer.
 pub fn State.pen(s: State, thread: bool) -> ui.Id {
     let covered = s.covered()
-    if !s.store.screen.thread.is_empty() && (thread || covered) { return rocketchat.view.reply_id() }
-    if !covered { return rocketchat.view.composer_id() }
-    if s.store.screen.shelf is .Found { rocketchat.view.shelf_id() } else { rocketchat.view.shelf_close_id() }
+    if !s.store.screen.thread.is_empty() && (thread || covered) { return ergol.view.reply_id() }
+    if !covered { return ergol.view.composer_id() }
+    if s.store.screen.shelf is .Found { ergol.view.shelf_id() } else { ergol.view.shelf_close_id() }
 }
 
 /// Takes the width of the window. Returns whether the next message has to move the keyboard, from a composer that a small
@@ -991,7 +991,7 @@ pub fn State.tick(mut s: State) -> bool {
     if s.ask_me_at > 0 && s.now >= s.ask_me_at { s.ask_me_at = 0; s.store.jobs.push(.Me) }
     if s.ask_rooms_at > 0 && s.now >= s.ask_rooms_at { s.ask_rooms_at = 0; s.store.jobs.push(.Rooms) }
     // At midnight, « Aujourd’hui » becomes « Hier ».
-    let day = std.mem.replace(mut s.day, rocketchat.clock.day(s.now, s.zone_ms))
+    let day = std.mem.replace(mut s.day, ergol.clock.day(s.now, s.zone_ms))
     let differs = typing || s.day != day || s.count != asked
     if differs { watch(mut s) }
     // A server in the back changes nothing on screen here.
@@ -1003,7 +1003,7 @@ pub fn State.hurries(s: State) -> bool { if s.begins is .Some(b) { b.ask_at > 0 
 
 /// Leads to a message of the shelf: in its thread, or in the room, whose older pages load on the way.
 priv fn go_to_message(mut s: State, id: str, mut cmds: ui.Cmds<Msg>) {
-    let found: Option<rocketchat.model.Message> = .None
+    let found: Option<ergol.model.Message> = .None
     for m in s.store.screen.shelved.messages { if m.id == id { found = .Some(m.clone()) } }
     let .Some(m) = found else { return }
     if !m.in_room {
@@ -1022,7 +1022,7 @@ priv fn seek(mut s: State) {
     if s.seeking.is_empty() { return }
     let t = s.store.screen.timeline
     if t.messages.any({ m => m.id == s.seeking }) {
-        s.feed.go_to(s.seeking, rocketchat.view.ABOVE)
+        s.feed.go_to(s.seeking, ergol.view.ABOVE)
         s.picked = std.mem.replace(mut s.seeking, "")
         return
     }
@@ -1058,12 +1058,12 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .TokenText { shown } => { s.form.trouble = ""; s.form.type_token(shown) }
         .SignIn => {
             if s.form.busy { return }
-            match rocketchat.address.check(s.form.server) {
+            match ergol.address.check(s.form.server) {
                 .Bad { why } => s.form.trouble = why
                 .Good { server } => {
                     let user = s.form.user.trim()
                     if user.is_empty() || s.form.token.is_empty() { s.form.trouble = "Il manque ton identifiant ou ton jeton."; return }
-                    let sign_in = rocketchat.keychain.SignIn { server, user, token: s.form.token.clone() }
+                    let sign_in = ergol.keychain.SignIn { server, user, token: s.form.token.clone() }
                     s.form.trouble = ""
                     s.form.busy = true
                     s.enter(sign_in, false)
@@ -1076,7 +1076,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             // Before it leaves, so that nothing is kept again.
             s.signed_in = false
             leave(mut s, "")
-            s.kept = rocketchat.memory.Memory {}
+            s.kept = ergol.memory.Memory {}
             s.kept_of = ""
         }
         .Server { .. } | .AddServer | .DropServer => {}
@@ -1091,7 +1091,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Submit { thread } => {
             submit(mut s, thread)
             // The button that sends took the keyboard.
-            cmds.focus(if thread { rocketchat.view.reply_id() } else { rocketchat.view.composer_id() })
+            cmds.focus(if thread { ergol.view.reply_id() } else { ergol.view.composer_id() })
         }
         .OfferNext { thread, down } => {
             let n = s.offers(thread).len()
@@ -1099,7 +1099,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .OfferTake { thread, index } => {
             take_offer(mut s, thread, index)
-            cmds.focus(if thread { rocketchat.view.reply_id() } else { rocketchat.view.composer_id() })
+            cmds.focus(if thread { ergol.view.reply_id() } else { ergol.view.composer_id() })
         }
         .OfferShut => s.no_offers = true
         .StartQuote { message, thread } => {
@@ -1166,14 +1166,14 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Face { thread, sign } => {
             s.menu = .None
             edit(mut s, thread, .Type { text: sign })
-            cmds.focus(if thread { rocketchat.view.reply_id() } else { rocketchat.view.composer_id() })
+            cmds.focus(if thread { ergol.view.reply_id() } else { ergol.view.composer_id() })
         }
         .Link { url } => if is_web(url) { s.errands.push(.Browse { url }) }
         .Shelve { shelf } => {
             s.shelf_text = ""
-            let shows = if s.store.screen.shelf == shelf { rocketchat.model.Shelf.Closed } else { shelf }
+            let shows = if s.store.screen.shelf == shelf { ergol.model.Shelf.Closed } else { shelf }
             intend(mut s, .OpenShelf { shelf: shows })
-            cmds.focus(if shows is .Found { rocketchat.view.shelf_id() } else { s.pen(false) })
+            cmds.focus(if shows is .Found { ergol.view.shelf_id() } else { s.pen(false) })
         }
         .ShelfText { text } => s.shelf_text = text
         .ShelfGo => if s.store.screen.shelf is .Found { let room = s.store.screen.room.clone(); let text = s.shelf_text.clone(); intend(mut s, .Search { room, text }) }
@@ -1183,7 +1183,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             close_menus(mut s)
             s.begins = .Some(Beginning {})
             intend(mut s, .FindAnyone { text: "" })
-            cmds.focus(rocketchat.view.begin_id())
+            cmds.focus(ergol.view.begin_id())
         }
         .BeginEdit { step } => begin_edit(mut s, step)
         .BeginGo => {
@@ -1192,13 +1192,13 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if !again { b.busy = true }
             s.begins = .Some(b.clone())
             if again { return }
-            let intent: rocketchat.model.Intent = .Create { name: b.name.clone(), private: b.private, usernames: b.chosen.map { p => p.username.clone() } }
+            let intent: ergol.model.Intent = .Create { name: b.name.clone(), private: b.private, usernames: b.chosen.map { p => p.username.clone() } }
             intend(mut s, intent)
         }
         .Attach { thread } => s.errands.push(.Choose { thread })
         .LetGo { index } => if index < s.held.len() { let _ = s.held.remove(index) catch { std.NotFound { .. } => return } }
         .View { file } => s.viewing = .Some(file)
-        .SaveAs { file } => if rocketchat.files.is_file(file.url) { s.errands.push(.SaveAs { url: file.url.clone(), name: rocketchat.files.safe_name(file.title) }) }
+        .SaveAs { file } => if ergol.files.is_file(file.url) { s.errands.push(.SaveAs { url: file.url.clone(), name: ergol.files.safe_name(file.title) }) }
     }
 }
 
@@ -1245,14 +1245,14 @@ pub fn State.open_named(mut s: State, name: str) {
 
 /// Opens the last thread of the open room. Returns whether there was one.
 pub fn State.open_last_thread(mut s: State) -> bool {
-    let found: Option<rocketchat.model.Intent> = .None
+    let found: Option<ergol.model.Intent> = .None
     for m in s.store.screen.timeline.messages { if m.replies > 0 { found = .Some(.OpenThread { room: m.room.clone(), message: m.id.clone() }) } }
     if found is .Some(intent) { intend(mut s, intent); true } else { false }
 }
 
 /// Shows the last picture of the open room alone. Returns whether there was one.
 pub fn State.view_last_picture(mut s: State) -> bool {
-    let found: Option<rocketchat.model.Attachment> = .None
+    let found: Option<ergol.model.Attachment> = .None
     for m in s.store.screen.timeline.messages { for a in m.attachments { if a.is_image { found = .Some(a.clone()) } } }
     if found is .None { return false }
     s.viewing = found
@@ -1269,7 +1269,7 @@ pub fn State.open_panel(mut s: State, panel: str) {
     if parts[0] == "new" { s.begins = .Some(Beginning { text, ask_at: 1 }); return }
     let menu: Menu = match parts[0] { "jump" => jump_to(s, text), "members" => .People { text: text.clone() }, "faces" => .Faces { thread: false }, "account" => .Account, _ => .None }
     if menu != .None { if menu is .People { .. } { find_people(mut s, text) }; s.menu = menu; return }
-    let shelf: rocketchat.model.Shelf = match parts[0] { "pinned" => .Pinned, "starred" => .Starred, _ => .Found }
+    let shelf: ergol.model.Shelf = match parts[0] { "pinned" => .Pinned, "starred" => .Starred, _ => .Found }
     intend(mut s, .OpenShelf { shelf })
     s.shelf_text = text.clone()
     if shelf is .Found { let room = s.store.screen.room.clone(); intend(mut s, .Search { room, text }) }

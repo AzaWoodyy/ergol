@@ -1,16 +1,16 @@
 /// Where the network threads put their news for the window.
-namespace rocketchat.desk
+namespace ergol.desk
 
 /// One sign-in. `number` tells it from an earlier one, whose late answers must not show.
 pub struct Account { number: u64, server: str, user: str, token: str }
 
-pub struct Told { number: u64, news: rocketchat.store.News }
+pub struct Told { number: u64, news: ergol.store.News }
 
 pub struct Desk { news: std.sync.Sink<Told>, bell: i32 }
 
-pub fn Desk.tell(d: Desk, number: u64, move news: rocketchat.store.News) needs { std.os.Libc } {
+pub fn Desk.tell(d: Desk, number: u64, move news: ergol.store.News) needs { std.os.Libc } {
     let _ = d.news.send(Told { number, news })
-    rocketchat.bell.ring(d.bell)
+    ergol.bell.ring(d.bell)
 }
 
 /// Call it once the threads that hold it have ended.

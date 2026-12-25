@@ -1,5 +1,5 @@
 /// The panel where a talk or a room starts.
-namespace rocketchat.view
+namespace ergol.view
 
 priv const BEGIN_W: f32 = 460.0
 /// How many of the people chosen show.
@@ -7,7 +7,7 @@ priv const CHOSEN: u64 = 9
 
 pub fn begin_id() -> ui.Id { ui.key("root").child("begin").child("panel").child("box").child("top").child("find") }
 
-priv fn begin(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan, up: f32, b: rocketchat.app.Beginning) {
+priv fn begin(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look, p: Plan, up: f32, b: ergol.app.Beginning) {
     curtain(mut v, "begin-veil", c(0x0a1420, if l.dark { 0.42 } else { 0.16 }))
     let y = std.num.min(std.f32.round(p.size.h * 0.16), 120.0)
     let h = std.num.min(560.0, p.size.h - y - 24.0)
@@ -40,13 +40,13 @@ priv fn begin(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Lo
 }
 
 /// One of a few choices.
-priv fn pick(mut v: ui.View<rocketchat.app.Msg>, l: Look, key: str, label: str, on: bool, move msg: rocketchat.app.Msg) {
+priv fn pick(mut v: ui.View<ergol.app.Msg>, l: Look, key: str, label: str, on: bool, move msg: ergol.app.Msg) {
     let st = v.style(ui.Style { font: font(13.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }), color: .Some(if on { l.ink } else { l.soft }), pad: ui.Insets.xy(11.0, 6.0), radius: 14.0, focus_for: v.scope_id().child(key), bg: .Some(if on { l.sel } else { ui.Color.clear() }), hover_bg: .Some(if on { l.sel } else { l.hover }), pressed_bg: .Some(l.press) })
     v.button_styled(key, label, st, move msg)
 }
 
 /// Someone who will be in the room. A press takes them off.
-priv fn chosen(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: rocketchat.model.Person) {
+priv fn chosen(mut v: ui.View<ergol.app.Msg>, l: Look, p: ergol.model.Person) {
     let hit = v.style(ui.Style { font: font(0.0), radius: 16.0, focus_for: v.scope_id().child(p.id).child("hit"), bg: .Some(ui.Color.clear()), hover_bg: .Some(l.press), pressed_bg: .Some(l.press) })
     v.stack(p.id, ui.Box { w: .Fixed(32.0), h: .Fixed(32.0) }) { mut v =>
         face(mut v, l, "f", p.id, p.name, 32.0, .None)
@@ -55,7 +55,7 @@ priv fn chosen(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: rocketchat.model.
 }
 
 /// What the server found for the text.
-priv fn reach(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, b: rocketchat.app.Beginning) {
+priv fn reach(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look, b: ergol.app.Beginning) {
     let r = s.store.screen.reach
     if b.text.trim().is_empty() { quiet(mut v, l, "hint", "Cherche quelqu’un à qui écrire, ou un salon à rejoindre."); return }
     if r.loading || b.ask_at > 0 { quiet(mut v, l, "wait", "Recherche…"); return }

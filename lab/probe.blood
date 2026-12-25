@@ -1,19 +1,19 @@
 /// Proves the client without its window against the lab: alice's link, REST lanes and state run as in the app, while bob
 /// writes through REST. Run it with USER_PASSWORD set, from the main checkout's lab/.env. With `--cut` it then waits for
 /// someone to restart the server, and proves that alice comes back and gets what she missed.
-namespace rocketchat.probe
+namespace ergol.probe
 
 priv const HTTP: str = "http://localhost:3300"
 priv const ROOM: str = "equipe-web"
-priv const CHAIN: str = "blood-rocketchat-lab"
+priv const CHAIN: str = "ergol-lab"
 
 @derive(std.Json) priv struct SignIn { user: str, password: str }
 @derive(std.Json) priv struct SignedIn { userId: str, authToken: str }
 @derive(std.Json) priv struct SignInReply { data: SignedIn }
 
 priv struct Bench {
-    account: rocketchat.desk.Account
-    store: rocketchat.store.Store
+    account: ergol.desk.Account
+    store: ergol.store.Store
     failed: u64 = 0
     /// The size of the last picture that came.
     picture: str = ""
@@ -22,32 +22,32 @@ priv struct Bench {
 /// 64 by 48 pixels of one blue.
 priv const PNG: str = "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAIAAAAuKetIAAAAQ0lEQVR42u3PQQkAAAgEsAthWMMaxgp+hcEKLNXzWgQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQErhaoo+DxA9mkJwAAAABJRU5ErkJggg=="
 
-priv fn sign_in(session: rocketchat.web.Obj, user: str, password: str, number: u64) -> Option<rocketchat.desk.Account> needs { rocketchat.web.Cocoa, objc.BlockSys, std.sys.Stdio } {
+priv fn sign_in(session: ergol.web.Obj, user: str, password: str, number: u64) -> Option<ergol.desk.Account> needs { ergol.web.Cocoa, objc.BlockSys, std.sys.Stdio } {
     let body = std.json.encode(SignIn { user: user.clone(), password: password.clone() })
-    let r = rocketchat.web.fetch(session, rocketchat.web.Request { method: "POST", url: "$HTTP/api/v1/login", headers: [("Content-Type", "application/json")], body: std.bytes.of_str(body) }) { true } catch { e => { std.sys.Stdio.eprintln("${user}: ${e.why()}"); return .None } }
+    let r = ergol.web.fetch(session, ergol.web.Request { method: "POST", url: "$HTTP/api/v1/login", headers: [("Content-Type", "application/json")], body: std.bytes.of_str(body) }) { true } catch { e => { std.sys.Stdio.eprintln("${user}: ${e.why()}"); return .None } }
     let got = std.json.decode<SignInReply>(std.text.from_utf8_lossy(r.body)) catch { std.json.Bad { .. } => return .None }
-    .Some(rocketchat.desk.Account { number, server: HTTP, user: got.data.userId, token: got.data.authToken })
+    .Some(ergol.desk.Account { number, server: HTTP, user: got.data.userId, token: got.data.authToken })
 }
 
 /// Moves news into the state and its wishes out to the threads until `done`, or for `secs`.
-priv fn pump(mut b: Bench, news: std.sync.Channel<rocketchat.desk.Told>, tasks: std.sync.Channel<rocketchat.rest.Task>, files: std.sync.Channel<rocketchat.rest.Task>, orders: std.sync.Channel<rocketchat.link.Order>, secs: i64, done: rocketchat.model.Screen -> bool) -> bool
+priv fn pump(mut b: Bench, news: std.sync.Channel<ergol.desk.Told>, tasks: std.sync.Channel<ergol.rest.Task>, files: std.sync.Channel<ergol.rest.Task>, orders: std.sync.Channel<ergol.link.Order>, secs: i64, done: ergol.model.Screen -> bool) -> bool
     needs { std.sys.Clock, std.sys.Stdio }
 {
-    let until = rocketchat.desk.now() + secs * 1000
+    let until = ergol.desk.now() + secs * 1000
     loop {
         for job in std.mem.take(mut b.store.jobs) {
-            let task = rocketchat.rest.Task { account: b.account.clone(), job: job.clone() }
+            let task = ergol.rest.Task { account: b.account.clone(), job: job.clone() }
             let _ = if job is .Picture { .. } | .Save { .. } | .Upload { .. } { files.send(task) } else { tasks.send(task) }
         }
         for order in std.mem.take(mut b.store.orders) { let _ = orders.send(.Do { order: order.clone() }) }
         if done(b.store.screen) { return true }
-        let left = until - rocketchat.desk.now()
+        let left = until - ergol.desk.now()
         if left <= 0 { return false }
         if news.recv_timeout(left.to_u64() * 1_000_000) is .Ok(told) {
             if told.news is .Refused { why, .. } { std.sys.Stdio.eprintln("      account ${told.number}: $why") }
             if told.news is .Paused { secs: rest, .. } { std.sys.Stdio.eprintln("      account ${told.number}: the server allows no more calls for $rest s. Run the probe again in a minute.") }
             if told.news is .Picture { w, h, .. } { b.picture = "$w by $h" }
-            if told.number == b.account.number { b.store.hear(told.news.clone(), rocketchat.desk.now()) }
+            if told.number == b.account.number { b.store.hear(told.news.clone(), ergol.desk.now()) }
         }
     }
 }
@@ -57,123 +57,123 @@ priv fn say(mut b: Bench, what: str, ok: bool) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("${if ok { "PASS" } else { "FAIL" }}  $what")
 }
 
-priv fn find(t: rocketchat.model.Timeline, id: str) -> Option<rocketchat.model.Message> {
+priv fn find(t: ergol.model.Timeline, id: str) -> Option<ergol.model.Message> {
     for m in t.messages { if m.id == id { return .Some(m.clone()) } }
     .None
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, rocketchat.web.Cocoa, objc.BlockSys } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, ergol.web.Cocoa, objc.BlockSys } {
         let password = std.os.env("USER_PASSWORD") catch { _ => { std.sys.Stdio.eprintln("USER_PASSWORD is not set"); return 2 } }
-        let .Some(session) = rocketchat.web.session() else { return 2 }
+        let .Some(session) = ergol.web.session() else { return 2 }
         let .Some(alice) = sign_in(session, "alice", password, 1) else { std.sys.Stdio.eprintln("alice cannot sign in"); return 2 }
         let .Some(bob) = sign_in(session, "bob", password, 2) else { std.sys.Stdio.eprintln("bob cannot sign in"); return 2 }
-        let news = std.sync.Channel.new<rocketchat.desk.Told>(0)
-        let tasks = std.sync.Channel.new<rocketchat.rest.Task>(0)
-        let files = std.sync.Channel.new<rocketchat.rest.Task>(0)
-        let bobs = std.sync.Channel.new<rocketchat.rest.Task>(0)
-        let orders = std.sync.Channel.new<rocketchat.link.Order>(0)
+        let news = std.sync.Channel.new<ergol.desk.Told>(0)
+        let tasks = std.sync.Channel.new<ergol.rest.Task>(0)
+        let files = std.sync.Channel.new<ergol.rest.Task>(0)
+        let bobs = std.sync.Channel.new<ergol.rest.Task>(0)
+        let orders = std.sync.Channel.new<ergol.link.Order>(0)
         // No window waits here, so nothing listens to the bell.
-        let desk = rocketchat.desk.Desk { news: news.sink(), bell: -1 }
+        let desk = ergol.desk.Desk { news: news.sink(), bell: -1 }
         let failed: u64 = scope {
-            let linked = fork { rocketchat.link.run(session, orders, desk) }
-            let served = fork { rocketchat.rest.run(session, tasks, desk) }
-            let carried = fork { rocketchat.files.run(session, files, desk) }
-            let bobbed = fork { rocketchat.rest.run(session, bobs, desk) }
-            let b = Bench { account: alice.clone(), store: rocketchat.store.Store.new(HTTP) }
-            let stamp = "${rocketchat.desk.now()}"
+            let linked = fork { ergol.link.run(session, orders, desk) }
+            let served = fork { ergol.rest.run(session, tasks, desk) }
+            let carried = fork { ergol.files.run(session, files, desk) }
+            let bobbed = fork { ergol.rest.run(session, bobs, desk) }
+            let b = Bench { account: alice.clone(), store: ergol.store.Store.new(HTTP) }
+            let stamp = "${ergol.desk.now()}"
             let _ = orders.send(.Start { account: alice.clone() })
             say(mut b, "alice signs in and sees her rooms", pump(mut b, news, tasks, files, orders, 10) { s => s.link is .Live && s.ready && !s.me.username.is_empty() })
             let room = ""
             for r in b.store.screen.rooms { if r.name == ROOM { room = r.id.clone() } }
-            b.store.ask(.OpenRoom { room: room.clone() }, rocketchat.desk.now(), "")
+            b.store.ask(.OpenRoom { room: room.clone() }, ergol.desk.now(), "")
             say(mut b, "the open room shows its messages", pump(mut b, news, tasks, files, orders, 10) { s => !s.timeline.loading && !s.timeline.messages.is_empty() })
             // The answers of REST come first here, and the subscription to the room itself must be there for the deletion.
             let _ = pump(mut b, news, tasks, files, orders, 1) { _ => false }
 
             let from_bob = "probe$stamp"
-            let _ = bobs.send(rocketchat.rest.Task { account: bob.clone(), job: .Send { room: room.clone(), thread: "", id: from_bob.clone(), text: "bob speaks" } })
+            let _ = bobs.send(ergol.rest.Task { account: bob.clone(), job: .Send { room: room.clone(), thread: "", id: from_bob.clone(), text: "bob speaks" } })
             say(mut b, "bob's message comes live", pump(mut b, news, tasks, files, orders, 5) { s => find(s.timeline, from_bob).is_some() })
-            let _ = bobs.send(rocketchat.rest.Task { account: bob.clone(), job: .Edit { room: room.clone(), message: from_bob.clone(), text: "bob corrects" } })
+            let _ = bobs.send(ergol.rest.Task { account: bob.clone(), job: .Edit { room: room.clone(), message: from_bob.clone(), text: "bob corrects" } })
             say(mut b, "his edit comes live", pump(mut b, news, tasks, files, orders, 5) { s => if find(s.timeline, from_bob) is .Some(m) { m.edited && m.text == "bob corrects" } else { false } })
-            b.store.ask(.React { message: from_bob.clone(), emoji: ":tada:", on: true }, rocketchat.desk.now(), "")
+            b.store.ask(.React { message: from_bob.clone(), emoji: ":tada:", on: true }, ergol.desk.now(), "")
             say(mut b, "alice's reaction shows", pump(mut b, news, tasks, files, orders, 5) { s => if find(s.timeline, from_bob) is .Some(m) { m.reactions.len() == 1 } else { false } })
 
             let quoting = "quote$stamp"
-            b.store.ask(.Send { room: room.clone(), thread: "", text: "alice agrees", quote: from_bob.clone() }, rocketchat.desk.now(), quoting)
+            b.store.ask(.Send { room: room.clone(), thread: "", text: "alice agrees", quote: from_bob.clone() }, ergol.desk.now(), quoting)
             say(mut b, "alice's quote comes back as one", pump(mut b, news, tasks, files, orders, 5) { s => if find(s.timeline, quoting) is .Some(m) { m.delivery is .Sent && m.text == "alice agrees" && m.quotes.len() == 1 && m.quotes[0].text == "bob corrects" } else { false } })
-            b.store.ask(.Edit { room: room.clone(), message: quoting.clone(), text: "alice insists" }, rocketchat.desk.now(), "")
+            b.store.ask(.Edit { room: room.clone(), message: quoting.clone(), text: "alice insists" }, ergol.desk.now(), "")
             say(mut b, "and stays one through an edit", pump(mut b, news, tasks, files, orders, 5) { s => if find(s.timeline, quoting) is .Some(m) { m.text == "alice insists" && m.quotes.len() == 1 } else { false } })
-            b.store.ask(.Delete { room: room.clone(), message: quoting.clone() }, rocketchat.desk.now(), "")
-            b.store.ask(.FindPeople { room: room.clone(), text: "" }, rocketchat.desk.now(), "")
+            b.store.ask(.Delete { room: room.clone(), message: quoting.clone() }, ergol.desk.now(), "")
+            b.store.ask(.FindPeople { room: room.clone(), text: "" }, ergol.desk.now(), "")
             say(mut b, "the people of the room are known", pump(mut b, news, tasks, files, orders, 5) { s => s.people.any({ p => p.username == "bob" }) })
 
-            b.store.ask(.OpenThread { room: room.clone(), message: from_bob.clone() }, rocketchat.desk.now(), "")
-            let _ = bobs.send(rocketchat.rest.Task { account: bob.clone(), job: .Send { room: room.clone(), thread: from_bob.clone(), id: "re$stamp", text: "bob replies" } })
+            b.store.ask(.OpenThread { room: room.clone(), message: from_bob.clone() }, ergol.desk.now(), "")
+            let _ = bobs.send(ergol.rest.Task { account: bob.clone(), job: .Send { room: room.clone(), thread: from_bob.clone(), id: "re$stamp", text: "bob replies" } })
             say(mut b, "his reply comes in the thread only", pump(mut b, news, tasks, files, orders, 5) { s => find(s.replies, "re$stamp").is_some() && find(s.timeline, "re$stamp").is_none() })
 
             let bytes = std.enc.base64_decode_vec(std.bytes.of_str(PNG), .Standard) catch { std.Malformed { .. } => [] }
-            b.store.ask(.SendFile { room: room.clone(), thread: from_bob.clone(), name: "carré \"bleu\".png", source: .Memory { bytes: bytes.clone() }, text: "a file", quote: from_bob.clone() }, rocketchat.desk.now(), "file$stamp")
+            b.store.ask(.SendFile { room: room.clone(), thread: from_bob.clone(), name: "carré \"bleu\".png", source: .Memory { bytes: bytes.clone() }, text: "a file", quote: from_bob.clone() }, ergol.desk.now(), "file$stamp")
             say(mut b, "alice's picture is there, in the thread, with its text and its quote", pump(mut b, news, tasks, files, orders, 15) { s =>
                 s.replies.messages.any({ m => m.text == "a file" && m.delivery is .Sent && m.quotes.len() == 1 && m.attachments.any({ a => a.is_image && a.size > 0 }) }) && !s.replies.messages.any({ m => m.delivery is .Sending })
             })
-            let sent = rocketchat.model.Attachment { title: "", url: "" }
+            let sent = ergol.model.Attachment { title: "", url: "" }
             let sent_id = ""
             for m in b.store.screen.replies.messages { if m.text == "a file" { sent = m.attachments[0].clone(); sent_id = m.id.clone() } }
             b.store.jobs.push(.Picture { url: sent.thumb.clone(), side: 32 })
             for _ in 0..5 { if b.picture.is_empty() { let _ = pump(mut b, news, tasks, files, orders, 1) { _ => false } } }
             say(mut b, "it comes back as pixels, made smaller", b.picture == "32 by 24")
             let path = "${std.os.env("TMPDIR") ?? "/tmp"}/probe$stamp.png"
-            b.store.ask(.SaveFile { url: sent.url.clone(), path: path.clone() }, rocketchat.desk.now(), "")
+            b.store.ask(.SaveFile { url: sent.url.clone(), path: path.clone() }, ergol.desk.now(), "")
             let saved = pump(mut b, news, tasks, files, orders, 10) { s => s.saving.is_empty() }
             let same = (std.sys.Fs.read(path) catch { std.sys.IoError { .. } => [] }) == bytes
             say(mut b, "and as the same file on the disk", saved && same && !bytes.is_empty())
             std.sys.Fs.remove(path) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("      $path stays behind") }
-            b.store.ask(.SendFile { room: room.clone(), thread: "", name: "a.svg", source: .Memory { bytes: std.bytes.of_str("<svg/>") }, text: "", quote: "" }, rocketchat.desk.now(), "svg$stamp")
+            b.store.ask(.SendFile { room: room.clone(), thread: "", name: "a.svg", source: .Memory { bytes: std.bytes.of_str("<svg/>") }, text: "", quote: "" }, ergol.desk.now(), "svg$stamp")
             say(mut b, "a file the server refuses is kept as not sent", pump(mut b, news, tasks, files, orders, 10) { s => if find(s.timeline, "svg$stamp") is .Some(m) { m.delivery is .Failed } else { false } })
             b.store.ask(.DismissNotice, 0, "")
             b.store.ask(.Discard { room: room.clone(), message: "svg$stamp" }, 0, "")
-            b.store.ask(.Delete { room: room.clone(), message: sent_id }, rocketchat.desk.now(), "")
+            b.store.ask(.Delete { room: room.clone(), message: sent_id }, ergol.desk.now(), "")
 
-            b.store.ask(.Search { room: room.clone(), text: from_bob.clone() }, rocketchat.desk.now(), "")
+            b.store.ask(.Search { room: room.clone(), text: from_bob.clone() }, ergol.desk.now(), "")
             let _ = pump(mut b, news, tasks, files, orders, 5) { s => !s.shelved.loading }
-            b.store.ask(.Search { room: room.clone(), text: "bob corrects" }, rocketchat.desk.now(), "")
+            b.store.ask(.Search { room: room.clone(), text: "bob corrects" }, ergol.desk.now(), "")
             say(mut b, "a search finds bob's message", pump(mut b, news, tasks, files, orders, 5) { s => find(s.shelved, from_bob).is_some() })
-            b.store.ask(.Star { message: from_bob.clone(), on: true }, rocketchat.desk.now(), "")
+            b.store.ask(.Star { message: from_bob.clone(), on: true }, ergol.desk.now(), "")
             say(mut b, "a star shows", pump(mut b, news, tasks, files, orders, 5) { s => if find(s.timeline, from_bob) is .Some(m) { m.starred } else { false } })
-            b.store.ask(.OpenShelf { shelf: .Starred }, rocketchat.desk.now(), "")
+            b.store.ask(.OpenShelf { shelf: .Starred }, ergol.desk.now(), "")
             say(mut b, "the starred messages load", pump(mut b, news, tasks, files, orders, 5) { s => find(s.shelved, from_bob).is_some() })
-            b.store.ask(.Star { message: from_bob.clone(), on: false }, rocketchat.desk.now(), "")
+            b.store.ask(.Star { message: from_bob.clone(), on: false }, ergol.desk.now(), "")
             say(mut b, "and lose the one without its star", pump(mut b, news, tasks, files, orders, 5) { s => find(s.shelved, from_bob).is_none() })
-            b.store.ask(.FindAnyone { text: "chl" }, rocketchat.desk.now(), "")
+            b.store.ask(.FindAnyone { text: "chl" }, ergol.desk.now(), "")
             say(mut b, "chloe is found on the server", pump(mut b, news, tasks, files, orders, 5) { s => s.reach.people.any({ p => p.username == "chloe" }) })
-            b.store.ask(.StartDirect { username: "chloe" }, rocketchat.desk.now(), "")
+            b.store.ask(.StartDirect { username: "chloe" }, ergol.desk.now(), "")
             say(mut b, "a talk with her opens", pump(mut b, news, tasks, files, orders, 8) { s => s.room != room })
-            b.store.ask(.Create { name: "probe-$stamp", private: true, usernames: ["bob"] }, rocketchat.desk.now(), "")
+            b.store.ask(.Create { name: "probe-$stamp", private: true, usernames: ["bob"] }, ergol.desk.now(), "")
             let name = "probe-$stamp"
             say(mut b, "a new private group opens", pump(mut b, news, tasks, files, orders, 8) { s => s.rooms.any({ r => r.id == s.room && r.name == name }) })
             let made = b.store.screen.room.clone()
             if made != room {
-                let gone = rocketchat.web.Request { method: "POST", url: "$HTTP/api/v1/groups.delete", headers: [("X-User-Id", alice.user.clone()), ("X-Auth-Token", alice.token.clone()), ("Content-Type", "application/json")], body: std.bytes.of_str("{\"roomId\":\"$made\"}") }
-                if (try rocketchat.web.fetch(session, gone) { true }).is_err() { std.sys.Stdio.eprintln("      $name stays behind") }
+                let gone = ergol.web.Request { method: "POST", url: "$HTTP/api/v1/groups.delete", headers: [("X-User-Id", alice.user.clone()), ("X-Auth-Token", alice.token.clone()), ("Content-Type", "application/json")], body: std.bytes.of_str("{\"roomId\":\"$made\"}") }
+                if (try ergol.web.fetch(session, gone) { true }).is_err() { std.sys.Stdio.eprintln("      $name stays behind") }
             }
             say(mut b, "and goes when it is deleted", pump(mut b, news, tasks, files, orders, 5) { s => s.room.is_empty() })
-            b.store.ask(.OpenRoom { room: room.clone() }, rocketchat.desk.now(), "")
+            b.store.ask(.OpenRoom { room: room.clone() }, ergol.desk.now(), "")
             let _ = pump(mut b, news, tasks, files, orders, 5) { s => !s.timeline.loading && !s.timeline.messages.is_empty() }
 
             let own = "own$stamp"
-            b.store.ask(.Send { room: room.clone(), thread: "", text: "alice speaks", quote: "" }, rocketchat.desk.now(), own)
+            b.store.ask(.Send { room: room.clone(), thread: "", text: "alice speaks", quote: "" }, ergol.desk.now(), own)
             let shown = if find(b.store.screen.timeline, own) is .Some(m) { m.delivery is .Sending } else { false }
             say(mut b, "alice's message shows at once", shown)
             say(mut b, "and then as sent", pump(mut b, news, tasks, files, orders, 5) { s => if find(s.timeline, own) is .Some(m) { m.delivery is .Sent } else { false } })
-            let _ = tasks.send(rocketchat.rest.Task { account: alice.clone(), job: .Send { room: room.clone(), thread: "", id: own.clone(), text: "alice speaks" } })
+            let _ = tasks.send(ergol.rest.Task { account: alice.clone(), job: .Send { room: room.clone(), thread: "", id: own.clone(), text: "alice speaks" } })
             let _ = pump(mut b, news, tasks, files, orders, 1) { _ => false }
             say(mut b, "sending the same message twice is no failure", b.store.screen.notice.is_empty())
-            b.store.ask(.Delete { room: room.clone(), message: own.clone() }, rocketchat.desk.now(), "")
+            b.store.ask(.Delete { room: room.clone(), message: own.clone() }, ergol.desk.now(), "")
             say(mut b, "her deletion removes it", pump(mut b, news, tasks, files, orders, 5) { s => find(s.timeline, own).is_none() })
-            let _ = bobs.send(rocketchat.rest.Task { account: bob.clone(), job: .Delete { room: room.clone(), message: from_bob.clone() } })
+            let _ = bobs.send(ergol.rest.Task { account: bob.clone(), job: .Delete { room: room.clone(), message: from_bob.clone() } })
             say(mut b, "bob's deletion leaves a mark, because his message has a reply", pump(mut b, news, tasks, files, orders, 5) { s => if find(s.timeline, from_bob) is .Some(m) { m.system } else { false } })
-            let _ = bobs.send(rocketchat.rest.Task { account: bob.clone(), job: .Delete { room: room.clone(), message: "re$stamp" } })
+            let _ = bobs.send(ergol.rest.Task { account: bob.clone(), job: .Delete { room: room.clone(), message: "re$stamp" } })
             say(mut b, "his reply goes, live", pump(mut b, news, tasks, files, orders, 5) { s => find(s.replies, "re$stamp").is_none() })
 
             if std.os.args().contains("--cut") {
@@ -182,28 +182,28 @@ pub fn main() -> u8 {
                 // Bob comes back first: alice's link rests between two tries, and this message arrives without her.
                 let missed = "gap$stamp"
                 let early = false
-                let until = rocketchat.desk.now() + 120_000
-                while !early && rocketchat.desk.now() < until {
-                    let _ = bobs.send(rocketchat.rest.Task { account: bob.clone(), job: .Send { room: room.clone(), thread: "", id: missed.clone(), text: "written during the cut" } })
+                let until = ergol.desk.now() + 120_000
+                while !early && ergol.desk.now() < until {
+                    let _ = bobs.send(ergol.rest.Task { account: bob.clone(), job: .Send { room: room.clone(), thread: "", id: missed.clone(), text: "written during the cut" } })
                     // Bob's own yes, not alice's link, tells that the message is there.
                     if news.recv_timeout(2_000_000_000) is .Ok(told) {
-                        if told.number == 2 { early = told.news is .Message { .. } } else { b.store.hear(told.news.clone(), rocketchat.desk.now()) }
+                        if told.number == 2 { early = told.news is .Message { .. } } else { b.store.hear(told.news.clone(), ergol.desk.now()) }
                     }
                     if !early { std.tasks.sleep(std.time.millis(300)) catch { std.tasks.Cancelled { .. } => break } }
                 }
                 std.sys.Stdio.eprintln("      bob wrote while alice's link was ${if b.store.screen.link is .Live { "up" } else { "down" }}")
                 say(mut b, "alice comes back and gets what she missed", early && pump(mut b, news, tasks, files, orders, 90) { s => s.link is .Live && find(s.timeline, missed).is_some() })
-                let _ = bobs.send(rocketchat.rest.Task { account: bob.clone(), job: .Delete { room: room.clone(), message: missed.clone() } })
+                let _ = bobs.send(ergol.rest.Task { account: bob.clone(), job: .Delete { room: room.clone(), message: missed.clone() } })
                 say(mut b, "events come live again", pump(mut b, news, tasks, files, orders, 60) { s => find(s.timeline, missed).is_none() })
             }
             // An entry of its own, so the owner's sign-in stays as it is.
-            let kept = rocketchat.keychain.SignIn { server: HTTP, user: alice.user.clone(), token: "not \"a\" real token" }
+            let kept = ergol.keychain.SignIn { server: HTTP, user: alice.user.clone(), token: "not \"a\" real token" }
             let back = try {
-                rocketchat.keychain.write(CHAIN, [kept.clone()])?
-                rocketchat.keychain.write(CHAIN, [kept.clone()])?
-                let got = rocketchat.keychain.read(CHAIN)?
-                rocketchat.keychain.forget(CHAIN)?
-                got == [kept.clone()] && rocketchat.keychain.read(CHAIN)?.is_empty()
+                ergol.keychain.write(CHAIN, [kept.clone()])?
+                ergol.keychain.write(CHAIN, [kept.clone()])?
+                let got = ergol.keychain.read(CHAIN)?
+                ergol.keychain.forget(CHAIN)?
+                got == [kept.clone()] && ergol.keychain.read(CHAIN)?.is_empty()
             } catch { std.sys.IoError { .. } => false }
             say(mut b, "the keychain gives the sign-in back, then forgets it", back)
             std.sync.Channel.close(tasks)
@@ -216,7 +216,7 @@ pub fn main() -> u8 {
             carried.join_ok()
             b.failed
         }
-        rocketchat.desk.Desk.close(move desk)
+        ergol.desk.Desk.close(move desk)
         std.sync.Channel.close(news)
         std.sync.Channel.release(move news)
         std.sync.Channel.release(move tasks)

@@ -1,7 +1,7 @@
 /// Breaks text into lines of a given width. The toolkit wraps text of one style by itself, but tells nobody where, and
 /// a line of several styles or an editor has to know. Widths come from `measure`, always for whole words, so few of them
 /// are asked for.
-namespace rocketchat.wrap
+namespace ergol.wrap
 
 /// Bytes `start..end` of a text. A line that a break ends does not hold the break.
 @derive(Copy, Eq, Show)
@@ -24,7 +24,7 @@ pub fn lines(text: str, width: f32, measure: |str| -> f32) -> Vec<Line> {
     let gap = space(measure)
     let from: u64 = 0
     loop {
-        let (_, end) = rocketchat.editor.line_of(text, from)
+        let (_, end) = ergol.editor.line_of(text, from)
         let start = from
         let at = from
         let x: f32 = 0.0
@@ -121,7 +121,7 @@ priv struct Atom { piece: u64, text: str, width: f32, spaces: u64, gap: f32 }
 priv fn clings(before: str, after: str) -> bool { before.ends_with("«") || ["?", "!", ":", ";", "»"].any { mark => after.starts_with(mark) && after.len() <= 4 } }
 
 /// Sets pieces of different looks one after the other. Only a space may end a line.
-pub fn flow(pieces: Vec<rocketchat.markup.Piece>, width: f32, measure: |str, rocketchat.markup.Marks| -> f32) -> Vec<Vec<Run>> {
+pub fn flow(pieces: Vec<ergol.markup.Piece>, width: f32, measure: |str, ergol.markup.Marks| -> f32) -> Vec<Vec<Run>> {
     let atoms: Vec<Atom> = []
     for p in 0..pieces.len() {
         let text = pieces[p].text

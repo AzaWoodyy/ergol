@@ -1,5 +1,5 @@
 /// What is open above the conversation, and what glides in it.
-namespace rocketchat.app
+namespace ergol.app
 
 /// What is open above the window, one at a time.
 @derive(Eq)
@@ -20,7 +20,7 @@ pub enum Menu {
 pub enum More { None, Faces, Deeds }
 
 /// Says what the end of a list looks like: another message or someone who writes changes it.
-priv fn end_of(room: str, t: rocketchat.model.Timeline, typing: u64) -> str {
+priv fn end_of(room: str, t: ergol.model.Timeline, typing: u64) -> str {
     let last = if t.messages.is_empty() { "" } else { t.messages[t.messages.len() - 1].id.clone() }
     "$room $last $typing"
 }
@@ -55,9 +55,9 @@ pub fn plain(text: str) -> str {
 priv const FOUND: u64 = 7
 
 /// The rooms the switcher offers: names that start with the text first, or what waits for the person when there is none.
-pub fn State.found(s: State, text: str) -> Vec<rocketchat.model.Room> {
+pub fn State.found(s: State, text: str) -> Vec<ergol.model.Room> {
     let wanted = plain(text.trim())
-    let (first, rest): (Vec<rocketchat.model.Room>, Vec<rocketchat.model.Room>) = ([], [])
+    let (first, rest): (Vec<ergol.model.Room>, Vec<ergol.model.Room>) = ([], [])
     for r in s.store.screen.rooms {
         let name = plain(r.name)
         if !name.contains(wanted) { continue }
@@ -68,9 +68,9 @@ pub fn State.found(s: State, text: str) -> Vec<rocketchat.model.Room> {
 }
 
 /// The people of the open room whose name holds `text`, by name.
-pub fn State.people(s: State, text: str) -> Vec<rocketchat.model.Person> {
+pub fn State.people(s: State, text: str) -> Vec<ergol.model.Person> {
     let wanted = plain(text.trim())
-    let out: Vec<rocketchat.model.Person> = []
+    let out: Vec<ergol.model.Person> = []
     for p in s.store.screen.people { if plain(p.username).contains(wanted) || plain(p.name).contains(wanted) { out.push(p.clone()) } }
     out.sort_by { a, b => plain(a.name).cmp(plain(b.name)) }
     out
@@ -93,9 +93,9 @@ priv fn open_menu(mut s: State, menu: Menu, mut cmds: ui.Cmds<Msg>) {
     s.viewing = .None
     no_more(mut s)
     s.menu = menu.clone()
-    if menu is .Jump { text, .. } { s.menu = jump_to(s, text); cmds.focus(rocketchat.view.jump_id()) }
+    if menu is .Jump { text, .. } { s.menu = jump_to(s, text); cmds.focus(ergol.view.jump_id()) }
     if menu is .People { text } {
-        cmds.focus(rocketchat.view.people_id())
+        cmds.focus(ergol.view.people_id())
         find_people(mut s, text)
     }
 }

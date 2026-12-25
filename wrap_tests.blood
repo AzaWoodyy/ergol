@@ -1,4 +1,4 @@
-namespace rocketchat.wrap
+namespace ergol.wrap
 
 /// Every letter is one point wide.
 priv fn wide(s: str) -> f32 {
@@ -34,26 +34,26 @@ test "a caret and a click meet at the same place" {
 }
 
 test "pieces share a line, and marks do not cut a word" {
-    let set = flow(rocketchat.markup.pieces("un *gras*, fin"), 9.0, { s, _ => wide(s) })
+    let set = flow(ergol.markup.pieces("un *gras*, fin"), 9.0, { s, _ => wide(s) })
     let all: Vec<str> = []
     for line in set { all.push(std.text.join(line.map({ r => "${r.piece}${r.text}" }), "/")) }
     assert all == ["0un /1gras/2, ", "2fin"]
 }
 
 test "a long address goes on over several lines" {
-    let set = flow(rocketchat.markup.pieces("https://example.com/a/long/address"), 16.0, { s, _ => wide(s) })
+    let set = flow(ergol.markup.pieces("https://example.com/a/long/address"), 16.0, { s, _ => wide(s) })
     assert set.len() == 3
     for line in set { let w: f32 = 0.0; for r in line { w += r.width }; assert w <= 16.0 }
 }
 
 test "the space after a word of several lines stays" {
-    let set = flow(rocketchat.markup.pieces("*a* bcdefghijklmnopqrst uv"), 16.0, { s, _ => wide(s) })
+    let set = flow(ergol.markup.pieces("*a* bcdefghijklmnopqrst uv"), 16.0, { s, _ => wide(s) })
     let all = ""
     for line in set { for r in line { all.push(r.text) } }
     assert all == "a bcdefghijklmnopqrst uv"
 }
 
 test "a French question mark does not start a line" {
-    let set = flow(rocketchat.markup.pieces("on garde ?"), 8.0, { s, _ => wide(s) })
+    let set = flow(ergol.markup.pieces("on garde ?"), 8.0, { s, _ => wide(s) })
     assert set.map({ line => std.text.join(line.map({ r => r.text.clone() }), "") }) == ["on ", "garde ?"]
 }

@@ -1,4 +1,4 @@
-namespace rocketchat.limits
+namespace ergol.limits
 
 test "an endpoint rests until the server's reset, the others do not" {
     let l = Limits {}

@@ -4,14 +4,14 @@
 set -eu
 cd "$(dirname "$0")"
 PATH="$HOME/.blood/bin:$PATH"
-name="Rocketchat Client"
+name="Ergol"
 here="/Applications/$name.app"
 made=$(mktemp -d)
 trap 'rm -rf "$made"' EXIT
 app="$made/$name.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-blood build --release -o "$app/Contents/MacOS/rocketchat"
-cp rocketchat.icns "$app/Contents/Resources/"
+blood build --release -o "$app/Contents/MacOS/ergol"
+cp ergol.icns "$app/Contents/Resources/"
 # NSAllowsLocalNetworking lets http reach a server on this Mac, and no other. LSFileQuarantineEnabled makes macOS check a
 # saved file before it opens for the first time.
 cat > "$app/Contents/Info.plist" <<PLIST
@@ -19,9 +19,9 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
     <key>CFBundleName</key><string>$name</string>
-    <key>CFBundleIdentifier</key><string>local.rocketchat-client</string>
-    <key>CFBundleExecutable</key><string>rocketchat</string>
-    <key>CFBundleIconFile</key><string>rocketchat</string>
+    <key>CFBundleIdentifier</key><string>local.ergol</string>
+    <key>CFBundleExecutable</key><string>ergol</string>
+    <key>CFBundleIconFile</key><string>ergol</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.social-networking</string>

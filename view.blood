@@ -1,12 +1,12 @@
 /// The window: the conversation fills it, and everything else floats above on glass. It reads [[model.Screen]] and sends
 /// [[model.Intent]].
-namespace rocketchat.view
+namespace ergol.view
 
-pub fn composer_id() -> ui.Id { ui.key("root").child("room").child("foot").child(rocketchat.app.COMPOSER) }
-pub fn reply_id() -> ui.Id { ui.key("root").child("thread").child("foot").child(rocketchat.app.REPLY) }
+pub fn composer_id() -> ui.Id { ui.key("root").child("room").child("foot").child(ergol.app.COMPOSER) }
+pub fn reply_id() -> ui.Id { ui.key("root").child("thread").child("foot").child(ergol.app.REPLY) }
 pub fn feed_id(thread: bool) -> ui.Id { ui.key("root").child(if thread { "thread" } else { "room" }).child("feed").child("list") }
 
-pub fn draw(s: rocketchat.app.State, mut v: ui.View<rocketchat.app.Msg>) {
+pub fn draw(s: ergol.app.State, mut v: ui.View<ergol.app.Msg>) {
     let l = look(s.dark)
     let size = v.vp()
     if s.account.is_none() || s.form.busy { v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v => wall(mut v, s.wall, l, size); sign_in(mut v, s, l) }; return }
@@ -33,17 +33,17 @@ pub fn draw(s: rocketchat.app.State, mut v: ui.View<rocketchat.app.Msg>) {
 }
 
 /// The keys that work whatever is open. A curtain holds back those of the window, so it has them too.
-priv fn everywhere(mut v: ui.View<rocketchat.app.Msg>) {
+priv fn everywhere(mut v: ui.View<ergol.app.Msg>) {
     v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .Open { menu: .Jump { text: "", room: "" } })
     v.key(.Escape, ui.Mods {}, .Escape)
 }
 
-priv fn wall(mut v: ui.View<rocketchat.app.Msg>, w: Wall, l: Look, size: ui.Size) {
+priv fn wall(mut v: ui.View<ergol.app.Msg>, w: Wall, l: Look, size: ui.Size) {
     v.stack("wall", ui.Box { w: .Fill, h: .Fill, style: fill(mut v, wall_at(l.dark, 0.5, 0.5)) }) { mut v => paint_wall(mut v, w, l.dark, size, 0.0, size.h, 1.0, 1.0) }
 }
 
 /// The open conversation. Returns how far its composer reaches from the bottom of the window.
-priv fn room(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan, beside: bool) -> f32 {
+priv fn room(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look, p: Plan, beside: bool) -> f32 {
     let sc = s.store.screen
     let pen_w = p.col - PEN_PLUS - PEN_TOOLS
     let tall = pen_height(mut v, s.draft, pen_w)
@@ -77,7 +77,7 @@ priv fn room(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
         let offers = s.offers(false)
         v.row("foot", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: inset.left, top: inset.top + above, right: inset.right, bottom: inset.bottom }, style: over(mut v, shows) }) { mut v =>
             pen_plus(mut v, l, false, tall)
-            pen(mut v, l, rocketchat.app.COMPOSER, if r.read_only { "Seules certaines personnes écrivent ici" } else if r.kind == .Direct { "Écrire à ${r.name.split(" ")[0]}" } else { fit(mut v, "Écrire dans ${r.name}", pen_w - 36.0, font(15.0)) }, s.draft, pen_w, false, offers.len(), s.choice)
+            pen(mut v, l, ergol.app.COMPOSER, if r.read_only { "Seules certaines personnes écrivent ici" } else if r.kind == .Direct { "Écrire à ${r.name.split(" ")[0]}" } else { fit(mut v, "Écrire dans ${r.name}", pen_w - 36.0, font(15.0)) }, s.draft, pen_w, false, offers.len(), s.choice)
             pen_tools(mut v, s, l, false, tall)
         }
         offered(mut v, s, l, offers, false, p.size, p.left, p.size.h - reach)
@@ -86,12 +86,12 @@ priv fn room(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
 }
 
 /// The button that adds files, at the start of a composer `tall` points high.
-priv fn pen_plus(mut v: ui.View<rocketchat.app.Msg>, l: Look, thread: bool, tall: f32) {
+priv fn pen_plus(mut v: ui.View<ergol.app.Msg>, l: Look, thread: bool, tall: f32) {
     v.row("plus", ui.Box { w: .Fixed(PEN_PLUS), h: .Fixed(tall), align: .End, pad: ui.Insets { left: 7.0, top: 0.0, right: 0.0, bottom: 7.0 } }) { mut v => symbol(mut v, l, "add", "plus", "Joindre un fichier", BUTTON, 15.0, l.soft, .Attach { thread }) }
 }
 
 /// The emoji and the send button, at the end of a composer `tall` points high.
-priv fn pen_tools(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, thread: bool, tall: f32) {
+priv fn pen_tools(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look, thread: bool, tall: f32) {
     let e = if thread { s.reply } else { s.draft }
     let edits = !thread && !s.editing.is_empty()
     let ready = !e.text.trim().is_empty() || (!edits && !s.holds(thread).is_empty())
@@ -106,7 +106,7 @@ priv fn pen_tools(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l
     }
 }
 
-priv fn aside_height(s: rocketchat.app.State, thread: bool) -> f32 {
+priv fn aside_height(s: ergol.app.State, thread: bool) -> f32 {
     let quote = if thread { s.reply_quoting } else { s.quoting }
     let said: u64 = if (!thread && !s.editing.is_empty()) || !quote.is_empty() { 1 } else { 0 }
     let n = said + s.holds(thread).len()
@@ -114,14 +114,14 @@ priv fn aside_height(s: rocketchat.app.State, thread: bool) -> f32 {
 }
 
 /// Above the text of a composer: what it changes or quotes, and the files that leave with it.
-priv fn aside(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, thread: bool, width: f32) {
+priv fn aside(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look, thread: bool, width: f32) {
     let quote = if thread { s.reply_quoting } else { s.quoting }
     let edits = !thread && !s.editing.is_empty()
     v.col("aside", ui.Box { w: .Fill, pad: ui.Insets { left: 18.0, top: 6.0, right: 7.0, bottom: 0.0 } }) { mut v =>
         if edits || !quote.is_empty() {
             v.row("about", ui.Box { w: .Fill, h: .Fixed(32.0), align: .Center, gap: 9.0 }) { mut v =>
                 v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fixed(20.0), style: fill(mut v, l.accent_ink, 1.5) })
-                let said = if edits { "Tu modifies ton message" } else if s.message(quote) is .Some(m) { "${m.author.name} : ${rocketchat.markup.flat(rocketchat.wire.summary(m))}" } else { "" }
+                let said = if edits { "Tu modifies ton message" } else if s.message(quote) is .Some(m) { "${m.author.name} : ${ergol.markup.flat(ergol.wire.summary(m))}" } else { "" }
                 v.row("t", ui.Box { w: .Fill }) { mut v => line(mut v, "t", said, width - 90.0, 13.0, ui.FACE_REGULAR, l.soft) }
                 symbol(mut v, l, "stop", "xmark", "Annuler", 26.0, 11.0, l.soft, if edits { .StopEdit } else { .StopQuote { thread } })
             }
@@ -137,7 +137,7 @@ priv fn aside(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Lo
 }
 
 /// The arrow that leads back to the last messages.
-priv fn latest(mut v: ui.View<rocketchat.app.Msg>, l: Look, thread: bool, right: f32, bottom: f32) {
+priv fn latest(mut v: ui.View<ergol.app.Msg>, l: Look, thread: bool, right: f32, bottom: f32) {
     v.col(if thread { "thread-latest" } else { "latest" }, ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right, bottom }, style: arriving(mut v, 8.0) }) { mut v =>
         let st = v.style(ui.Style { overlay: true, radius: 19.0, bg: .Some(l.menu), border_w: 1.0, border: .Some(l.edge), shadow_blur: 16.0, shadow_dy: 5.0, shadow_alpha: 0.18 })
         v.stack("b", ui.Box { w: .Fixed(38.0), h: .Fixed(38.0), style: st }) { mut v => symbol(mut v, l, "go", "chevron.down", "Aller aux derniers messages", 38.0, 14.0, l.ink, .ToEnd { thread }) }
@@ -145,7 +145,7 @@ priv fn latest(mut v: ui.View<rocketchat.app.Msg>, l: Look, thread: bool, right:
 }
 
 /// The names that can end the one being typed, above the composer whose top is at `y`.
-priv fn offered(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, offers: Vec<rocketchat.app.Offer>, thread: bool, size: ui.Size, x: f32, y: f32) {
+priv fn offered(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look, offers: Vec<ergol.app.Offer>, thread: bool, size: ui.Size, x: f32, y: f32) {
     if offers.is_empty() { return }
     let h = 12.0 + 36.0 * offers.len().to_f32()
     v.col("offers", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y - 8.0 - h, right: size.w - x - 300.0, bottom: size.h - y + 8.0 }, style: over(mut v) }) { mut v =>
@@ -171,7 +171,7 @@ priv fn offered(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: 
     }
 }
 
-priv fn head(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan, r: rocketchat.model.Room) {
+priv fn head(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look, p: Plan, r: ergol.model.Room) {
     let from = p.side + GAP + 10.0
     let acts: f32 = if r.kind == .Direct { 114.0 } else { 148.0 }
     let most = std.num.min(460.0, p.right - from - 24.0 - acts)
@@ -199,14 +199,14 @@ priv fn head(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
 }
 
 /// A sentence in the middle of a conversation with nothing in it.
-priv fn hollow(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: Plan, text: str) {
+priv fn hollow(mut v: ui.View<ergol.app.Msg>, l: Look, p: Plan, text: str) {
     // A short wait says nothing: the words come only when it lasts.
     let late = v.style(ui.Style { fade_enter: true, transition: .Curve(ui.motion.Spring { duration: 1.4, bounce: 0.0 }), opacity_window: ui.OpacityWindow { start: 0.7, end: 1.0 } })
     v.col("hollow:$text", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { left: p.side + GAP + 10.0, top: 0.0, right: p.size.w - p.right, bottom: 0.0 }, style: late }) { mut v => v.text("t", text, ink(mut v, 15.0, ui.FACE_REGULAR, l.soft)) }
 }
 
 /// Says that the messages did not come, below the title.
-priv fn broken(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: Plan, again: rocketchat.model.Intent) {
+priv fn broken(mut v: ui.View<ergol.app.Msg>, l: Look, p: Plan, again: ergol.model.Intent) {
     v.row("broken", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets { left: p.left, top: 58.0, right: p.size.w - p.left - p.col, bottom: 0.0 }, style: over(mut v) }) { mut v =>
         v.row("b", ui.Box { w: .Hug, h: .Fixed(40.0), align: .Center, gap: 8.0, pad: ui.Insets { left: 16.0, top: 0.0, right: 8.0, bottom: 0.0 }, style: glass(mut v, l, 20.0, true) }) { mut v =>
             v.text("t", "Les messages n’ont pas pu être chargés.", ink(mut v, 14.0, ui.FACE_REGULAR, l.ink))
@@ -216,7 +216,7 @@ priv fn broken(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: Plan, again: rock
 }
 
 /// The glass at the right, for a thread or a list. Returns the space around it and how much it shows yet.
-priv fn beside(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: Plan, leaves: bool) -> (ui.Insets, f32) {
+priv fn beside(mut v: ui.View<ergol.app.Msg>, l: Look, p: Plan, leaves: bool) -> (ui.Insets, f32) {
     let slide = (1.0 - p.open) * 28.0
     let inset = ui.Insets { left: p.size.w - GAP - p.thread + slide, top: GAP, right: GAP - slide, bottom: GAP }
     // The keyboard does not go to a field that is not seen at all, so the first frame shows a trace of it.
@@ -228,7 +228,7 @@ priv fn beside(mut v: ui.View<rocketchat.app.Msg>, l: Look, p: Plan, leaves: boo
 }
 
 /// The title of what is at the right, and the button that closes it.
-priv fn beside_head(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, title: str, close: str, inner: f32, move msg: rocketchat.app.Msg) {
+priv fn beside_head(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look, title: str, close: str, inner: f32, move msg: ergol.app.Msg) {
     v.row("head", ui.Box { w: .Fill, h: .Fixed(58.0), align: .Center, pad: ui.Insets { left: 8.0, top: 0.0, right: 2.0, bottom: 0.0 } }) { mut v =>
         v.col("t", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
             v.text("a", title, ink(mut v, 16.0, ui.FACE_SEMIBOLD, l.ink))
@@ -239,7 +239,7 @@ priv fn beside_head(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State,
 }
 
 /// The open thread. Returns how far its composer reaches from the bottom of the window.
-priv fn thread(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan) -> f32 {
+priv fn thread(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look, p: Plan) -> f32 {
     let sc = s.store.screen
     let (inset, seen) = beside(mut v, l, p, s.parting)
     let inner = p.thread - 20.0
@@ -257,7 +257,7 @@ priv fn thread(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: L
         if above > 0.0 { v.col("foot-aside", ui.Box { w: .Fill }) { mut v => aside(mut v, s, l, true, inner) } }
         v.row("foot", ui.Box { w: .Fill, h: .Fixed(tall), style: ground }) { mut v =>
             pen_plus(mut v, l, true, tall)
-            pen(mut v, l, rocketchat.app.REPLY, "Répondre dans le fil", s.reply, pen_w, true, s.offers(true).len(), s.choice)
+            pen(mut v, l, ergol.app.REPLY, "Répondre dans le fil", s.reply, pen_w, true, s.offers(true).len(), s.choice)
             pen_tools(mut v, s, l, true, tall)
         }
     }
@@ -266,7 +266,7 @@ priv fn thread(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: L
     GAP + 10.0 + tall + above
 }
 
-priv fn notice(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan) {
+priv fn notice(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look, p: Plan) {
     let sc = s.store.screen
     if sc.notice.is_empty() { return }
     let most = p.right - p.side - 60.0
@@ -279,7 +279,7 @@ priv fn notice(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: L
     }
 }
 
-priv fn sign_in(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look) {
+priv fn sign_in(mut v: ui.View<ergol.app.Msg>, s: ergol.app.State, l: Look) {
     let f = s.form
     v.col("sign-in", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: over(mut v) }) { mut v =>
         v.col("form", ui.Box { w: .Fixed(400.0), h: .Hug, gap: 12.0, pad: ui.Insets.all(26.0), style: glass(mut v, l, 24.0) }) { mut v =>

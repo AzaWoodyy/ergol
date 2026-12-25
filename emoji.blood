@@ -1,5 +1,5 @@
 /// The short names Rocket.Chat writes for emoji, for the ones people use most.
-namespace rocketchat.emoji
+namespace ergol.emoji
 
 priv const ALL: [(str, str); 52] = [
     (":thumbsup:", "👍"), (":+1:", "👍"), (":thumbsdown:", "👎"), (":-1:", "👎"), (":heart:", "❤️"), (":smile:", "😄"),

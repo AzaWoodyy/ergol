@@ -1,10 +1,10 @@
 /// What only AppKit knows. Call it on the main thread.
-namespace rocketchat.mac
+namespace ergol.mac
 
 pub extern service AppKit {
-    @objc_class("NSApplication") fn app_class() -> rocketchat.web.Obj
-    @objc("sharedApplication") fn shared(class: rocketchat.web.Obj) -> rocketchat.web.Obj
-    @objc("isActive") fn is_active(app: rocketchat.web.Obj) -> bool
+    @objc_class("NSApplication") fn app_class() -> ergol.web.Obj
+    @objc("sharedApplication") fn shared(class: ergol.web.Obj) -> ergol.web.Obj
+    @objc("isActive") fn is_active(app: ergol.web.Obj) -> bool
 }
 
 /// Whether this app is the one in front.

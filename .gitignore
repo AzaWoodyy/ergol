@@ -6,6 +6,6 @@
 *.exp
 *.o
 *.obj
-/rocketchat
+/ergol
 lab/.env
 build/

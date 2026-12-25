@@ -12,7 +12,7 @@ Read `.claude/skills/blood/SKILL.md` before you write Blood. `package.blood` pin
 
 - `store.blood` is the state, `rest.blood` and `link.blood` the network threads, `wire.blood` and `ddp.blood` read the server's JSON. The pure parts have tests beside them.
 - `view.blood` draws the window: the conversation fills it and the rest floats above. `side.blood` is the list of rooms, `talk.blood` the bubbles with their pictures and files, `pen.blood` the composer, `menus.blood` what opens over the window, `shelf.blood` the lists beside the room (search, pinned, starred), `begin.blood` the page where a talk or a room starts. `parts.blood` holds what they share, `look.blood` the colours, and a test there holds every text at a contrast of 4.5. They read `model.Screen` and send `model.Intent`.
-- `memory.blood` keeps what is written and not sent, one file for each account in `~/Library/Application Support/Rocketchat Client`: drafts, quotes, messages that failed, the open room. The app writes it when it changes, at most once a second. A run on the lab keeps nothing without `--keep DIR`.
+- `memory.blood` keeps what is written and not sent, one file for each account in `~/Library/Application Support/Ergol`: drafts, quotes, messages that failed, the open room. The app writes it when it changes, at most once a second. A run on the lab keeps nothing without `--keep DIR`.
 - `menu.blood` is the state of what opens over the window: the jump (Cmd+K), people, emoji, the account.
 - The window speaks French, with « tu ». Commands and stderr stay English.
 - `editor.blood` is the text and caret of a composer, `markup.blood` reads Rocket.Chat's markdown (one star is bold), `wrap.blood` breaks lines. All three are pure.

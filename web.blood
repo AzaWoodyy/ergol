@@ -1,6 +1,6 @@
 /// HTTP and WebSocket through macOS, which encrypts, checks the server's certificate and knows the proxies of this Mac.
 /// Every answer comes on a thread of macOS, into a [[Slot]] that a thread of ours waits for.
-namespace rocketchat.web
+namespace ergol.web
 
 /// An Objective-C object. Who creates one releases it.
 @derive(Copy)
@@ -78,14 +78,14 @@ pub shareable extern service Cocoa {
     fn class_named(name: std.ffi.CStr) -> Option<Obj> = "objc_getClass"
     fn selector(name: std.ffi.CStr) -> Obj = "sel_registerName"
     fn add_method(class: Obj, selector: Obj, code: std.ffi.CFn<fn(std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u64>) -> ()>, types: std.ffi.CStr) -> u8 = "class_addMethod"
-    @c_symbol("rocketchat_refuse_redirect") fn refuse_redirect() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u64>) -> ()>
+    @c_symbol("ergol_refuse_redirect") fn refuse_redirect() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u8>, std.ffi.Ptr<u64>) -> ()>
 }
 
 priv extern service Blocks { @indirect fn answer(code: u64, block: u64, request: u64) }
 
 /// A server could send the token of a call elsewhere with a redirect, so none is followed: the block wants the next
 /// request, and gets none.
-@c_fn("rocketchat_refuse_redirect")
+@c_fn("ergol_refuse_redirect")
 fn refuse_redirect(_self: std.ffi.Ptr<u8>, _selector: std.ffi.Ptr<u8>, _session: std.ffi.Ptr<u8>, _task: std.ffi.Ptr<u8>, _response: std.ffi.Ptr<u8>, _request: std.ffi.Ptr<u8>, block: std.ffi.Ptr<u64>) {
     // The code of a block is its third word.
     provide { std.Unsafe } { provide { Blocks } { Blocks.answer(block.add(2).read(), block.raw(), 0) } }
@@ -174,8 +174,8 @@ priv fn str_of(o: Obj) -> str needs { Cocoa } {
 
 /// The class whose objects refuse each redirect, or none when macOS does not let us make it.
 priv fn keeper_class() -> Option<Obj> needs { Cocoa } {
-    if Cocoa.class_named(c"RocketchatNoRedirect") is .Some(made) { return .Some(made) }
-    let .Some(class) = Cocoa.class_pair(Cocoa.object_class(), c"RocketchatNoRedirect", 0) else { return .None }
+    if Cocoa.class_named(c"ErgolNoRedirect") is .Some(made) { return .Some(made) }
+    let .Some(class) = Cocoa.class_pair(Cocoa.object_class(), c"ErgolNoRedirect", 0) else { return .None }
     let added = Cocoa.add_method(class, Cocoa.selector(c"URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:"), Cocoa.refuse_redirect(), c"v@:@@@@@?")
     if added == 0 { return .None }
     Cocoa.register(class)

@@ -1,6 +1,6 @@
 /// A text of several lines and its caret. Every place is a count of UTF-8 bytes and lies between two letters. The window
 /// knows where the lines break, so it turns a click or an arrow up into a place before it asks for a [[Step]].
-namespace rocketchat.editor
+namespace ergol.editor
 
 /// How many steps back are kept.
 priv const PAST: u64 = 100

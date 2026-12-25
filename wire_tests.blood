@@ -1,4 +1,4 @@
-namespace rocketchat.wire
+namespace ergol.wire
 
 priv fn json(s: str) -> std.json.Value fails { std.json.Bad } { std.json.Value.parse(s)? }
 
@@ -11,7 +11,7 @@ test "a message of REST keeps its author, its times and its reactions" {
     assert m.last_reply_at == 1_798_199_835_742
     assert m.replies == 1
     assert m.edited && !m.system && m.in_room
-    assert m.reactions == [rocketchat.model.Reaction { emoji: ":tada:", usernames: ["alice", "bob"] }]
+    assert m.reactions == [ergol.model.Reaction { emoji: ":tada:", usernames: ["alice", "bob"] }]
 }
 
 test "a star counts for the person who gave it" {
@@ -40,8 +40,8 @@ test "the server's own messages read as sentences" {
 test "a quote is not a file, and its link leaves the text" {
     let .Some(m) = message(json(r#"{"_id":"m","msg":"[ ](http://x/channel/a?msg=q) yes","attachments":[{"message_link":"http://x/channel/a?msg=q","author_name":"bob","text":"ok?"},{"title":"a.png","title_link":"/file-upload/1/a.png","image_url":"/file-upload/2/a.png","image_dimensions":{"width":4,"height":3},"image_size":900}]}"#)?) else { fail NotFound {} }
     assert m.text == "yes"
-    assert m.quotes == [rocketchat.model.Quote { author: "bob", text: "ok?", link: "http://x/channel/a?msg=q" }]
-    assert m.attachments == [rocketchat.model.Attachment { title: "a.png", url: "/file-upload/1/a.png", is_image: true, thumb: "/file-upload/2/a.png", width: 4, height: 3, size: 900 }]
+    assert m.quotes == [ergol.model.Quote { author: "bob", text: "ok?", link: "http://x/channel/a?msg=q" }]
+    assert m.attachments == [ergol.model.Attachment { title: "a.png", url: "/file-upload/1/a.png", is_image: true, thumb: "/file-upload/2/a.png", width: 4, height: 3, size: 900 }]
 }
 
 test "a message without an id is refused, odd fields are not" {
@@ -57,7 +57,7 @@ test "a seat takes its label, its counters and its read mark" {
 
 test "a place carries its last message" {
     let .Some(p) = place(json(r#"{"_id":"r1","topic":"T","ro":true,"uids":["a","b"],"lm":{"$date":9},"lastMessage":{"_id":"m","msg":"hey","u":{"_id":"b","username":"bob"}}}"#)?) else { fail NotFound {} }
-    assert p == Place { room: "r1", topic: "T", read_only: true, members: ["a", "b"], last_at: 9, last_text: "hey", last_by: rocketchat.model.Person { id: "b", username: "bob", name: "bob" } }
+    assert p == Place { room: "r1", topic: "T", read_only: true, members: ["a", "b"], last_at: 9, last_text: "hey", last_by: ergol.model.Person { id: "b", username: "bob", name: "bob" } }
 }
 
 test "a refusal is told in the server's words" {
