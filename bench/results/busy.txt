@@ -1,11 +1,13 @@
-# Rocket.Chat 4.20.0 and Ergol 0.1.0, in turn, 25 December 2026, 21:41 to 21:48 and 21:57 to 22:04. Another window covered one run of each app, 4 of Rocket.Chat and 5 of Ergol: both are left out. Mac on mains, macOS 27.2.1, Apple M2 Pro, server 8.5.7 on the same Mac.
-busy 1 Ergol cpu%=11.01 mem=118.0 peak=118.6 wake/s=20.5 mW=102.8 procs=1 threads=37 window_on_screen=59/59 covered=0.00 sent=54 slowest_ms=68
-busy 1 Rocket.Chat cpu%=13.41 mem=745.6 peak=780.7 wake/s=155.2 mW=129.9 procs=7 threads=129 window_on_screen=59/59 covered=0.00 sent=54 slowest_ms=53
-busy 2 Rocket.Chat cpu%=11.94 mem=739.8 peak=768.0 wake/s=166.3 mW=138.8 procs=7 threads=129 window_on_screen=59/59 covered=0.00 sent=54 slowest_ms=53
-busy 2 Ergol cpu%=16.59 mem=118.1 peak=119.0 wake/s=16.0 mW=56.3 procs=1 threads=37 window_on_screen=59/59 covered=0.00 sent=54 slowest_ms=59
-busy 3 Ergol cpu%=16.46 mem=118.4 peak=118.9 wake/s=18.6 mW=54.8 procs=1 threads=37 window_on_screen=59/59 covered=0.00 sent=54 slowest_ms=52
-busy 3 Rocket.Chat cpu%=12.84 mem=742.4 peak=785.5 wake/s=161.6 mW=149.5 procs=7 threads=126 window_on_screen=59/59 covered=0.00 sent=54 slowest_ms=55
-busy 4 Ergol cpu%=16.43 mem=118.5 peak=119.2 wake/s=17.5 mW=64.3 procs=1 threads=37 window_on_screen=60/60 covered=0.00 sent=54 slowest_ms=59
-busy 5 Rocket.Chat cpu%=15.20 mem=700.9 peak=757.8 wake/s=172.3 mW=132.2 procs=7 threads=130 window_on_screen=60/60 covered=0.00 sent=54 slowest_ms=56
-busy 6 Rocket.Chat cpu%=14.73 mem=697.4 peak=740.0 wake/s=173.7 mW=131.9 procs=7 threads=132 window_on_screen=60/60 covered=0.00 sent=54 slowest_ms=51
-busy 6 Ergol cpu%=19.61 mem=117.3 peak=118.5 wake/s=30.2 mW=43.5 procs=1 threads=37 window_on_screen=60/60 covered=0.00 sent=54 slowest_ms=55
+# Rocket.Chat 4.20.0 and Ergol 0.1.0, in turn, 25 December 2026, 23:57 to 00:10. Mac on mains, macOS 27.2.1, Apple M2 Pro, server 8.5.7 on the same Mac.
+busy 1 Ergol cpu%=9.08 mem=117.7 peak=118.6 wake/s=30.1 mW=21.2 procs=1 threads=38 window_on_screen=59/59 covered=0.00 sent=54 slowest_ms=56
+busy 1 Rocket.Chat cpu%=13.94 mem=749.0 peak=788.1 wake/s=146.0 mW=126.8 procs=7 threads=133 window_on_screen=59/59 covered=0.00 sent=54 slowest_ms=62
+busy 2 Rocket.Chat cpu%=12.71 mem=708.3 peak=750.1 wake/s=169.2 mW=142.3 procs=7 threads=126 window_on_screen=59/59 covered=0.00 sent=54 slowest_ms=60
+busy 2 Ergol cpu%=9.12 mem=118.1 peak=118.7 wake/s=29.9 mW=22.5 procs=1 threads=38 window_on_screen=60/60 covered=0.00 sent=54 slowest_ms=57
+busy 3 Ergol cpu%=9.17 mem=117.9 peak=118.5 wake/s=30.1 mW=20.9 procs=1 threads=38 window_on_screen=60/60 covered=0.00 sent=54 slowest_ms=61
+busy 3 Rocket.Chat cpu%=14.94 mem=725.1 peak=789.6 wake/s=165.8 mW=143.6 procs=7 threads=133 window_on_screen=60/60 covered=0.00 sent=54 slowest_ms=82
+busy 4 Rocket.Chat cpu%=14.17 mem=741.0 peak=783.5 wake/s=164.7 mW=133.1 procs=7 threads=137 window_on_screen=60/60 covered=0.00 sent=54 slowest_ms=54
+busy 4 Ergol cpu%=9.64 mem=117.8 peak=118.3 wake/s=30.7 mW=19.7 procs=1 threads=39 window_on_screen=60/60 covered=0.00 sent=54 slowest_ms=55
+busy 5 Ergol cpu%=8.90 mem=116.8 peak=118.3 wake/s=26.8 mW=20.8 procs=1 threads=38 window_on_screen=59/59 covered=0.00 sent=54 slowest_ms=53
+busy 5 Rocket.Chat cpu%=14.98 mem=734.1 peak=802.0 wake/s=163.8 mW=133.9 procs=7 threads=131 window_on_screen=59/59 covered=0.00 sent=54 slowest_ms=52
+busy 6 Rocket.Chat cpu%=13.84 mem=715.3 peak=748.9 wake/s=164.6 mW=140.3 procs=7 threads=132 window_on_screen=59/59 covered=0.00 sent=54 slowest_ms=56
+busy 6 Ergol cpu%=9.49 mem=117.0 peak=118.1 wake/s=27.4 mW=17.3 procs=1 threads=37 window_on_screen=59/59 covered=0.00 sent=54 slowest_ms=56

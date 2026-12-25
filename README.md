@@ -74,22 +74,22 @@ Medians, with the lowest and highest run and the number of runs. Measured on 25 
 
 | | Ergol | Rocket.Chat | |
 |---|---|---|---|
-| Window on screen | 245 ms (229–267, n=8) | 1826 ms (1767–1890, n=8) | 7.5× less |
-| Calm after | 0.43 s (0.38–0.47, n=8) | 4.49 s (3.78–4.91, n=8) | 10× less |
-| Processor time to open | 0.29 s (0.28–0.30, n=8) | 5.18 s (5.06–5.43, n=8) | 18× less |
-| Memory after opening | 105 MB (104–105, n=8) | 712 MB (711–733, n=8) | 6.8× less |
-| Processor, idle | 0.18 % (0.17–0.18, n=3) | 3.56 % (3.34–3.87, n=3) | 20× less |
-| Memory, idle | 105 MB (105–105, n=3) | 596 MB (595–601, n=3) | 5.7× less |
-| Processor, busy | 16.46 % (11.01–19.61, n=5) | 13.41 % (11.94–15.20, n=5) | 1.2× more |
-| Memory, busy | 118 MB (117–118, n=5) | 740 MB (697–746, n=5) | 6.3× less |
-| Power, busy | 56.3 mW (43.5–102.8, n=5) | 132.2 mW (129.9–149.5, n=5) | 2.3× less |
+| Window on screen | 246 ms (207–253, n=8) | 1820 ms (1771–1841, n=8) | 7.4× less |
+| Calm after | 0.41 s (0.37–0.42, n=8) | 4.77 s (4.37–4.87, n=8) | 12× less |
+| Processor time to open | 0.29 s (0.29–0.30, n=8) | 5.30 s (5.19–5.53, n=8) | 18× less |
+| Memory after opening | 104 MB (103–104, n=8) | 717 MB (716–721, n=8) | 6.9× less |
+| Processor, idle | 0.19 % (0.18–0.19, n=3) | 3.89 % (3.83–3.93, n=3) | 20× less |
+| Memory, idle | 103 MB (102–104, n=3) | 604 MB (604–606, n=3) | 5.9× less |
+| Processor, busy | 9.14 % (8.90–9.64, n=6) | 14.05 % (12.71–14.98, n=6) | 1.5× less |
+| Memory, busy | 118 MB (117–118, n=6) | 730 MB (708–749, n=6) | 6.2× less |
+| Power, busy | 20.9 mW (17.3–22.5, n=6) | 137.1 mW (126.8–143.6, n=6) | 6.6× less |
 
 How to read it:
 
 - **The server is on the same Mac.** Over a real network, both apps open later.
 - **The account is small**, with six conversations. The two apps were not compared on a large one.
 - **Window on screen** is the first window, not the first message in it.
-- **Busy is mostly motion.** Each message makes the bubbles glide for about half a second, at the 120 images a second of this screen. Between two messages, Ergol draws nothing. Ergol takes more of the processor there than Rocket.Chat's app.
+- **Busy is mostly motion.** Each message makes the bubbles glide for about four tenths of a second, at the 120 images a second of this screen and then at 60 while they come to rest. Between two messages, Ergol draws nothing.
 - **Power** is what macOS counts for the processor work of the app, without the graphics chip and the screen.
 
 The tools and every run used here are in [`bench/`](bench/README.md).

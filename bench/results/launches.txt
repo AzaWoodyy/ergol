@@ -1,17 +1,17 @@
-# Rocket.Chat 4.20.0 and Ergol 0.1.0, in turn, 25 December 2026, 21:32 to 21:35. Mac on mains, macOS 27.2.1, Apple M2 Pro, server 8.5.7 on the same Mac.
-launches 1 Ergol window_ms=244 calm_ms=433 cpu_s=0.29 mem=104.5 procs=1 threads=35 covered=0.00
-launches 1 Rocket.Chat window_ms=1816 calm_ms=4816 cpu_s=5.42 mem=732.7 procs=7 threads=132 covered=0.00
-launches 2 Rocket.Chat window_ms=1830 calm_ms=4792 cpu_s=5.19 mem=712.0 procs=7 threads=131 covered=0.00
-launches 2 Ergol window_ms=249 calm_ms=446 cpu_s=0.30 mem=104.8 procs=1 threads=36 covered=0.00
-launches 3 Ergol window_ms=229 calm_ms=399 cpu_s=0.29 mem=104.8 procs=1 threads=35 covered=0.00
-launches 3 Rocket.Chat window_ms=1822 calm_ms=3927 cpu_s=5.18 mem=712.1 procs=7 threads=135 covered=0.00
-launches 4 Rocket.Chat window_ms=1810 calm_ms=3778 cpu_s=5.09 mem=714.0 procs=7 threads=135 covered=0.00
-launches 4 Ergol window_ms=237 calm_ms=433 cpu_s=0.30 mem=104.8 procs=1 threads=35 covered=0.00
-launches 5 Ergol window_ms=246 calm_ms=389 cpu_s=0.29 mem=104.6 procs=1 threads=36 covered=0.00
-launches 5 Rocket.Chat window_ms=1767 calm_ms=4650 cpu_s=5.06 mem=712.4 procs=7 threads=135 covered=0.00
-launches 6 Rocket.Chat window_ms=1835 calm_ms=4333 cpu_s=5.08 mem=714.1 procs=7 threads=141 covered=0.00
-launches 6 Ergol window_ms=267 calm_ms=470 cpu_s=0.29 mem=104.9 procs=1 threads=35 covered=0.00
-launches 7 Ergol window_ms=231 calm_ms=428 cpu_s=0.28 mem=104.6 procs=1 threads=35 covered=0.00
-launches 7 Rocket.Chat window_ms=1890 calm_ms=4911 cpu_s=5.43 mem=711.3 procs=7 threads=134 covered=0.00
-launches 8 Rocket.Chat window_ms=1858 calm_ms=4325 cpu_s=5.18 mem=711.4 procs=7 threads=132 covered=0.00
-launches 8 Ergol window_ms=247 calm_ms=376 cpu_s=0.29 mem=104.9 procs=1 threads=35 covered=0.00
+# Rocket.Chat 4.20.0 and Ergol 0.1.0, in turn, 25 December 2026, 23:47 to 23:51. Mac on mains, macOS 27.2.1, Apple M2 Pro, server 8.5.7 on the same Mac.
+launches 1 Ergol window_ms=207 calm_ms=370 cpu_s=0.29 mem=104.1 procs=1 threads=36 covered=0.00
+launches 1 Rocket.Chat window_ms=1801 calm_ms=4870 cpu_s=5.53 mem=717.5 procs=7 threads=134 covered=0.00
+launches 2 Rocket.Chat window_ms=1771 calm_ms=4773 cpu_s=5.25 mem=717.2 procs=7 threads=136 covered=0.00
+launches 2 Ergol window_ms=247 calm_ms=415 cpu_s=0.30 mem=104.1 procs=1 threads=35 covered=0.00
+launches 3 Ergol window_ms=233 calm_ms=399 cpu_s=0.29 mem=104.0 procs=1 threads=35 covered=0.00
+launches 3 Rocket.Chat window_ms=1841 calm_ms=4851 cpu_s=5.41 mem=717.6 procs=7 threads=134 covered=0.00
+launches 4 Rocket.Chat window_ms=1841 calm_ms=4761 cpu_s=5.39 mem=721.3 procs=7 threads=133 covered=0.00
+launches 4 Ergol window_ms=253 calm_ms=414 cpu_s=0.30 mem=102.6 procs=1 threads=34 covered=0.00
+launches 5 Ergol window_ms=246 calm_ms=407 cpu_s=0.29 mem=104.3 procs=1 threads=36 covered=0.00
+launches 5 Rocket.Chat window_ms=1816 calm_ms=4365 cpu_s=5.19 mem=716.1 procs=7 threads=138 covered=0.00
+launches 6 Rocket.Chat window_ms=1824 calm_ms=4764 cpu_s=5.27 mem=717.8 procs=7 threads=130 covered=0.00
+launches 6 Ergol window_ms=252 calm_ms=406 cpu_s=0.30 mem=104.0 procs=1 threads=35 covered=0.00
+launches 7 Ergol window_ms=228 calm_ms=385 cpu_s=0.29 mem=104.3 procs=1 threads=35 covered=0.00
+launches 7 Rocket.Chat window_ms=1832 calm_ms=4746 cpu_s=5.21 mem=716.9 procs=7 threads=135 covered=0.00
+launches 8 Rocket.Chat window_ms=1813 calm_ms=4791 cpu_s=5.34 mem=717.2 procs=7 threads=136 covered=0.00
+launches 8 Ergol window_ms=246 calm_ms=408 cpu_s=0.29 mem=104.3 procs=1 threads=36 covered=0.00
