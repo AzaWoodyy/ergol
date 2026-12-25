@@ -1,8 +1,6 @@
 /// The short names Rocket.Chat writes for emoji, for the ones people use most.
 namespace rocketchat.emoji
 
-pub const QUICK: [str; 6] = [":thumbsup:", ":heart:", ":smile:", ":tada:", ":eyes:", ":white_check_mark:"]
-
 priv const ALL: [(str, str); 52] = [
     (":thumbsup:", "👍"), (":+1:", "👍"), (":thumbsdown:", "👎"), (":-1:", "👎"), (":heart:", "❤️"), (":smile:", "😄"),
     (":tada:", "🎉"), (":eyes:", "👀"), (":white_check_mark:", "✅"), (":x:", "❌"), (":joy:", "😂"), (":rofl:", "🤣"),

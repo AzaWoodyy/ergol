@@ -39,6 +39,17 @@ test "only the server that shows reads its room" {
     assert h.servers[1].shown && !h.servers[0].shown
 }
 
+test "a new server keeps the theme, and the keyboard goes where the person writes" {
+    let h = two()
+    h.servers[0].dark = false
+    h.look(5, true)
+    press(mut h, .AddServer)
+    assert h.at == 2 && !h.servers[2].dark && !h.servers[0].dark
+    let cmds = ui.Cmds.new<rocketchat.app.Msg>()
+    h.update(.Server { index: 1 }, mut cmds)
+    assert cmds.len() == 1
+}
+
 test "a notification leads to the server it came from" {
     let h = two()
     h.go_to("r  m1 $B me")

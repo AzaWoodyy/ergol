@@ -50,6 +50,7 @@ pub fn Hub.add(mut h: Hub) -> bool {
     let s = rocketchat.app.State.new(h.salt, slot, h.made)
     h.made += 1
     let old = h.servers[h.at]
+    s.dark = old.dark
     s.now = old.now
     s.zone_ms = old.zone_ms
     s.active = old.active
@@ -98,7 +99,7 @@ pub fn Hub.update(mut h: Hub, move msg: rocketchat.app.Msg, mut cmds: ui.Cmds<ro
 
 priv fn Hub.act(mut h: Hub, move msg: rocketchat.app.Msg, mut cmds: ui.Cmds<rocketchat.app.Msg>) {
     match msg {
-        .Server { index } => { h.go(index); return }
+        .Server { index } => { h.go(index); h.servers[h.at].write(mut cmds); return }
         .AddServer => { let _ = h.add(); return }
         .DropServer => { if h.servers[h.at].account.is_none() { h.drop() }; return }
         .SignIn if h.has() => { h.servers[h.at].form.trouble = "Ce compte est déjà connecté à ce serveur."; return }

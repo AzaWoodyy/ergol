@@ -26,10 +26,15 @@ pub fn draw(s: rocketchat.app.State, mut v: ui.View<rocketchat.app.Msg>) {
         if s.viewing is .Some(a) { viewer(mut v, s, l, p, a) }
         notice(mut v, s, l, p)
     }
-    v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .Open { menu: .Jump { text: "", at: 0 } })
-    v.key(.Escape, ui.Mods {}, .Escape)
+    everywhere(mut v)
     v.key(.Up, ui.Mods { opt: true }, .Turn { down: false })
     v.key(.Down, ui.Mods { opt: true }, .Turn { down: true })
+}
+
+/// The keys that work whatever is open. A curtain holds back those of the window, so it has them too.
+priv fn everywhere(mut v: ui.View<rocketchat.app.Msg>) {
+    v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .Open { menu: .Jump { text: "", room: "" } })
+    v.key(.Escape, ui.Mods {}, .Escape)
 }
 
 priv fn wall(mut v: ui.View<rocketchat.app.Msg>, l: Look, size: ui.Size) {

@@ -25,6 +25,44 @@ test "Cmd+K finds a room without its accents, and Escape gives the keyboard back
     assert b.scene.focused() == rocketchat.view.composer_id()
 }
 
+test "Escape and Cmd+K work above every panel" {
+    let (s, b) = busy()
+    let side = ui.key("root").child("side")
+    let picture = rocketchat.model.Attachment { title: "p.png", url: "/file-upload/1/p.png", is_image: true, thumb: "/file-upload/1/p.png" }
+    for what in 0..4u64 {
+        match what {
+            0 => update(mut s, .Open { menu: .Account }, mut ui.Cmds.new<Msg>())
+            1 => update(mut s, .Open { menu: .Faces { thread: false } }, mut ui.Cmds.new<Msg>())
+            2 => b.press(mut s, side.child("bar").child("new").child("hit"))
+            _ => s.viewing = .Some(picture.clone())
+        }
+        b.rest(mut s)
+        assert s.menu != .None || s.begins.is_some() || s.viewing.is_some()
+        let was = (s.menu.clone(), s.begins.clone(), s.viewing.clone())
+        b.tap(mut s, .Escape)
+        assert s.menu == .None && s.begins is .None && s.viewing is .None
+        s.menu = was.0.clone()
+        s.begins = was.1.clone()
+        s.viewing = was.2.clone()
+        b.rest(mut s)
+        b.tap(mut s, .Char { ch: 'k' }, ui.Mods { cmd: true })
+        assert s.menu is .Jump { .. } && s.begins is .None && s.viewing is .None
+        b.tap(mut s, .Escape)
+        assert s.menu == .None
+    }
+}
+
+test "the switcher keeps the room it is on when a message moves the list" {
+    let (s, b) = busy()
+    b.tap(mut s, .Char { ch: 'k' }, ui.Mods { cmd: true })
+    let wanted = s.found("")[0].id.clone()
+    let other = s.found("")[2].id.clone()
+    tell(mut s, .Place { place: rocketchat.wire.Place { room: other, last_at: 9_000, last_text: "x" } })
+    assert s.found("")[0].id != wanted
+    b.tap(mut s, .Enter)
+    assert s.store.screen.room == wanted
+}
+
 test "the arrows choose in the switcher, and with Option they walk the list" {
     let (s, b) = busy()
     b.tap(mut s, .Char { ch: 'k' }, ui.Mods { cmd: true })
@@ -155,6 +193,19 @@ test "only the end of a list that grew glides, never a room that opens nor a scr
     tell(mut s, .Message { message: msg("m4", 4_000) })
     update(mut s, .Do { intent: .OpenRoom { room: "b" } }, mut ui.Cmds.new<Msg>())
     assert !s.glides
+}
+
+test "the first replies of a thread stand still, the next one glides" {
+    let s = ready()
+    update(mut s, .Do { intent: .OpenThread { room: "a", message: "m1" } }, mut ui.Cmds.new<Msg>())
+    let reply = msg("r1", 3_000)
+    reply.thread = "m1"
+    tell(mut s, .Thread { thread: "m1", messages: [msg("m1", 1_000), reply.clone()] })
+    assert !s.thread_glides
+    reply.id = "r2"
+    reply.at = 4_000
+    tell(mut s, .Message { message: reply })
+    assert s.thread_glides
 }
 
 test "signing out closes what was open" {

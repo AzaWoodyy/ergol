@@ -6,9 +6,8 @@ pub const GAP: f32 = 12.0
 pub const ABOVE: f32 = 84.0
 /// The number of the italic face, which `main` loads.
 pub const FACE_ITALIC: u8 = 16
-/// A round button, and the height of a one-line composer.
+/// A round button.
 pub const BUTTON: f32 = 32.0
-pub const PEN: f32 = 46.0
 
 /// On this macOS the plain name is the filled drawing.
 pub const SMILE: str = "face.smiling.inverse"

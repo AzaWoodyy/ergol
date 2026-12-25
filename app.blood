@@ -766,7 +766,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if intent is .OpenThread { .. } { s.picked = "" }
             let turns = intent is .OpenThread { .. } | .CloseThread
             intend(mut s, intent)
-            if turns { write(s, mut cmds) }
+            if turns { s.in_thread = true; s.write(mut cmds) }
         }
         .ServerText { text } => s.form.server = text
         .UserText { text } => s.form.user = text
@@ -841,7 +841,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Escape => escape(mut s, mut cmds)
         .Dark => s.dark = !s.dark
         .Open { menu } => open_menu(mut s, menu, mut cmds)
-        .JumpText { text } => s.menu = .Jump { text, at: 0 }
+        .JumpText { text } => s.menu = jump_to(s, text)
         .JumpMove { down } => jump_move(mut s, down)
         .JumpGo => jump_go(mut s, mut cmds)
         .PeopleText { text } => { s.menu = .People { text: text.clone() }; find_people(mut s, text) }
@@ -869,7 +869,7 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .ShelfGo => if s.store.screen.shelf is .Found { let room = s.store.screen.room.clone(); let text = s.shelf_text.clone(); intend(mut s, .Search { room, text }) }
         .GoTo { message } => go_to_message(mut s, message)
         .Begin => {
-            if s.begins.is_some() { s.begins = .None; write(s, mut cmds); return }
+            if s.begins.is_some() { s.begins = .None; s.write(mut cmds); return }
             close_menus(mut s)
             s.begins = .Some(Beginning {})
             intend(mut s, .FindAnyone { text: "" })
@@ -940,7 +940,7 @@ pub fn State.open_panel(mut s: State, panel: str) {
     let text = if parts.len() > 1 { parts[1].clone() } else { "" }
     if parts[0] == "deeds" { let all = s.store.screen.timeline.messages; if !all.is_empty() { s.more_of = all[all.len() - 1].id.clone(); s.more = .Deeds }; return }
     if parts[0] == "new" { s.begins = .Some(Beginning { text, ask_at: 1 }); return }
-    let menu: Menu = match parts[0] { "jump" => .Jump { text: text.clone(), at: 0 }, "members" => .People { text: text.clone() }, "faces" => .Faces { thread: false }, "account" => .Account, _ => .None }
+    let menu: Menu = match parts[0] { "jump" => jump_to(s, text), "members" => .People { text: text.clone() }, "faces" => .Faces { thread: false }, "account" => .Account, _ => .None }
     if menu != .None { if menu is .People { .. } { find_people(mut s, text) }; s.menu = menu; return }
     let shelf: rocketchat.model.Shelf = match parts[0] { "pinned" => .Pinned, "starred" => .Starred, _ => .Found }
     intend(mut s, .OpenShelf { shelf })

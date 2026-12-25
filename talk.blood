@@ -147,7 +147,7 @@ priv fn message(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: 
     let m = t.messages[i]
     let zone = s.zone_ms
     let last = i + 1 == t.messages.len()
-    let new_day = !in_thread && (i == 0 || rocketchat.clock.day(m.at, zone) != rocketchat.clock.day(t.messages[i - 1].at, zone))
+    let new_day = i == 0 || rocketchat.clock.day(m.at, zone) != rocketchat.clock.day(t.messages[i - 1].at, zone)
     let read_to = s.store.screen.read_to
     let new_part = !in_thread && read_to > 0 && m.at > read_to && (i == 0 || t.messages[i - 1].at <= read_to)
     let first_reply = in_thread && i == 1

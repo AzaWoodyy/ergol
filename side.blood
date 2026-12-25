@@ -1,6 +1,9 @@
 /// The list of conversations, on glass.
 namespace rocketchat.view
 
+/// How much of a last message is read for its line in the list, in bytes. More never fits.
+priv const LAST: u64 = 200
+
 priv const ROW: f32 = 56.0
 
 priv fn side(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Look, p: Plan) {
@@ -73,7 +76,7 @@ priv fn host(server: str) -> str { server.replace("https://", "").replace("http:
 priv fn last_words(s: rocketchat.app.State, r: rocketchat.model.Room) -> str {
     for t in s.store.screen.typing { if t.room == r.id { return "écrit…" } }
     if r.last_at == 0 { return "Aucun message" }
-    let said = if r.last_text.is_empty() { "Pièce jointe" } else { rocketchat.emoji.show(rocketchat.markup.flat(r.last_text)) }
+    let said = if r.last_text.is_empty() { "Pièce jointe" } else { rocketchat.emoji.show(rocketchat.markup.flat(r.last_text[0..r.last_text.floor_char_boundary(std.num.min(r.last_text.len(), LAST))].clone())) }
     if r.last_by.id.is_empty() { return said }
     if r.last_by.id == s.store.screen.me.id { return "Toi : $said" }
     if r.kind == .Direct { said } else { "${r.last_by.name.split(" ")[0]} : $said" }
