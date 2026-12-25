@@ -908,7 +908,9 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Wheel { thread, dy } => if thread { s.thread_glides = false; let _ = s.thread_feed.wheel(dy) } else { s.glides = false; s.seeking = ""; let _ = s.feed.wheel(dy) }
         .SideWheel { dy } => {
             s.side_glides = false
-            s.side_at = std.num.clamp(s.side_at + dy, 0.0, side_end(s.listed().len(), s.side_view))
+            // The list may have grown shorter since: the wheel answers from where the rows stand.
+            let end = side_end(s.listed().len(), s.side_view)
+            s.side_at = std.num.clamp(std.num.min(s.side_at, end) + dy, 0.0, end)
         }
         .ToEnd { thread } => if thread { s.thread_feed.to_end() } else { s.seeking = ""; s.feed.to_end() }
         .Pick { message } => { s.no_offers = true; s.picked = if s.picked == message { "" } else { message }; s.doomed = "" }
@@ -923,12 +925,14 @@ priv fn act(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .StopEdit => end_edit(mut s)
         .AskDelete { message } => s.doomed = message
-        .Filter { text } => { s.filter = text; s.side_glides = false; s.side_at = 0.0; s.side_room = "" }
+        // The first match stays in sight, for Enter opens it. The open room comes back with the whole list.
+        .Filter { text } => { s.filter = text; s.side_glides = false; s.side_at = 0.0; if s.filter.is_empty() { s.side_room = "" } }
         .FilterGo => {
             let rooms = s.rooms()
             if rooms.is_empty() { return }
             open_room(mut s, rooms[0].id, mut cmds)
             s.filter = ""
+            s.side_room = ""
         }
         .Escape => escape(mut s, mut cmds)
         .Dark => s.dark = !s.dark

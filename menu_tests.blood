@@ -378,9 +378,15 @@ test "Tab goes from a bubble to its own tools" {
     }
 }
 
-test "only the rooms in sight are drawn, the wheel leads to the last, and an open room comes in sight" {
+/// An account of 300 more rooms, r0 first.
+priv fn crowd() -> State {
     let s = ready()
     for i in 0..300 { tell(mut s, .Seat { seat: rocketchat.wire.Seat { room: "r$i", kind: .Channel, name: "room $i" } }); tell(mut s, .Place { place: rocketchat.wire.Place { room: "r$i", last_at: 900_000 - i.to_i64(), last_text: "x" } }) }
+    s
+}
+
+test "only the rooms in sight are drawn, the wheel leads to the last, and an open room comes in sight" {
+    let s = crowd()
     update(mut s, .Do { intent: .OpenRoom { room: "r0" } }, mut ui.Cmds.new<Msg>())
     let b = show(s)
     b.rest(mut s)
@@ -410,6 +416,48 @@ test "only the rooms in sight are drawn, the wheel leads to the last, and an ope
     update(mut s, .Filter { text: "room 29" }, mut ui.Cmds.new<Msg>())
     b.rest(mut s)
     assert b.at(rows.child("r29").child("hit")).y == list.y
+}
+
+test "the first match of the filter is in sight, and the open room is once the filter is empty" {
+    let s = crowd()
+    update(mut s, .Do { intent: .OpenRoom { room: "r250" } }, mut ui.Cmds.new<Msg>())
+    let b = show(s)
+    b.rest(mut s)
+    let rows = rocketchat.view.side_id()
+    let list = b.at(rows)
+    let open = b.at(rows.child("r250").child("hit"))
+    update(mut s, .Filter { text: "room 2" }, mut ui.Cmds.new<Msg>())
+    b.rest(mut s)
+    assert b.at(rows.child("r2").child("hit")).y == list.y
+    // Fewer rows than the wheel had gone past: it answers at once.
+    update(mut s, .SideWheel { dy: 90_000.0 }, mut ui.Cmds.new<Msg>())
+    for i in 200..250 { tell(mut s, .RoomGone { room: "r$i" }) }
+    update(mut s, .SideWheel { dy: -100.0 }, mut ui.Cmds.new<Msg>())
+    b.rest(mut s)
+    assert s.side_at == side_end(s.listed().len(), s.side_view) - 100.0
+    update(mut s, .Do { intent: .OpenRoom { room: "r2" } }, mut ui.Cmds.new<Msg>())
+    update(mut s, .Filter { text: "room 299" }, mut ui.Cmds.new<Msg>())
+    b.rest(mut s)
+    update(mut s, .Filter { text: "" }, mut ui.Cmds.new<Msg>())
+    b.rest(mut s)
+    assert b.at(rows.child("r2").child("hit")).h == open.h
+}
+
+test "a room that comes to the top from out of sight comes down with the rows it pushes" {
+    let s = crowd()
+    update(mut s, .Do { intent: .OpenRoom { room: "r1" } }, mut ui.Cmds.new<Msg>())
+    let b = show(s)
+    b.rest(mut s)
+    let rows = rocketchat.view.side_id()
+    let list = b.at(rows)
+    tell(mut s, .Place { place: rocketchat.wire.Place { room: "r200", last_at: 950_000, last_text: "x" } })
+    b.frame(s)
+    // Neither covers the other, from the first frame to the last.
+    let from = b.at(rows.child("r200"))
+    let under = b.at(rows.child("r0"))
+    assert from.y < list.y && under.y >= from.y + from.h
+    b.rest(mut s)
+    assert b.at(rows.child("r200")).y == list.y && b.at(rows.child("r0")).y == list.y + SIDE_ROW
 }
 
 test "back in a room after the window grew, or from one with a thread open, nothing jumps" {

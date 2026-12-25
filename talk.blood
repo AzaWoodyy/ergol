@@ -151,6 +151,7 @@ priv fn rows(mut v: ui.View<rocketchat.app.Msg>, s: rocketchat.app.State, l: Loo
             for i in at.first..std.num.min(at.end, t.messages.len()) { message(mut v, s, l, t, i, in_thread, left, col, above, below) }
         }
     }
+    v.describe(0, if in_thread { "Réponses" } else { "Messages" })
     v.on_input({ move e => if e.kind is .Wheel { dy, .. } { .Send(.Wheel { thread: in_thread, dy }) } else { .Pass } })
 }
 
