@@ -37,7 +37,7 @@ priv fn ms(us: u64) -> str { "${us / 1000}.${us % 1000 / 100}" }
 priv struct Run { account: rocketchat.desk.Account, store: rocketchat.store.Store }
 
 /// The channels of one server, as `main.blood` has them.
-priv struct Wires { news: std.sync.Channel<rocketchat.desk.Told>, reads: std.sync.Channel<rocketchat.rest.Task>, writes: std.sync.Channel<rocketchat.rest.Task>, orders: std.sync.Channel<rocketchat.link.Order> }
+priv struct Wires { news: std.sync.Channel<rocketchat.desk.Told>, reads: std.sync.Channel<rocketchat.rest.Task>, writes: std.sync.Channel<rocketchat.rest.Task>, aside: std.sync.Channel<rocketchat.rest.Task>, orders: std.sync.Channel<rocketchat.link.Order> }
 
 /// Moves news into the state and its wishes out until `done`, and prints when each piece of news came after `from`, and
 /// how long the state took for it. Each job takes the lane that `send_out` of `main.blood` gives it.
@@ -46,7 +46,7 @@ priv fn pump(mut b: Run, what: str, from: u64, w: Wires, secs: u64, done: rocket
     loop {
         for job in std.mem.take(mut b.store.jobs) {
             let task = rocketchat.rest.Task { account: b.account.clone(), job: job.clone() }
-            let _ = if rocketchat.rest.is_deed(job) { w.writes.send(task) } else { w.reads.send(task) }
+            let _ = if job is .Me | .Presences { w.aside.send(task) } else if rocketchat.rest.is_deed(job) { w.writes.send(task) } else { w.reads.send(task) }
         }
         for order in std.mem.take(mut b.store.orders) { let _ = w.orders.send(.Do { order: order.clone() }) }
         if done(b.store.screen) { std.sys.Stdio.eprintln("$what: done at ${ms((std.sys.Clock.now() - from) / 1000)} ms"); return true }
@@ -88,12 +88,13 @@ pub fn main() -> u8 {
         let .Some(alice) = sign_in(session, server, "alice", password, 1) else { std.sys.Stdio.eprintln("alice cannot sign in"); return 2 }
         // A session of its own, so that the first call opens its connection as at a launch.
         let .Some(fresh) = rocketchat.web.session() else { return 2 }
-        let w = Wires { news: std.sync.Channel.new<rocketchat.desk.Told>(0), reads: std.sync.Channel.new<rocketchat.rest.Task>(0), writes: std.sync.Channel.new<rocketchat.rest.Task>(0), orders: std.sync.Channel.new<rocketchat.link.Order>(0) }
+        let w = Wires { news: std.sync.Channel.new<rocketchat.desk.Told>(0), reads: std.sync.Channel.new<rocketchat.rest.Task>(0), writes: std.sync.Channel.new<rocketchat.rest.Task>(0), aside: std.sync.Channel.new<rocketchat.rest.Task>(0), orders: std.sync.Channel.new<rocketchat.link.Order>(0) }
         let desk = rocketchat.desk.Desk { news: w.news.sink(), bell: -1 }
         scope {
             let linked = fork { rocketchat.link.run(fresh, w.orders, desk) }
             let read = fork { rocketchat.rest.run(fresh, w.reads, desk) }
             let written = fork { rocketchat.rest.run(fresh, w.writes, desk) }
+            let besides = fork { rocketchat.rest.run(fresh, w.aside, desk) }
             let b = Run { account: alice.clone(), store: rocketchat.store.Store.new(server) }
             let t = std.sys.Clock.now()
             let _ = w.orders.send(.Start { account: alice.clone() })
@@ -111,17 +112,20 @@ pub fn main() -> u8 {
             if !quick { rest_of(mut b, fresh, room, w) }
             std.sync.Channel.close(w.reads)
             std.sync.Channel.close(w.writes)
+            std.sync.Channel.close(w.aside)
             std.sync.Channel.close(w.orders)
             linked.join_ok()
             read.join_ok()
             written.join_ok()
+            besides.join_ok()
         }
         rocketchat.desk.Desk.close(move desk)
         std.sync.Channel.close(w.news)
-        let Wires { news, reads, writes, orders } = w
+        let Wires { news, reads, writes, aside, orders } = w
         std.sync.Channel.release(move news)
         std.sync.Channel.release(move reads)
         std.sync.Channel.release(move writes)
+        std.sync.Channel.release(move aside)
         std.sync.Channel.release(move orders)
         0
     }
