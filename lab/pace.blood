@@ -98,7 +98,8 @@ pub fn main() -> u8 {
             let b = Run { account: alice.clone(), store: rocketchat.store.Store.new(server) }
             let t = std.sys.Clock.now()
             let _ = w.orders.send(.Start { account: alice.clone() })
-            let _ = pump(mut b, "launch", t, w, 15) { s => s.link is .Live && s.ready }
+            b.store.hurry()
+            let _ = pump(mut b, "launch", t, w, 15) { s => s.ready }
             std.sys.Stdio.eprintln("rooms: ${b.store.screen.rooms.len()}")
             let room = ""
             for r in b.store.screen.rooms { if r.name == ROOM { room = r.id.clone() } }

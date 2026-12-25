@@ -279,6 +279,7 @@ test "an edit gives the half-typed message back" {
 test "a saved sign-in survives a server that stumbles, and asks again" {
     let s = State.new("t")
     assert s.resume(rocketchat.keychain.SignIn { server: "http://localhost:3300", user: "alice", token: "secret" }, false)
+    s.store.jobs = []
     tell(mut s, .Refused { job: .Me, why: "le serveur met trop de temps à répondre" })
     assert s.account.is_some()
     s.now = 10_000

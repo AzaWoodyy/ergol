@@ -333,7 +333,7 @@ pub fn State.enter(mut s: State, sign_in: rocketchat.keychain.SignIn, guest: boo
 /// Returns whether it did.
 pub fn State.resume(mut s: State, sign_in: rocketchat.keychain.SignIn, guest: bool) -> bool {
     match rocketchat.address.check(sign_in.server) {
-        .Good { server } => { s.enter(rocketchat.keychain.SignIn { server, user: sign_in.user.clone(), token: sign_in.token.clone() }, guest); true }
+        .Good { server } => { s.enter(rocketchat.keychain.SignIn { server, user: sign_in.user.clone(), token: sign_in.token.clone() }, guest); s.store.hurry(); true }
         .Bad { why } => { s.form.trouble = why; false }
     }
 }

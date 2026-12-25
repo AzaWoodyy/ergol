@@ -526,7 +526,8 @@ priv fn refused(mut s: Store, job: Job, why: str) {
         .Save { url, .. } => { s.screen.saving.retain { u => u != url }; s.screen.notice = "Le fichier n’a pas été enregistré : $why" }
         .Page { room, .. } | .Sync { room, .. } => if room == s.screen.room { s.screen.timeline.loading = false; s.screen.timeline.broken = true }
         .Thread { thread, .. } => if thread == s.screen.thread { s.screen.replies.loading = false; s.screen.replies.broken = true }
-        .Rooms => s.screen.notice = "$NO_ROOMS : $why"
+        // While the link is down the window says so, and its return asks again.
+        .Rooms => if s.screen.link is .Live { s.screen.notice = "$NO_ROOMS : $why" }
         .Edit { .. } => s.screen.notice = "Le message n’a pas été modifié : $why"
         .React { .. } => s.screen.notice = "La réaction a été refusée : $why"
         .Delete { .. } => s.screen.notice = "Le message n’a pas été supprimé : $why"
@@ -722,6 +723,10 @@ pub fn Store.hear(mut s: Store, move news: News, now: i64) {
 }
 
 priv fn show_typing(mut s: Store) { s.screen.typing = s.signs.map { t => rocketchat.model.Typist { room: t.room.clone(), username: t.username.clone() } } }
+
+/// Asks for the rooms before the link is up, which takes a few round trips more. `.Live` asks again, for what changed
+/// in between.
+pub fn Store.hurry(mut s: Store) { s.jobs.push(.Me); s.jobs.push(.Rooms) }
 
 /// Forgets who stopped typing without a word. Returns whether anything changed.
 pub fn Store.tick(mut s: Store, now: i64) -> bool {

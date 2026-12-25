@@ -395,3 +395,18 @@ test "many messages put at once end as when each is put in turn" {
         }
     }
 }
+
+test "the rooms that come before the link are shown, and a refusal then says nothing" {
+    let s = Store.new("http://localhost:3300")
+    s.hurry()
+    assert s.jobs == [.Me, .Rooms]
+    s.hear(.Refused { job: .Rooms, why: "no" }, 0)
+    assert s.screen.notice == "" && !s.screen.ready
+    s.hear(.Rooms { seats: [seat("a", 0)], places: [] }, 0)
+    assert s.screen.ready && s.screen.rooms.len() == 1
+    s.jobs = []
+    s.hear(.Live, 0)
+    assert s.jobs.contains(.Rooms)
+    s.hear(.Refused { job: .Rooms, why: "no" }, 0)
+    assert s.screen.notice.contains("no")
+}
