@@ -1,7 +1,7 @@
 /// An unofficial native desktop client for Rocket.Chat servers.
 Package {
     name: "ergol"
-    version: "0.1.0"
+    version: "0.1.1"
     toolchain: "0.0.23"
     entry: "ergol.main"
     deps: [
